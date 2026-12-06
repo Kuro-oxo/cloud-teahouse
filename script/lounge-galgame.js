@@ -5249,12 +5249,22 @@
   // 6. 样式定义（挂载在独立全屏 iframe 内，完全不污染酒馆页面样式）
   // =========================================================================
   const IFRAME_CSS = `
-    *, *::before, *::after { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      user-select: none; -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+    }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
       background: #0d0f17; color: #f1f5ff;
       font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
     }
+    .lg-stage, .lg-gal, .lg-textbox, .lg-chibi { -webkit-touch-callout: none; }
+    input, textarea { user-select: text; -webkit-user-select: text; }
+    button:focus:not(:focus-visible), .lg-gal:focus, .lg-textbox:focus { outline: none; }
     .lg-app {
       position: relative; width: 100%; height: 100%; overflow: hidden;
       background: #0d0f17;
@@ -5698,6 +5708,9 @@
     }
     .lg-gal.open { display: flex; cursor: pointer; }
     .lg-gal-tools, .lg-choices, .lg-unhide-hint { cursor: default; }
+    @media (hover: none) and (pointer: coarse) {
+      .lg-gal.open, .lg-textbox { cursor: default; }
+    }
 
     /* 全屏事件 CG 层 */
     .lg-cg-layer {
