@@ -65,6 +65,7 @@ const EXTRA_ASSETS = {
   ds_bedroom: '肥鱼睡衣.png',
   ds_player_room: '肥鱼玩家卧室.png',
   ds_shower: '肥鱼淋浴.png',
+  fab_orb: '云端茶话会悬浮球.png',
 };
 
 let scriptText = await readFile(path.join(DIR, 'lounge-galgame.js'), 'utf8');

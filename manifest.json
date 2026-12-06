@@ -984,6 +984,14 @@
       "size": 3774276,
       "bgmSlot": "workshop",
       "duration": 205
+    },
+    {
+      "path": "sprites/ui/fab-orb.webp",
+      "source": "云端茶话会悬浮球.png",
+      "format": "webp",
+      "size": 12724,
+      "w": 192,
+      "h": 192
     }
   ]
 }

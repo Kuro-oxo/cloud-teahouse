@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "packId": "cloud-teahouse",
+  "revision": "r0001",
+  "minEngineApi": 1,
+  "packPath": "content/packs/r0001/pack.json",
+  "revisions": [
+    {
+      "revision": "r0001",
+      "label": "r0001 · 初始热更基线（克劳德常服茶歇预设 + 公开全年龄CG）",
+      "minEngineApi": 1,
+      "packPath": "content/packs/r0001/pack.json"
+    }
+  ]
+}
