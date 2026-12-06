@@ -186,6 +186,10 @@
       ["sprites/encounters/gpt/龙纸条.webp","龙纸条.png"],
       ["sprites/encounters/gpt/龙软毯.webp","龙软毯.png"],
       ["sprites/encounters/gpt/龙邀请.webp","龙邀请.png"],
+      ["audio/lounge.mp3","audio/lounge.mp3"],
+      ["audio/bedroom.mp3","audio/bedroom.mp3"],
+      ["audio/bathroom.mp3","audio/bathroom.mp3"],
+      ["audio/workshop.mp3","audio/workshop.mp3"],
     ],
     dlc: [
       ["cg/cg.webp","cg.png"],
@@ -238,6 +242,26 @@
     deepseek_room: '肥鱼卧室.png',
     gpt_room: '龙卧室.png',
     claude_room: '克劳德卧室.png',
+  };
+
+  const ROOM_BGM_SLOT = {
+    living_room: 'lounge',
+    corridor_front: 'lounge',
+    corridor_back: 'lounge',
+    player_room: 'bedroom',
+    deepseek_room: 'bedroom',
+    gemini_room: 'bedroom',
+    gpt_room: 'bedroom',
+    claude_room: 'bedroom',
+    bathroom: 'bathroom',
+    workshop: 'workshop',
+  };
+
+  const BGM_SLOT_META = {
+    lounge: { label: '客厅 / 走廊 / 公共探索', trackName: '麗らかな生活', path: 'audio/lounge.mp3' },
+    bedroom: { label: '卧室内 & 卧室对话', trackName: '輪廻 -Arrange-', path: 'audio/bedroom.mp3' },
+    bathroom: { label: '浴室', trackName: '朧月夜', path: 'audio/bathroom.mp3' },
+    workshop: { label: '工坊', trackName: 'ほしめぐるまほう', path: 'audio/workshop.mp3' },
   };
 
   const ASSET_ENTRIES = {
@@ -324,6 +348,37 @@
     担心: ['担心', '担忧'],
   };
 
+  const MOOD_ANIM_CLASS = {
+    平静: 'mood-calm',
+    开心: 'mood-happy',
+    兴奋: 'mood-excited',
+    得意: 'mood-smug',
+    害羞: 'mood-shy',
+    惊讶: 'mood-surprised',
+    生气: 'mood-angry',
+    无语: 'mood-speechless',
+    委屈: 'mood-aggrieved',
+    担忧: 'mood-worried',
+    担心: 'mood-worried',
+    疑惑: 'mood-confused',
+    困倦: 'mood-sleepy',
+    安心: 'mood-relieved',
+    放松: 'mood-relaxed',
+    动情: 'mood-aroused',
+    嫌弃: 'mood-disgust',
+    吃醋: 'mood-jealous',
+    慌张: 'mood-panic',
+    哈气: 'mood-hiss',
+    难过: 'mood-sad',
+  };
+  const ALL_MOOD_ANIM_CLASSES = [...new Set(Object.values(MOOD_ANIM_CLASS))];
+
+  function resolveMoodAnimClass(mood) {
+    const raw = String(mood || '').trim();
+    const norm = MOOD_ALIASES[raw] || MOOD_ALIASES[raw.toLowerCase()] || raw || '平静';
+    return MOOD_ANIM_CLASS[norm] || 'mood-calm';
+  }
+
   const COSTUME_LIST = ['常服', '睡衣', '裸体'];
 
   let runtimeManifestState = {
@@ -345,6 +400,7 @@
     rooms: {},
     stageBusts: {},
     cgs: {},
+    bgm: {},
   };
 
   function normalizeManifestItems(repoKey, list) {
@@ -440,6 +496,7 @@
       rooms: {},
       stageBusts: { deepseek: {}, gemini: {}, gpt: {}, claude: {} },
       cgs: {},
+      bgm: {},
     };
 
     const roomStemLookup = {};
@@ -491,6 +548,12 @@
         if (!next.stageBusts[bust.charId]) next.stageBusts[bust.charId] = {};
         if (!next.stageBusts[bust.charId][bust.costume]) next.stageBusts[bust.charId][bust.costume] = {};
         next.stageBusts[bust.charId][bust.costume][bust.mood] = item;
+      }
+
+      // 背景音乐（BGM）索引
+      if (item.bgmSlot || /^audio\//.test(pathKey)) {
+        const slot = String(item.bgmSlot || pathStem || '').trim().toLowerCase();
+        if (slot) next.bgm[slot] = item;
       }
     };
 
@@ -554,6 +617,25 @@
       source: ROOM_ASSET_SOURCES[roomId] || filename,
     };
     return resolveManifestItemUrl(indexed, '');
+  }
+
+  function getBgmSlotForRoom(roomId) {
+    return ROOM_BGM_SLOT[roomId] || 'lounge';
+  }
+
+  function resolveBgmUrl(slot) {
+    const key = String(slot || '').trim().toLowerCase();
+    const meta = BGM_SLOT_META[key];
+    if (!meta) return '';
+    const custom = config?.bgmUrls?.[key];
+    if (custom && String(custom).trim()) return String(custom).trim();
+    const indexed = runtimeIndex.bgm?.[key] || { repo: 'sfw', path: meta.path, source: meta.path };
+    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+    if (mode === 'local') {
+      return joinAssetUrl('../repos/cloud-teahouse/', indexed.path || meta.path);
+    }
+    const base = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
+    return joinAssetUrl(base, indexed.path || meta.path);
   }
 
   function roomBgCandidates(roomId, compact) {
@@ -1234,11 +1316,14 @@
     const defaults = {
       assetMode: PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local',
       sfwBaseUrl: PREVIEW_OPTIONS.assetBase || DEFAULT_SFW_BASE,
-      enableDlc: false,          // 默认关闭 NSFW DLC，需在设置里手动开启
+      enableDlc: true,           // 默认开启 NSFW 扩展素材库，可在设置里随时取消勾选屏蔽
       dlcBaseUrl: DEFAULT_DLC_BASE,
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       guardTension: true,        // 紧张/战斗场景不强切
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
+      bgmEnabled: true,          // 默认开启场景 BGM（对话不打断）
+      bgmVolume: 42,             // 默认音量 0..100
+      bgmUrls: {},               // 可选单槽位自定义 BGM URL 覆盖
       uiTheme: { ...DEFAULT_UI_THEME },
       chibiStyle: 'auto',        // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
       portraitStyle: 'auto',     // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
@@ -1272,10 +1357,13 @@
         ...(PREVIEW_OPTIONS.assetBase ? { sfwBaseUrl: PREVIEW_OPTIONS.assetBase } : {}),
         rosterMode: IS_DEV ? parsed.rosterMode || defaults.rosterMode : 'all_four',
         soloGeminiOnly: IS_DEV && Boolean(parsed.soloGeminiOnly),
-        enableDlc: Boolean(parsed.enableDlc),
+        enableDlc: parsed.enableDlc === undefined ? true : Boolean(parsed.enableDlc),
         enableTailPrompt: parsed.enableTailPrompt !== false,
         guardTension: parsed.guardTension !== false,
         forceLandscape: parsed.forceLandscape !== false,
+        bgmEnabled: parsed.bgmEnabled !== false,
+        bgmVolume: clampNum(parsed.bgmVolume, 0, 100, defaults.bgmVolume),
+        bgmUrls: { ...defaults.bgmUrls, ...(parsed.bgmUrls || {}) },
         uiTheme: sanitizeUiTheme(parsed.uiTheme),
         roomBgs: { ...defaults.roomBgs, ...(parsed.roomBgs || {}) },
         chibiUrls: { ...defaults.chibiUrls, ...(parsed.chibiUrls || {}) },
@@ -3634,7 +3722,8 @@
       position: absolute; inset: 0; z-index: 40;
       display: none; flex-direction: column; justify-content: flex-end;
     }
-    .lg-gal.open { display: flex; }
+    .lg-gal.open { display: flex; cursor: pointer; }
+    .lg-gal-tools, .lg-choices, .lg-unhide-hint { cursor: default; }
 
     /* 全屏事件 CG 层 */
     .lg-cg-layer {
@@ -3687,6 +3776,27 @@
     .lg-sprite-slot.fx-shake { animation: lg-sprite-shake 0.42s ease; }
     .lg-sprite-slot.fx-blush { animation: lg-sprite-sway 0.75s ease; }
     .lg-sprite-slot.fx-sway { animation: lg-sprite-sway 0.8s ease; }
+    /* 每种情绪专属立绘切换演出动画（与底层 img 的呼吸动画分离，互不冲突） */
+    .lg-sprite-slot.mood-calm { animation: lg-mood-calm 0.46s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-happy { animation: lg-mood-happy 0.56s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-excited { animation: lg-mood-excited 0.54s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-smug { animation: lg-mood-smug 0.58s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-shy { animation: lg-mood-shy 0.68s ease-in-out; }
+    .lg-sprite-slot.mood-surprised { animation: lg-mood-surprised 0.42s cubic-bezier(.18,1,.32,1); }
+    .lg-sprite-slot.mood-angry { animation: lg-mood-angry 0.44s ease; }
+    .lg-sprite-slot.mood-speechless { animation: lg-mood-speechless 0.64s ease-in-out; }
+    .lg-sprite-slot.mood-aggrieved { animation: lg-mood-aggrieved 0.7s ease-in-out; }
+    .lg-sprite-slot.mood-worried { animation: lg-mood-worried 0.66s ease-in-out; }
+    .lg-sprite-slot.mood-confused { animation: lg-mood-confused 0.56s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-sleepy { animation: lg-mood-sleepy 0.88s ease-in-out; }
+    .lg-sprite-slot.mood-relieved { animation: lg-mood-relieved 0.72s ease-in-out; }
+    .lg-sprite-slot.mood-relaxed { animation: lg-mood-relaxed 0.82s ease-in-out; }
+    .lg-sprite-slot.mood-aroused { animation: lg-mood-aroused 0.78s ease-in-out; }
+    .lg-sprite-slot.mood-disgust { animation: lg-mood-disgust 0.48s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-jealous { animation: lg-mood-jealous 0.54s ease-in-out; }
+    .lg-sprite-slot.mood-panic { animation: lg-mood-panic 0.48s ease; }
+    .lg-sprite-slot.mood-hiss { animation: lg-mood-hiss 0.46s cubic-bezier(.22,1,.36,1); }
+    .lg-sprite-slot.mood-sad { animation: lg-mood-sad 0.78s ease-in-out; }
     @keyframes lg-sprite-hop {
       0% { transform: translateY(0) scale(1); }
       38% { transform: translateY(-20px) scale(1.025); }
@@ -3703,6 +3813,117 @@
       0%, 100% { transform: translateY(0) rotate(0deg); }
       35% { transform: translateY(4px) rotate(-1.5deg); }
       70% { transform: translateY(2px) rotate(1.2deg); }
+    }
+    @keyframes lg-mood-calm {
+      0% { transform: translateY(4px) scale(0.992); }
+      55% { transform: translateY(-3px) scale(1.006); }
+      100% { transform: translateY(0) scale(1); }
+    }
+    @keyframes lg-mood-happy {
+      0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+      28% { transform: translateY(-12px) scale(1.02) rotate(-1deg); }
+      54% { transform: translateY(1px) scale(0.995) rotate(0.6deg); }
+      76% { transform: translateY(-6px) scale(1.012) rotate(0.8deg); }
+    }
+    @keyframes lg-mood-excited {
+      0%, 100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
+      16% { transform: translateY(4px) scale(1.025, 0.975); }
+      42% { transform: translateY(-22px) scale(0.985, 1.035) rotate(-1.4deg); }
+      68% { transform: translateY(2px) scale(1.015, 0.99); }
+      84% { transform: translateY(-8px) scale(1.01, 1.015) rotate(1deg); }
+    }
+    @keyframes lg-mood-smug {
+      0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+      36% { transform: translateY(-7px) scale(1.028) rotate(2.1deg); }
+      72% { transform: translateY(-2px) scale(1.012) rotate(-0.7deg); }
+    }
+    @keyframes lg-mood-shy {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      24% { transform: translate(-5px, 5px) scale(0.99) rotate(-2deg); }
+      56% { transform: translate(5px, 4px) scale(0.992) rotate(1.7deg); }
+      80% { transform: translate(-2px, 2px) scale(0.998) rotate(-0.8deg); }
+    }
+    @keyframes lg-mood-surprised {
+      0%, 100% { transform: translateY(0) scale(1); }
+      28% { transform: translateY(-19px) scale(1.038); }
+      62% { transform: translateY(4px) scale(0.986); }
+      82% { transform: translateY(-3px) scale(1.006); }
+    }
+    @keyframes lg-mood-angry {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      18% { transform: translate(-9px, -3px) scale(1.022) rotate(-1.6deg); }
+      36% { transform: translate(9px, -2px) scale(1.022) rotate(1.6deg); }
+      54% { transform: translate(-7px, -1px) scale(1.014) rotate(-1.1deg); }
+      74% { transform: translate(5px, 0) scale(1.008) rotate(0.8deg); }
+    }
+    @keyframes lg-mood-speechless {
+      0%, 100% { transform: translateY(0) scaleY(1) rotate(0deg); }
+      42% { transform: translateY(9px) scaleY(0.982) rotate(-1.3deg); }
+      74% { transform: translateY(6px) scaleY(0.988) rotate(-0.6deg); }
+    }
+    @keyframes lg-mood-aggrieved {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      28% { transform: translate(-3px, 9px) scale(0.976) rotate(-1.6deg); }
+      58% { transform: translate(3px, 8px) scale(0.98) rotate(1.3deg); }
+      82% { transform: translate(-1px, 4px) scale(0.99) rotate(-0.5deg); }
+    }
+    @keyframes lg-mood-worried {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      32% { transform: translate(-6px, 3px) scale(0.99) rotate(-1.2deg); }
+      68% { transform: translate(6px, 2px) scale(0.992) rotate(1.1deg); }
+    }
+    @keyframes lg-mood-confused {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      36% { transform: translate(-4px, -4px) rotate(-3.2deg); }
+      72% { transform: translate(2px, -1px) rotate(1.1deg); }
+    }
+    @keyframes lg-mood-sleepy {
+      0%, 100% { transform: translateY(0) scaleY(1) rotate(0deg); }
+      45% { transform: translateY(11px) scaleY(0.984) rotate(-1.8deg); }
+      76% { transform: translateY(3px) scaleY(0.995) rotate(0.9deg); }
+    }
+    @keyframes lg-mood-relieved {
+      0%, 100% { transform: translateY(0) scale(1); }
+      36% { transform: translateY(6px) scale(0.992, 0.988); }
+      72% { transform: translateY(-4px) scale(1.01); }
+    }
+    @keyframes lg-mood-relaxed {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      34% { transform: translateY(-4px) rotate(-1.4deg); }
+      68% { transform: translateY(3px) rotate(1.3deg); }
+    }
+    @keyframes lg-mood-aroused {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      34% { transform: translate(-2px, 3px) scale(1.036) rotate(-0.9deg); }
+      66% { transform: translate(2px, 1px) scale(1.022) rotate(0.9deg); }
+    }
+    @keyframes lg-mood-disgust {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      36% { transform: translate(9px, 3px) scale(0.968) rotate(2.4deg); }
+      72% { transform: translate(4px, 1px) scale(0.985) rotate(1deg); }
+    }
+    @keyframes lg-mood-jealous {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      30% { transform: translate(-8px, -5px) scale(1.02) rotate(-2.4deg); }
+      64% { transform: translate(4px, 1px) scale(1.006) rotate(1deg); }
+    }
+    @keyframes lg-mood-panic {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-7px, -11px) rotate(-1.8deg); }
+      44% { transform: translate(7px, -9px) rotate(1.8deg); }
+      66% { transform: translate(-5px, -4px) rotate(-1.2deg); }
+      84% { transform: translate(4px, -2px) rotate(0.8deg); }
+    }
+    @keyframes lg-mood-hiss {
+      0%, 100% { transform: translate(0, 0) scale(1) rotate(0deg); }
+      22% { transform: translate(-5px, -15px) scale(1.045) rotate(-2.2deg); }
+      46% { transform: translate(8px, -6px) scale(1.03) rotate(2deg); }
+      70% { transform: translate(-6px, -2px) scale(1.015) rotate(-1.2deg); }
+    }
+    @keyframes lg-mood-sad {
+      0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+      46% { transform: translateY(12px) scale(0.974) rotate(-0.9deg); }
+      78% { transform: translateY(7px) scale(0.985) rotate(-0.4deg); }
     }
     /* 透明半身立绘模式（自然衔接在半透明对话框之后，商业Galgame比例，支持实时缩放与偏移） */
     .lg-sprite-slot.style-bust {
@@ -3831,6 +4052,7 @@
     }
     .lg-menu-item:hover, .lg-menu-item:active { background: rgba(139, 92, 246, 0.32); }
     .lg-menu-item.on { background: rgba(109, 82, 245, 0.5); color: #fff; }
+    .lg-menu-item.pin-on { background: rgba(245, 158, 11, 0.28); color: #fde68a; }
 
     /* 经典半透明全展开工具栏模式（在界面编辑器中可一键切换） */
     .lg-app[data-toolbar="classic"] .lg-more-btn { display: none; }
@@ -4092,6 +4314,7 @@
           <div class="lg-top-actions">
             <button class="lg-btn" id="btn-calibrate" type="button" ${IS_DEV ? '' : 'hidden'} title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
             <button class="lg-btn" id="btn-reroll" type="button" ${IS_DEV ? '' : 'hidden'} title="重置本轮互动或随机刷新站位">🎲 刷新位置</button>
+            <button class="lg-btn" id="btn-bgm-toggle" type="button" title="开关场景背景音乐（对话不打断）">🔊 BGM</button>
             <button class="lg-btn" id="btn-open-ui-editor" type="button" title="实时自定义对话框透明度、样式、按钮栏与大图缩放">🎨 界面</button>
             <button class="lg-btn" id="btn-settings" type="button">⚙ 设置</button>
             ${onClose ? `<button class="lg-btn danger" id="btn-close" type="button">${IS_PREVIEW ? '↩ 回客厅' : '✕ 返回酒馆'}</button>` : ''}
@@ -4140,15 +4363,15 @@
                 ${IS_DEV ? '<span class="lg-mood-tag" id="lg-mood"></span><span class="lg-source-tag" id="lg-source-tag"></span>' : ''}
               </div>
               <div class="lg-gal-tools">
-                <button class="lg-mini-btn" id="btn-defer-rest" type="button" title="锁定当前小剧场与站位，不被后续新回复覆盖">留待休息</button>
+                <button class="lg-mini-btn" id="btn-auto" type="button" title="自动推进对话">自动</button>
+                <button class="lg-mini-btn" id="btn-mem" type="button" title="将当前对话摘要写入酒馆聊天变量">记入记忆</button>
+                <button class="lg-mini-btn" id="btn-log" type="button" title="查看本次演出对话记录">对话记录</button>
                 <div class="lg-more-wrap" id="lg-more-wrap">
                   <button class="lg-mini-btn lg-more-btn" id="btn-gal-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作" title="更多操作">⋯</button>
                   <div class="lg-gal-menu" id="lg-gal-menu" role="menu" hidden>
-                    <button class="lg-menu-item" id="btn-auto" type="button" role="menuitem">自动推进</button>
-                    <button class="lg-menu-item" id="btn-log" type="button" role="menuitem">对话记录</button>
+                    <button class="lg-menu-item" id="btn-defer-rest" type="button" role="menuitem" title="锁定当前小剧场与站位，不被后续新回复覆盖">留待休息</button>
                     <button class="lg-menu-item" id="btn-hide-ui" type="button" role="menuitem">隐藏界面</button>
                     <button class="lg-menu-item" id="btn-regen" type="button" role="menuitem">从头重看</button>
-                    <button class="lg-menu-item" id="btn-mem" type="button" role="menuitem">记入记忆</button>
                     <button class="lg-menu-item" id="btn-gal-ui-editor" type="button" role="menuitem">界面编辑</button>
                   </div>
                 </div>
@@ -4161,7 +4384,7 @@
                 <span class="lg-spinner"></span>
                 <span id="lg-loading-msg">正在请求生成茶话会情景演出…</span>
               </div>
-              <div class="lg-next-ind" id="lg-next-ind">▼ 点击继续</div>
+              <div class="lg-next-ind" id="lg-next-ind">▼ 点击屏幕继续</div>
             </div>
           </div>
           <button class="lg-unhide-hint" id="btn-unhide" type="button">点击恢复对话框（或按 H）</button>
@@ -4200,7 +4423,7 @@
               </div>
               <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
                 <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;accent-color:#ec4899;">
-                <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（默认关闭，需手动开启；远程与本地模式均受控）</label>
+                <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（默认开启，取消勾选可随时屏蔽；远程与本地模式均受控）</label>
               </div>
               <div class="lg-field">
                 <label>NSFW 扩展素材库基址（cloud-teahouse-dlc）</label>
@@ -4223,6 +4446,16 @@
               <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
                 <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;accent-color:#38bdf8;">
                 <label for="cfg-forceLandscape" style="margin:0;cursor:pointer;">手机端强制横屏显示（竖屏握持时自动旋转为全屏横版大图）</label>
+              </div>
+              <div class="lg-grid-2">
+                <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                  <input id="cfg-bgmEnabled" type="checkbox" style="width:16px;height:16px;accent-color:#a78bfa;">
+                  <label for="cfg-bgmEnabled" style="margin:0;cursor:pointer;">开启场景 BGM（客厅/卧室/浴室/工坊，对话不打断）</label>
+                </div>
+                <div class="lg-field">
+                  <label>BGM 音量：<span id="cfg-bgmVolumeVal">42%</span></label>
+                  <input id="cfg-bgmVolume" type="range" min="0" max="100" step="1" style="padding:0;accent-color:#a78bfa;">
+                </div>
               </div>
               <div class="lg-manifest-box">
                 <span>自定义对话框透明度、半透明经典工具栏、字号与大图缩放</span>
@@ -4320,7 +4553,7 @@
             <div class="lg-uie-row">
               <span>按钮栏模式</span>
               <select id="uie-toolbarStyle">
-                <option value="compact">精简折叠（留待休息 / ⋯ / 退出）</option>
+                <option value="compact">精简折叠（自动 / 记入记忆 / 对话记录 / ⋯ / 退出）</option>
                 <option value="classic">经典半透明展开（全部按钮一排显示）</option>
               </select>
             </div>
@@ -4404,6 +4637,17 @@
             <div class="lg-field" style="flex-direction:row;align-items:center;gap:7px;">
               <input id="uie-forceLandscape" type="checkbox" style="width:15px;height:15px;accent-color:#38bdf8;">
               <label for="uie-forceLandscape" style="margin:0;font-size:11.5px;cursor:pointer;">手机端强制横屏显示</label>
+            </div>
+
+            <div class="lg-sec-title">背景音乐（BGM · 对话不打断）</div>
+            <div class="lg-field" style="flex-direction:row;align-items:center;gap:7px;">
+              <input id="uie-bgmEnabled" type="checkbox" style="width:15px;height:15px;accent-color:#a78bfa;">
+              <label for="uie-bgmEnabled" style="margin:0;font-size:11.5px;cursor:pointer;">开启场景 BGM（<span id="uie-bgmNow">客厅 / 走廊</span>）</label>
+            </div>
+            <div class="lg-uie-row">
+              <span>BGM 音量</span>
+              <input id="uie-bgmVolume" type="range" min="0" max="100" step="1">
+              <span class="lg-uie-val" id="uiev-bgmVolume">42%</span>
             </div>
 
             <div class="lg-sec-title">自定义 CSS（实时生效）</div>
@@ -4606,6 +4850,221 @@
     const btnGalMore = $('btn-gal-more');
     const elGalMenu = $('lg-gal-menu');
     const btnAuto = $('btn-auto');
+    const btnBgmToggle = $('btn-bgm-toggle');
+
+    // 4 分区场景 BGM 控制器（客厅走廊 / 卧室 / 浴室 / 工坊，对话全程不打断，跨分区平滑交叉淡入淡出）
+    const bgm = (() => {
+      const AudioCtor = typeof view.Audio === 'function'
+        ? view.Audio
+        : (typeof HOST_WIN.Audio === 'function' ? HOST_WIN.Audio : null);
+      const makeDeck = () => {
+        if (!AudioCtor) return null;
+        try {
+          const a = new AudioCtor();
+          a.loop = true;
+          a.preload = 'auto';
+          a.volume = 0;
+          return a;
+        } catch {
+          return null;
+        }
+      };
+      const decks = [makeDeck(), makeDeck()];
+      let activeIdx = 0;
+      let currentSlot = '';
+      let currentUrl = '';
+      let isHidden = false;
+      let pendingUnlock = false;
+      let fadeTimer = null;
+
+      const targetVol = () => {
+        if (config.bgmEnabled === false) return 0;
+        return Math.max(0, Math.min(1, clampNum(config.bgmVolume, 0, 100, 42) / 100));
+      };
+
+      const stopFade = () => {
+        if (fadeTimer) {
+          clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+      };
+
+      const safeSetVol = (deck, v) => {
+        if (!deck) return;
+        try { deck.volume = Math.max(0, Math.min(1, Number(v) || 0)); } catch {}
+      };
+
+      const safePlay = (deck) => {
+        if (!deck || typeof deck.play !== 'function') return;
+        try {
+          const p = deck.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => { pendingUnlock = false; }).catch(() => { pendingUnlock = true; });
+          } else {
+            pendingUnlock = false;
+          }
+        } catch {
+          pendingUnlock = true;
+        }
+      };
+
+      const safePause = (deck) => {
+        if (!deck || typeof deck.pause !== 'function') return;
+        try { deck.pause(); } catch {}
+      };
+
+      const updateUi = () => {
+        const enabled = config.bgmEnabled !== false;
+        const vol = clampNum(config.bgmVolume, 0, 100, 42);
+        const meta = BGM_SLOT_META[currentSlot || getBgmSlotForRoom(currentRoomId)];
+        if (btnBgmToggle) {
+          btnBgmToggle.textContent = enabled ? '🔊 BGM' : '🔇 静音';
+          btnBgmToggle.classList.toggle('primary', enabled && !isHidden);
+          btnBgmToggle.title = enabled
+            ? `正在播放：${meta?.trackName || currentSlot}（${meta?.label || ''}）· 点击静音`
+            : '背景音乐已静音 · 点击开启';
+        }
+        if ($('uie-bgmEnabled')) $('uie-bgmEnabled').checked = enabled;
+        if ($('uie-bgmVolume')) $('uie-bgmVolume').value = String(vol);
+        if ($('uiev-bgmVolume')) $('uiev-bgmVolume').textContent = `${vol}%`;
+        if ($('uie-bgmNow')) $('uie-bgmNow').textContent = meta ? `${meta.label} · ${meta.trackName}` : '未加载';
+      };
+
+      const fadeBoth = (inDeck, outDeck, durationMs = 880, pauseOut = true) => {
+        stopFade();
+        const goal = targetVol();
+        const steps = Math.max(1, Math.round(durationMs / 40));
+        const inStart = inDeck ? (Number(inDeck.volume) || 0) : 0;
+        const outStart = outDeck ? (Number(outDeck.volume) || 0) : 0;
+        let step = 0;
+        fadeTimer = setInterval(() => {
+          step += 1;
+          const k = Math.min(1, step / steps);
+          if (inDeck) safeSetVol(inDeck, inStart + (goal - inStart) * k);
+          if (outDeck) safeSetVol(outDeck, outStart * (1 - k));
+          if (k >= 1) {
+            stopFade();
+            if (outDeck && pauseOut) safePause(outDeck);
+          }
+        }, 40);
+      };
+
+      const syncRoom = (roomId, { forceRestart = false } = {}) => {
+        const slot = getBgmSlotForRoom(roomId);
+        const url = resolveBgmUrl(slot);
+        const prevSlot = currentSlot;
+        const prevUrl = currentUrl;
+        currentSlot = slot;
+        currentUrl = url;
+        updateUi();
+
+        if (isHidden || config.bgmEnabled === false || !url) {
+          const cur = decks[activeIdx];
+          const oth = decks[1 - activeIdx];
+          stopFade();
+          if (cur) { safeSetVol(cur, 0); safePause(cur); }
+          if (oth) { safeSetVol(oth, 0); safePause(oth); }
+          return;
+        }
+
+        const curDeck = decks[activeIdx];
+        if (!curDeck) return;
+
+        // 同一 BGM 分区且路径一致：保持连续播放，绝不打断（包括进入/推进/退出 Galgame 对话）
+        if (!forceRestart && prevSlot === slot && prevUrl === url) {
+          if (curDeck.paused) {
+            safeSetVol(curDeck, targetVol());
+            safePlay(curDeck);
+          } else if (!fadeTimer) {
+            safeSetVol(curDeck, targetVol());
+          }
+          return;
+        }
+
+        // 切换到新 BGM 分区：使用另一音轨平滑交叉淡入淡出
+        const nextIdx = 1 - activeIdx;
+        const nextDeck = decks[nextIdx] || curDeck;
+        const outDeck = nextDeck === curDeck ? null : curDeck;
+        activeIdx = nextIdx;
+        nextDeck.src = url;
+        try { nextDeck.currentTime = 0; } catch {}
+        safeSetVol(nextDeck, outDeck && !outDeck.paused ? 0 : targetVol() * 0.25);
+        safePlay(nextDeck);
+        fadeBoth(nextDeck, outDeck, outDeck && !outDeck.paused ? 880 : 480, true);
+      };
+
+      const applyVolume = () => {
+        stopFade();
+        const cur = decks[activeIdx];
+        const oth = decks[1 - activeIdx];
+        if (oth && !oth.paused) {
+          safeSetVol(oth, 0);
+          safePause(oth);
+        }
+        if (cur && !cur.paused && config.bgmEnabled !== false && !isHidden) {
+          safeSetVol(cur, targetVol());
+        }
+        updateUi();
+      };
+
+      const unlock = () => {
+        if (!pendingUnlock || isHidden || config.bgmEnabled === false) return;
+        const cur = decks[activeIdx];
+        if (cur && cur.src) {
+          safeSetVol(cur, targetVol());
+          safePlay(cur);
+        }
+      };
+
+      const pauseForHide = () => {
+        isHidden = true;
+        updateUi();
+        const cur = decks[activeIdx];
+        const oth = decks[1 - activeIdx];
+        if (oth) { safeSetVol(oth, 0); safePause(oth); }
+        if (cur && !cur.paused) {
+          fadeBoth(null, cur, 320, true);
+        }
+      };
+
+      const resumeOnOpen = () => {
+        isHidden = false;
+        syncRoom(currentRoomId);
+      };
+
+      const destroy = () => {
+        stopFade();
+        for (const d of decks) {
+          if (!d) continue;
+          safePause(d);
+          try { d.removeAttribute?.('src'); d.src = ''; } catch {}
+        }
+      };
+
+      const onGestureUnlock = () => unlock();
+      doc.addEventListener('pointerdown', onGestureUnlock, true);
+      doc.addEventListener('click', onGestureUnlock, true);
+      doc.addEventListener('keydown', onGestureUnlock, true);
+
+      return {
+        syncRoom,
+        applyVolume,
+        unlock,
+        pauseForHide,
+        resumeOnOpen,
+        updateUi,
+        destroy,
+        getState: () => ({
+          enabled: config.bgmEnabled !== false,
+          volume: clampNum(config.bgmVolume, 0, 100, 42),
+          slot: currentSlot,
+          url: currentUrl,
+          hidden: isHidden,
+          paused: decks[activeIdx] ? Boolean(decks[activeIdx].paused) : true,
+          pendingUnlock,
+        }),
+      };
+    })();
 
     // 初始化深夜星尘粒子
     (() => {
@@ -4838,6 +5297,7 @@
       const applyRender = () => {
         currentRoomId = room.id;
         elStage.dataset.room = room.id;
+        bgm.syncRoom(room.id);
         panState.extraZoom = 1;
         updateStageCanvasSize(true);
         paintRoomBackground(room);
@@ -5109,10 +5569,15 @@
       if (!charId) {
         slotEl.className = 'lg-sprite-slot';
         slotEl.dataset.src = '';
+        slotEl.dataset.charId = '';
+        slotEl.dataset.mood = '';
+        slotEl.dataset.speaking = '';
         slotEl.innerHTML = '';
         return;
       }
       const ch = CHARACTERS[charId];
+      const rawMood = String(mood || '').trim();
+      const normMood = MOOD_ALIASES[rawMood] || MOOD_ALIASES[rawMood.toLowerCase()] || rawMood || '平静';
       const baseCtx = {
         charId: gal.charId,
         roomId: gal.roomId,
@@ -5122,7 +5587,13 @@
         roommateEncounters: gal.roommateEncounters,
       };
       const ctx = resolveSpeakerCtx(charId, baseCtx);
-      const src = getPortraitUrl(charId, mood, ctx);
+      const src = getPortraitUrl(charId, normMood, ctx);
+      const prevChar = slotEl.dataset.charId || '';
+      const prevMood = slotEl.dataset.mood || '';
+      const prevSpeaking = slotEl.dataset.speaking || '';
+      const prevSrc = slotEl.dataset.src || '';
+      const switched = prevChar !== charId || prevMood !== normMood || prevSpeaking !== '1' || prevSrc !== src;
+
       const styleClass = `style-${getEffectivePortraitStyle(charId, ctx)}`;
       const leanClass = fxName === 'lean' ? ' fx-lean' : '';
       slotEl.className = `lg-sprite-slot ${styleClass} visible${isSpeaking ? '' : ' dim'}${leanClass}`;
@@ -5142,12 +5613,26 @@
         slotEl.dataset.src = src;
         img.src = src;
       }
+      slotEl.dataset.charId = charId;
+      slotEl.dataset.mood = normMood;
+      slotEl.dataset.speaking = isSpeaking ? '1' : '0';
 
-      if (isSpeaking && fxName && ['hop', 'shake', 'blush', 'sway'].includes(fxName)) {
-        const cls = `fx-${fxName}`;
-        slotEl.classList.remove('fx-hop', 'fx-shake', 'fx-blush', 'fx-sway');
-        void slotEl.offsetWidth;
-        slotEl.classList.add(cls);
+      if (isSpeaking) {
+        const hasExplicitFx = fxName && ['hop', 'shake', 'blush', 'sway'].includes(fxName);
+        if (hasExplicitFx) {
+          const cls = `fx-${fxName}`;
+          slotEl.classList.remove('fx-hop', 'fx-shake', 'fx-blush', 'fx-sway', ...ALL_MOOD_ANIM_CLASSES);
+          void slotEl.offsetWidth;
+          slotEl.classList.add(cls);
+        } else if (fxName !== 'lean' && switched) {
+          const moodCls = resolveMoodAnimClass(normMood);
+          slotEl.classList.remove('fx-hop', 'fx-shake', 'fx-blush', 'fx-sway', ...ALL_MOOD_ANIM_CLASSES);
+          void slotEl.offsetWidth;
+          slotEl.classList.add(moodCls);
+          if (normMood === '害羞' || normMood === '动情') {
+            triggerBlushPulse();
+          }
+        }
       }
     }
 
@@ -5212,7 +5697,7 @@
       if (elSourceTag) elSourceTag.textContent = '';
       elText.textContent = '';
       elText.className = 'lg-text';
-      elNextInd.textContent = '▼ 点击继续';
+      elNextInd.textContent = '▼ 点击屏幕继续';
       elNextInd.style.visibility = 'hidden';
       return gal.sessionId;
     }
@@ -5327,7 +5812,7 @@
         elNameplate.style.setProperty('--speaker-color', 'rgba(180,195,235,0.45)');
         if (!gal.cgActive) updateStageSprites('', '');
         gal.history.push({ who: '旁白', text: step.text });
-        elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击继续';
+        elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击屏幕继续';
         typeText(step.text, true);
         return;
       }
@@ -5337,7 +5822,7 @@
       elNameplate.style.setProperty('--speaker-color', ch.color);
       if (!gal.cgActive) updateStageSprites(ch.id, step.mood || '平静', fx.fx || '');
       gal.history.push({ who: `${ch.name} [${step.mood || '平静'}]`, text: step.text });
-      elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击继续';
+      elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击屏幕继续';
       typeText(step.text, false);
     }
 
@@ -5647,9 +6132,21 @@
       }, { passive: false });
     })();
 
-    // 绑定演出交互事件
-    elTextbox.addEventListener('click', () => {
-      setGalMenuOpen(false);
+    // 绑定演出交互事件：点击屏幕任意非按钮区域均可推进下一句
+    elGal.addEventListener('click', (e) => {
+      if (!gal.open) return;
+      const target = e?.target;
+      if (target && typeof target.closest === 'function') {
+        if (target.closest('.lg-gal-tools, .lg-choices, .lg-unhide-hint, button, a, input, select, textarea')) return;
+      }
+      if (elGalMenu && !elGalMenu.hidden) {
+        setGalMenuOpen(false);
+        return;
+      }
+      if (elGal.classList.contains('ui-hidden')) {
+        elGal.classList.remove('ui-hidden');
+        return;
+      }
       advanceStep();
     });
     if (btnGalMore && elGalMenu) {
@@ -5757,7 +6254,7 @@
     btnAuto.addEventListener('click', () => {
       gal.autoPlay = !gal.autoPlay;
       btnAuto.classList.toggle('on', gal.autoPlay);
-      btnAuto.textContent = gal.autoPlay ? '自动推进 · 开' : '自动推进';
+      btnAuto.textContent = gal.autoPlay ? '自动 · 开' : '自动';
       setGalMenuOpen(false);
       showToast(gal.autoPlay ? '已开启自动推进' : '已关闭自动推进');
       if (gal.autoPlay && gal.typingDone) advanceStep();
@@ -5782,6 +6279,7 @@
 
     if (btnDeferRest) {
       btnDeferRest.addEventListener('click', () => {
+        setGalMenuOpen(false);
         if (!gal.open || !gal.charId) return;
         const st = ensureChatTheaterState();
         const lockKey = gal.deferredKey || getLockKey(gal.charId, gal.actorKey);
@@ -5872,6 +6370,9 @@
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       $('cfg-guardTension').checked = config.guardTension !== false;
       if ($('cfg-forceLandscape')) $('cfg-forceLandscape').checked = config.forceLandscape !== false;
+      if ($('cfg-bgmEnabled')) $('cfg-bgmEnabled').checked = config.bgmEnabled !== false;
+      if ($('cfg-bgmVolume')) $('cfg-bgmVolume').value = String(clampNum(config.bgmVolume, 0, 100, 42));
+      if ($('cfg-bgmVolumeVal')) $('cfg-bgmVolumeVal').textContent = `${clampNum(config.bgmVolume, 0, 100, 42)}%`;
       $('cfg-portraitStyle').value = config.portraitStyle;
       $('cfg-chibiStyle').value = config.chibiStyle;
       $('cfg-rosterMode').value = config.rosterMode || (IS_PREVIEW ? 'ds_five_showcase' : 'all_four');
@@ -5927,6 +6428,8 @@
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
       config.guardTension = Boolean($('cfg-guardTension').checked);
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
+      if ($('cfg-bgmEnabled')) config.bgmEnabled = Boolean($('cfg-bgmEnabled').checked);
+      if ($('cfg-bgmVolume')) config.bgmVolume = clampNum($('cfg-bgmVolume').value, 0, 100, 42);
       config.portraitStyle = $('cfg-portraitStyle').value;
       config.chibiStyle = $('cfg-chibiStyle').value;
       config.rosterMode = IS_DEV ? $('cfg-rosterMode').value : 'all_four';
@@ -5959,6 +6462,7 @@
       }
       modalSettings.classList.remove('open');
       applyUiTheme(config.uiTheme);
+      bgm.syncRoom(currentRoomId);
       onLayoutConfigChanged?.();
       renderRoom(currentRoomId, false);
       showToast('设置已保存并立即生效');
@@ -5971,10 +6475,26 @@
       onManualReroll();
       fillSettingsForm();
       applyUiTheme(config.uiTheme);
+      bgm.syncRoom(currentRoomId);
       onLayoutConfigChanged?.();
       onStateChanged?.();
       renderRoom(currentRoomId, false);
-      showToast('已恢复默认配置（DLC 已设为默认关闭）');
+      showToast('已恢复默认配置');
+    });
+
+    $('cfg-bgmVolume')?.addEventListener('input', (e) => {
+      const v = clampNum(e.target.value, 0, 100, 42);
+      if ($('cfg-bgmVolumeVal')) $('cfg-bgmVolumeVal').textContent = `${v}%`;
+      config.bgmVolume = v;
+      bgm.applyVolume();
+    });
+
+    btnBgmToggle?.addEventListener('click', () => {
+      config.bgmEnabled = config.bgmEnabled === false;
+      saveConfig(config);
+      bgm.syncRoom(currentRoomId);
+      const meta = BGM_SLOT_META[getBgmSlotForRoom(currentRoomId)];
+      showToast(config.bgmEnabled ? `已开启 BGM：${meta?.trackName || ''}` : '已静音背景音乐');
     });
 
     // 实时界面可视化编辑器交互绑定
@@ -6002,6 +6522,7 @@
       if ($('uie-textColor')) $('uie-textColor').value = t.textColor;
       if ($('uie-customCss')) $('uie-customCss').value = t.customCss || '';
       if ($('uie-forceLandscape')) $('uie-forceLandscape').checked = config.forceLandscape !== false;
+      bgm.updateUi();
       for (const [key, unit] of UIE_SLIDERS) {
         const inp = $(`uie-${key}`);
         const valEl = $(`uiev-${key}`);
@@ -6066,6 +6587,15 @@
       syncPreviewForceLandscape();
       onLayoutConfigChanged?.();
       updateStageCanvasSize(false);
+    });
+    $('uie-bgmEnabled')?.addEventListener('change', (e) => {
+      config.bgmEnabled = Boolean(e.target.checked);
+      saveConfig(config);
+      bgm.syncRoom(currentRoomId);
+    });
+    $('uie-bgmVolume')?.addEventListener('input', (e) => {
+      config.bgmVolume = clampNum(e.target.value, 0, 100, 42);
+      bgm.applyVolume();
     });
     $('uie-presets')?.addEventListener('click', (e) => {
       const btn = e.target?.closest?.('.lg-uie-preset-btn');
@@ -6163,6 +6693,9 @@
         if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) renderRoom(rid, true);
       },
       openUiEditor,
+      onOpen: () => bgm.resumeOnOpen(),
+      onHide: () => bgm.pauseForHide(),
+      destroy: () => bgm.destroy(),
       getDiagnostics: () => {
         const vv = view.visualViewport;
         const tbRect = elTextbox?.getBoundingClientRect?.();
@@ -6183,6 +6716,7 @@
           galOpen: gal.open,
           toolbarStyle: config.uiTheme?.toolbarStyle || 'compact',
           textboxHeight: tbRect ? Math.round(tbRect.height) : 0,
+          bgm: bgm.getState(),
           lastPlayback: gal.lastPlayback,
         };
       },
@@ -6429,6 +6963,7 @@
   function closeLounge() {
     if (!frame || !visible) return;
     visible = false;
+    uiApi?.onHide?.();
     frame.style.setProperty('visibility', 'hidden', 'important');
     frame.style.setProperty('pointer-events', 'none', 'important');
     frame.setAttribute('aria-hidden', 'true');
@@ -6478,6 +7013,7 @@
     frame.style.setProperty('visibility', 'visible', 'important');
     frame.style.setProperty('pointer-events', 'auto', 'important');
     frame.removeAttribute('aria-hidden');
+    uiApi?.onOpen?.();
     uiApi?.refresh();
   }
 
@@ -6652,6 +7188,7 @@
       observer?.disconnect();
       clearTimeout(observeTimer);
       for (const s of eventStops) { try { s.stop(); } catch {} }
+      uiApi?.destroy?.();
       const uninjectPrompts = getHelper('uninjectPrompts');
       try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
       try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}

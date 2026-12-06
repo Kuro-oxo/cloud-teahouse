@@ -952,6 +952,38 @@
       "size": 177478,
       "w": 832,
       "h": 1216
+    },
+    {
+      "path": "audio/lounge.mp3",
+      "source": "audio/lounge.mp3",
+      "format": "mp3",
+      "size": 4194284,
+      "bgmSlot": "lounge",
+      "duration": 204
+    },
+    {
+      "path": "audio/bedroom.mp3",
+      "source": "audio/bedroom.mp3",
+      "format": "mp3",
+      "size": 7086965,
+      "bgmSlot": "bedroom",
+      "duration": 401
+    },
+    {
+      "path": "audio/bathroom.mp3",
+      "source": "audio/bathroom.mp3",
+      "format": "mp3",
+      "size": 4212850,
+      "bgmSlot": "bathroom",
+      "duration": 221
+    },
+    {
+      "path": "audio/workshop.mp3",
+      "source": "audio/workshop.mp3",
+      "format": "mp3",
+      "size": 3774276,
+      "bgmSlot": "workshop",
+      "duration": 205
     }
   ]
 }
