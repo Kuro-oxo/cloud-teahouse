@@ -1108,6 +1108,128 @@
   // =========================================================================
   // 3. 配置持久化、运行时清单加载 & 分聊天缓存（尾块缓存 / 留待休息 / 紧张检测）
   // =========================================================================
+  const DEFAULT_UI_THEME = {
+    preset: 'translucent',
+    toolbarStyle: 'compact', // 'compact'（留待休息/⋯/退出）| 'classic'（经典半透明全展开）
+    dialogColor: '#0c101e',
+    dialogOpacity: 50,
+    dialogBlur: 8,
+    dialogRadius: 16,
+    dialogBorderOpacity: 24,
+    dialogWidthPct: 92,
+    dialogBottom: 12,
+    dialogMinHeight: 72,
+    textSize: 15.5,
+    textColor: '#f8faff',
+    nameOpacity: 62,
+    btnOpacity: 54,
+    chromeOpacity: 56,
+    bustScale: 100,
+    bustOffsetY: 0,
+    roomZoom: 118,
+    customCss: '',
+  };
+
+  const UI_THEME_PRESETS = {
+    translucent: {
+      label: '通透玻璃（默认）',
+      toolbarStyle: 'compact',
+      dialogColor: '#0c101e',
+      dialogOpacity: 50,
+      dialogBlur: 8,
+      dialogRadius: 16,
+      dialogBorderOpacity: 24,
+      nameOpacity: 62,
+      btnOpacity: 54,
+      chromeOpacity: 56,
+      textColor: '#f8faff',
+    },
+    classic_glass: {
+      label: '经典半透明（展开按钮）',
+      toolbarStyle: 'classic',
+      dialogColor: '#0b0f1c',
+      dialogOpacity: 60,
+      dialogBlur: 10,
+      dialogRadius: 18,
+      dialogBorderOpacity: 28,
+      nameOpacity: 72,
+      btnOpacity: 64,
+      chromeOpacity: 64,
+      textColor: '#f8faff',
+    },
+    ultra_clear: {
+      label: '极简超透',
+      toolbarStyle: 'compact',
+      dialogColor: '#090c16',
+      dialogOpacity: 28,
+      dialogBlur: 4,
+      dialogRadius: 14,
+      dialogBorderOpacity: 16,
+      nameOpacity: 46,
+      btnOpacity: 42,
+      chromeOpacity: 40,
+      textColor: '#ffffff',
+    },
+    warm_tea: {
+      label: '暖茶柔和',
+      toolbarStyle: 'compact',
+      dialogColor: '#1f1612',
+      dialogOpacity: 52,
+      dialogBlur: 9,
+      dialogRadius: 18,
+      dialogBorderOpacity: 28,
+      nameOpacity: 66,
+      btnOpacity: 58,
+      chromeOpacity: 58,
+      textColor: '#fff8f0',
+    },
+  };
+
+  function clampNum(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function sanitizeHexColor(val, fallback) {
+    const s = String(val || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = sanitizeHexColor(hex, '#0c101e').slice(1);
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const a = Math.max(0, Math.min(1, Number(alpha) || 0));
+    return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+  }
+
+  function sanitizeUiTheme(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      preset: UI_THEME_PRESETS[src.preset] ? src.preset : (src.preset === 'custom' ? 'custom' : DEFAULT_UI_THEME.preset),
+      toolbarStyle: src.toolbarStyle === 'classic' ? 'classic' : 'compact',
+      dialogColor: sanitizeHexColor(src.dialogColor, DEFAULT_UI_THEME.dialogColor),
+      dialogOpacity: clampNum(src.dialogOpacity, 0, 95, DEFAULT_UI_THEME.dialogOpacity),
+      dialogBlur: clampNum(src.dialogBlur, 0, 20, DEFAULT_UI_THEME.dialogBlur),
+      dialogRadius: clampNum(src.dialogRadius, 0, 28, DEFAULT_UI_THEME.dialogRadius),
+      dialogBorderOpacity: clampNum(src.dialogBorderOpacity, 0, 80, DEFAULT_UI_THEME.dialogBorderOpacity),
+      dialogWidthPct: clampNum(src.dialogWidthPct, 55, 100, DEFAULT_UI_THEME.dialogWidthPct),
+      dialogBottom: clampNum(src.dialogBottom, 0, 48, DEFAULT_UI_THEME.dialogBottom),
+      dialogMinHeight: clampNum(src.dialogMinHeight, 48, 220, DEFAULT_UI_THEME.dialogMinHeight),
+      textSize: clampNum(src.textSize, 12, 22, DEFAULT_UI_THEME.textSize),
+      textColor: sanitizeHexColor(src.textColor, DEFAULT_UI_THEME.textColor),
+      nameOpacity: clampNum(src.nameOpacity, 0, 95, DEFAULT_UI_THEME.nameOpacity),
+      btnOpacity: clampNum(src.btnOpacity, 0, 95, DEFAULT_UI_THEME.btnOpacity),
+      chromeOpacity: clampNum(src.chromeOpacity, 15, 92, DEFAULT_UI_THEME.chromeOpacity),
+      bustScale: clampNum(src.bustScale, 65, 130, DEFAULT_UI_THEME.bustScale),
+      bustOffsetY: clampNum(src.bustOffsetY, -80, 120, DEFAULT_UI_THEME.bustOffsetY),
+      roomZoom: clampNum(src.roomZoom, 100, 160, DEFAULT_UI_THEME.roomZoom),
+      customCss: typeof src.customCss === 'string' ? src.customCss.slice(0, 8000) : '',
+    };
+  }
+
   function loadConfig() {
     const defaults = {
       assetMode: PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local',
@@ -1116,6 +1238,8 @@
       dlcBaseUrl: DEFAULT_DLC_BASE,
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       guardTension: true,        // 紧张/战斗场景不强切
+      forceLandscape: true,      // 手机竖屏下默认强制横屏展示
+      uiTheme: { ...DEFAULT_UI_THEME },
       chibiStyle: 'auto',        // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
       portraitStyle: 'auto',     // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
       rosterMode: IS_DEV ? 'ds_five_showcase' : 'all_four',
@@ -1151,6 +1275,8 @@
         enableDlc: Boolean(parsed.enableDlc),
         enableTailPrompt: parsed.enableTailPrompt !== false,
         guardTension: parsed.guardTension !== false,
+        forceLandscape: parsed.forceLandscape !== false,
+        uiTheme: sanitizeUiTheme(parsed.uiTheme),
         roomBgs: { ...defaults.roomBgs, ...(parsed.roomBgs || {}) },
         chibiUrls: { ...defaults.chibiUrls, ...(parsed.chibiUrls || {}) },
         portraitOverrides: { ...defaults.portraitOverrides, ...(parsed.portraitOverrides || {}) },
@@ -3070,13 +3196,52 @@
     .lg-app {
       position: relative; width: 100%; height: 100%; overflow: hidden;
       background: #0d0f17;
+      --lg-dialog-bg-top: rgba(12, 16, 30, 0.45);
+      --lg-dialog-bg-bottom: rgba(12, 16, 30, 0.58);
+      --lg-dialog-blur: 8px;
+      --lg-dialog-radius: 16px;
+      --lg-dialog-border: rgba(255, 255, 255, 0.24);
+      --lg-dialog-width: 92%;
+      --lg-dialog-bottom: 12px;
+      --lg-dialog-min-h: 72px;
+      --lg-text-size: 15.5px;
+      --lg-text-color: #f8faff;
+      --lg-name-bg: rgba(12, 16, 30, 0.62);
+      --lg-btn-bg: rgba(12, 16, 30, 0.54);
+      --lg-chrome-bg: rgba(12, 16, 30, 0.56);
+      --lg-bust-scale: 1;
+      --lg-bust-offset-y: 0px;
+    }
+    .lg-app.lg-force-landscape {
+      position: fixed; top: 50%; left: 50%;
+      width: var(--fl-w, 100vh); height: var(--fl-h, 100vw);
+      transform-origin: center center;
+      transform: translate(-50%, -50%) rotate(90deg);
     }
 
-    /* 背景舞台层 */
+    /* 背景舞台层：全屏无黑边 + 可长按/按住拖动的大图画布 */
     .lg-stage {
       position: relative; width: 100%; height: 100%; overflow: hidden;
-      container-type: size;
+      touch-action: none; cursor: grab;
     }
+    .lg-stage.panning { cursor: grabbing; }
+    .lg-stage.is-gal { cursor: default; }
+    .lg-stage-canvas {
+      position: absolute; top: 50%; left: 50%;
+      width: var(--canvas-w, 100%); height: var(--canvas-h, 100%);
+      transform: translate3d(calc(-50% + var(--pan-x, 0px)), calc(-50% + var(--pan-y, 0px)), 0);
+      container-type: size; will-change: transform;
+    }
+    .lg-pan-hint {
+      position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%);
+      z-index: 24; pointer-events: none;
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(10, 14, 24, 0.62); border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      color: rgba(241, 245, 255, 0.9); font-size: 11.5px; font-weight: 600;
+      white-space: nowrap; opacity: 0; transition: opacity 0.32s ease;
+    }
+    .lg-pan-hint.show { opacity: 1; }
     .lg-bg {
       position: absolute; inset: 0;
       background-size: cover; background-position: center; background-repeat: no-repeat;
@@ -3133,52 +3298,56 @@
 
     /* 顶部栏 */
     .lg-topbar {
-      position: absolute; top: 14px; left: 16px; right: 16px; z-index: 30;
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      position: absolute; top: max(10px, env(safe-area-inset-top, 0px));
+      left: max(12px, env(safe-area-inset-left, 0px));
+      right: max(12px, env(safe-area-inset-right, 0px)); z-index: 30;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
       pointer-events: none;
     }
     .lg-topbar > * { pointer-events: auto; }
     .lg-loc-card {
-      display: flex; flex-direction: column; gap: 3px;
-      padding: 10px 16px; border-radius: 14px;
-      background: rgba(14, 17, 28, 0.72); border: 1px solid rgba(255,255,255,0.16);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 8px 24px rgba(0,0,0,0.34);
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 8px 14px; border-radius: 14px;
+      background: var(--lg-chrome-bg, rgba(14, 17, 28, 0.56)); border: 1px solid rgba(255,255,255,0.16);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
     }
-    .lg-loc-title { font-size: 16px; font-weight: 700; letter-spacing: 0.6px; display: flex; align-items: center; gap: 8px; }
-    .lg-loc-sub { font-size: 12px; color: rgba(226,232,248,0.76); }
+    .lg-loc-title { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; display: flex; align-items: center; gap: 8px; }
+    .lg-loc-sub { font-size: 11.5px; color: rgba(226,232,248,0.78); }
     .lg-round-badge {
       font-size: 11px; padding: 2px 8px; border-radius: 999px;
-      background: rgba(124, 92, 255, 0.28); border: 1px solid rgba(167, 139, 250, 0.45);
+      background: rgba(124, 92, 255, 0.3); border: 1px solid rgba(167, 139, 250, 0.48);
       color: #ddd6fe; font-weight: 600;
     }
 
     .lg-top-actions {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
     }
     .lg-btn {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 8px 13px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18);
-      background: rgba(14, 17, 28, 0.74); color: #eef2ff;
-      font: 600 12.5px/1.2 inherit; cursor: pointer;
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 7px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.2);
+      background: var(--lg-chrome-bg, rgba(14, 17, 28, 0.56)); color: #eef2ff;
+      font: 600 12.5px/1.2 inherit; cursor: pointer; white-space: nowrap;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
     }
-    .lg-btn:hover { background: rgba(34, 42, 68, 0.88); border-color: rgba(255,255,255,0.35); transform: translateY(-1px); }
+    .lg-btn:hover { background: rgba(34, 42, 68, 0.84); border-color: rgba(255,255,255,0.38); transform: translateY(-1px); }
     .lg-btn:active { transform: translateY(0); }
-    .lg-btn.primary { background: rgba(109, 82, 245, 0.85); border-color: rgba(196, 181, 253, 0.55); }
+    .lg-btn.primary { background: rgba(109, 82, 245, 0.82); border-color: rgba(196, 181, 253, 0.55); }
     .lg-btn.primary:hover { background: rgba(124, 96, 255, 0.96); }
-    .lg-btn.danger { background: rgba(200, 48, 72, 0.75); border-color: rgba(255, 138, 156, 0.45); }
+    .lg-btn.danger { background: rgba(200, 48, 72, 0.68); border-color: rgba(255, 138, 156, 0.45); }
 
     /* 底部小地图导航条（展示 4 人分布与当前路径） */
     .lg-minimap {
-      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 25;
-      display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px;
-      background: rgba(12, 15, 25, 0.76); border: 1px solid rgba(255,255,255,0.16);
-      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 10px 28px rgba(0,0,0,0.42);
-      max-width: calc(100vw - 24px); overflow-x: auto;
+      position: absolute; bottom: max(12px, env(safe-area-inset-bottom, 0px));
+      left: 50%; transform: translateX(-50%); z-index: 25;
+      display: flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px;
+      background: var(--lg-chrome-bg, rgba(12, 15, 25, 0.56)); border: 1px solid rgba(255,255,255,0.16);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.34);
+      max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none;
     }
+    .lg-minimap::-webkit-scrollbar { display: none; }
     .lg-mm-node {
       display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
       padding: 6px 12px; border-radius: 999px; border: 1px solid transparent;
@@ -3357,7 +3526,7 @@
       transform: translate(-50%, -101%) scale(calc(var(--sit-scale, 1) * 1.035));
     }
     .lg-chibi.style-bed-sit .lg-chibi-img {
-      width: auto; height: min(44vh, 360px); max-width: 48vw; object-fit: contain;
+      width: auto; height: min(44cqh, 360px); max-width: 48cqw; object-fit: contain;
       filter: drop-shadow(0 12px 20px rgba(24, 12, 44, 0.48));
       animation: lg-sit-breathe 3.8s ease-in-out infinite;
       transition: filter 0.25s ease;
@@ -3535,11 +3704,16 @@
       35% { transform: translateY(4px) rotate(-1.5deg); }
       70% { transform: translateY(2px) rotate(1.2deg); }
     }
-    /* 透明半身立绘模式（自然衔接在半透明对话框之后，商业Galgame比例） */
+    /* 透明半身立绘模式（自然衔接在半透明对话框之后，商业Galgame比例，支持实时缩放与偏移） */
+    .lg-sprite-slot.style-bust {
+      margin-bottom: calc(0px - var(--lg-bust-offset-y, 0px));
+    }
     .lg-sprite-slot.style-bust img {
-      height: min(86vh, 760px); max-width: 78vw; width: auto; object-fit: contain;
+      height: calc(min(92vh, 760px) * var(--lg-bust-scale, 1));
+      max-height: calc(120% * var(--lg-bust-scale, 1));
+      max-width: 78vw; width: auto; object-fit: contain;
       object-position: bottom center;
-      filter: drop-shadow(0 16px 32px rgba(10, 6, 24, 0.55));
+      filter: drop-shadow(0 14px 28px rgba(10, 6, 24, 0.52));
       transform-origin: center bottom;
       animation: lg-bust-breathe 4.4s ease-in-out infinite;
     }
@@ -3599,10 +3773,11 @@
       60% { transform: scale(0.96); }
     }
 
-    /* 底部对话框 */
+    /* 底部对话框（全屏悬浮半透明毛玻璃，支持可视化编辑实时预览） */
     .lg-dialog-wrap {
       position: relative; z-index: 45;
-      width: min(920px, calc(100vw - 28px)); margin: 0 auto 14px;
+      width: min(960px, var(--lg-dialog-width, 92%));
+      margin: 0 auto max(var(--lg-dialog-bottom, 12px), env(safe-area-inset-bottom, 0px));
       transition: opacity 0.22s ease, transform 0.22s ease;
     }
     .lg-gal.ui-hidden .lg-dialog-wrap,
@@ -3610,70 +3785,92 @@
 
     .lg-nameplate-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      margin-bottom: 4px; padding: 0 4px;
+      margin-bottom: 5px; padding: 0 2px;
     }
     .lg-nameplate {
       display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-      padding: 5px 14px; border-radius: 12px;
-      background: rgba(14, 18, 32, 0.76); border: 1.5px solid var(--speaker-color, rgba(255,255,255,0.28));
-      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-      font-size: 14.5px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap;
-      color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+      padding: 4px 14px; border-radius: 12px;
+      background: var(--lg-name-bg, rgba(12, 16, 30, 0.62));
+      border: 1.5px solid var(--speaker-color, rgba(255,255,255,0.28));
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
+      font-size: 14px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap;
+      color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.24);
     }
     .lg-mood-tag {
       font-size: 11px; padding: 2px 7px; border-radius: 999px;
       background: rgba(255,255,255,0.12); color: rgba(241,245,255,0.9); font-weight: 600;
     }
     .lg-gal-tools {
-      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+      display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: nowrap;
     }
     .lg-mini-btn {
-      display: inline-flex; align-items: center; justify-content: center; min-height: 30px;
-      padding: 5px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.2);
-      background: rgba(14, 18, 32, 0.72); color: rgba(240,244,255,0.94);
-      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      display: inline-flex; align-items: center; justify-content: center; min-height: 29px;
+      padding: 4px 10px; border-radius: 9px; border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
+      background: var(--lg-btn-bg, rgba(12, 16, 30, 0.54)); color: rgba(245,248,255,0.95);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
       font: 600 12px/1.2 inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.55);
     }
-    .lg-mini-btn:hover { background: rgba(45, 56, 88, 0.88); color: #fff; }
-    .lg-mini-btn.on { background: rgba(109, 82, 245, 0.85); border-color: #c4b5fd; color: #fff; }
+    .lg-mini-btn:hover { background: rgba(45, 56, 88, 0.78); color: #fff; }
+    .lg-mini-btn.on { background: rgba(109, 82, 245, 0.78); border-color: #c4b5fd; color: #fff; }
     .lg-more-wrap { position: relative; display: inline-flex; align-items: center; }
-    .lg-more-btn { min-width: 34px; padding: 5px 9px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+    .lg-more-btn { min-width: 32px; padding: 4px 9px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
     .lg-gal-menu {
       position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 60;
       min-width: 118px; padding: 5px; border-radius: 12px;
-      background: rgba(14, 18, 32, 0.94); border: 1px solid rgba(196, 181, 253, 0.32);
+      background: rgba(12, 16, 30, 0.88); border: 1px solid rgba(196, 181, 253, 0.34);
       backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 12px 28px rgba(0,0,0,0.52);
+      box-shadow: 0 12px 28px rgba(0,0,0,0.48);
       display: flex; flex-direction: column; gap: 3px;
     }
     .lg-menu-item {
-      width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; border: 0;
+      width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; border: 0;
       background: transparent; color: #eef2ff; font: 600 12.5px/1.25 inherit;
       cursor: pointer; white-space: nowrap;
     }
-    .lg-menu-item:hover, .lg-menu-item:active { background: rgba(139, 92, 246, 0.28); }
-    .lg-menu-item.on { background: rgba(109, 82, 245, 0.45); color: #fff; }
+    .lg-menu-item:hover, .lg-menu-item:active { background: rgba(139, 92, 246, 0.32); }
+    .lg-menu-item.on { background: rgba(109, 82, 245, 0.5); color: #fff; }
+
+    /* 经典半透明全展开工具栏模式（在界面编辑器中可一键切换） */
+    .lg-app[data-toolbar="classic"] .lg-more-btn { display: none; }
+    .lg-app[data-toolbar="classic"] .lg-gal-menu {
+      display: flex !important; position: static; flex-direction: row; align-items: center; gap: 5px;
+      min-width: 0; padding: 0; border: 0; background: transparent;
+      backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
+    }
+    .lg-app[data-toolbar="classic"] .lg-menu-item {
+      width: auto; text-align: center; min-height: 29px; padding: 4px 9px; border-radius: 9px;
+      border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
+      background: var(--lg-btn-bg, rgba(12, 16, 30, 0.54)); color: rgba(245,248,255,0.95);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
+      font: 600 12px/1.2 inherit; text-shadow: 0 1px 2px rgba(0,0,0,0.55);
+    }
+    .lg-app[data-toolbar="classic"] .lg-menu-item:hover { background: rgba(45, 56, 88, 0.78); }
+    .lg-app[data-toolbar="classic"] .lg-menu-item.on { background: rgba(109, 82, 245, 0.78); border-color: #c4b5fd; }
 
     .lg-textbox {
-      position: relative; min-height: 0; padding: 13px 20px 14px;
-      border-radius: 16px; border: 1px solid rgba(255,255,255,0.22);
-      background: linear-gradient(180deg, rgba(13, 17, 30, 0.64) 0%, rgba(10, 13, 24, 0.76) 100%);
-      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 12px 30px rgba(0,0,0,0.38);
-      cursor: pointer; display: flex; flex-direction: column;
+      position: relative; min-height: var(--lg-dialog-min-h, 72px); padding: 12px 18px 10px;
+      border-radius: var(--lg-dialog-radius, 16px);
+      border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
+      background: linear-gradient(180deg, var(--lg-dialog-bg-top, rgba(12, 16, 30, 0.45)) 0%, var(--lg-dialog-bg-bottom, rgba(12, 16, 30, 0.58)) 100%);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
+      box-shadow: 0 10px 28px rgba(0,0,0,0.3);
+      cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;
     }
     .lg-text {
-      font-size: 16.5px; line-height: 1.65; color: #f8faff;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
+      font-size: var(--lg-text-size, 15.5px); line-height: 1.6;
+      color: var(--lg-text-color, #f8faff);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.65);
       white-space: pre-wrap; word-break: break-word;
-      height: auto; min-height: 1.65em; max-height: 24vh; overflow-y: auto;
+      height: auto; min-height: 1.6em; max-height: 28vh; overflow-y: auto;
       scrollbar-width: thin; overscroll-behavior: contain;
     }
-    .lg-text.narration { color: #dbe7ff; font-style: italic; }
+    .lg-text.narration { color: #e2ecff; font-style: italic; }
     .lg-next-ind {
       position: static; align-self: flex-end; margin-top: 4px;
-      font-size: 12px; line-height: 1.15; color: #c7d2fe; font-weight: 700;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.75);
+      font-size: 11.5px; line-height: 1.15; color: #d8e2ff; font-weight: 700;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.85);
       animation: lg-pulse-next 1.1s ease-in-out infinite;
     }
     @keyframes lg-pulse-next { 0%,100% { opacity: 0.35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(3px); } }
@@ -3753,181 +3950,134 @@
     }
     .lg-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px),
-           (orientation: landscape) and (max-width: 1100px) and (max-height: 540px) {
-      .lg-app {
-        --lg-room-ratio: 16 / 9;
-        --lg-gutter: 8px;
-        --lg-safe-top: max(var(--lg-gutter), env(safe-area-inset-top, 0px));
-        --lg-safe-right: max(var(--lg-gutter), env(safe-area-inset-right, 0px));
-        --lg-safe-bottom: max(var(--lg-gutter), env(safe-area-inset-bottom, 0px));
-        --lg-safe-left: max(var(--lg-gutter), env(safe-area-inset-left, 0px));
-        display: grid; grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(124px, 1fr) auto auto auto;
-        grid-template-areas: 'toolbar' 'scene' 'calibration' 'choices' 'bottom';
-        padding: var(--lg-safe-top) var(--lg-safe-right) var(--lg-safe-bottom) var(--lg-safe-left);
-        overflow: auto; overscroll-behavior: contain;
-      }
-      .lg-app:has(> .lg-stage[data-room="living_room"]) { --lg-room-ratio: 7 / 3; }
+    /* 实时界面可视化编辑器（悬浮侧栏，不遮挡舞台预览） */
+    .lg-ui-editor {
+      position: absolute; top: 10px; right: 10px; bottom: 10px; z-index: 78;
+      width: min(332px, calc(100% - 20px));
+      display: none; flex-direction: column; overflow: hidden;
+      border-radius: 16px; border: 1px solid rgba(196, 181, 253, 0.36);
+      background: rgba(14, 18, 32, 0.86); color: #eef2ff;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58);
+    }
+    .lg-ui-editor.open { display: flex; }
+    .lg-ui-editor.collapsed {
+      bottom: auto; width: auto; height: auto; border-radius: 999px;
+    }
+    .lg-ui-editor.collapsed .lg-uie-bd,
+    .lg-ui-editor.collapsed .lg-uie-ft { display: none; }
+    .lg-uie-hd {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-size: 13px; font-weight: 700;
+    }
+    .lg-uie-hd-btns { display: inline-flex; align-items: center; gap: 5px; }
+    .lg-uie-bd {
+      flex: 1 1 auto; overflow-y: auto; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 9px;
+      overscroll-behavior: contain; user-select: text; -webkit-user-select: text;
+    }
+    .lg-uie-ft {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      padding: 8px 12px; border-top: 1px solid rgba(255,255,255,0.1);
+    }
+    .lg-uie-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .lg-uie-preset-btn {
+      padding: 6px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.06); color: #eef2ff;
+      font: 600 11.5px/1.25 inherit; cursor: pointer; text-align: center;
+    }
+    .lg-uie-preset-btn.active {
+      background: rgba(109, 82, 245, 0.55); border-color: #c4b5fd; color: #fff;
+    }
+    .lg-uie-row {
+      display: grid; grid-template-columns: 96px minmax(0, 1fr) 44px; align-items: center; gap: 6px;
+      font-size: 11.5px; color: #cbd5e1;
+    }
+    .lg-uie-row input[type="range"] { width: 100%; accent-color: #8b5cf6; margin: 0; }
+    .lg-uie-row input[type="color"] {
+      width: 100%; height: 26px; padding: 1px; border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.22); background: transparent; cursor: pointer;
+    }
+    .lg-uie-row select {
+      grid-column: span 2; padding: 5px 8px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2); background: #0c0f1a; color: #f8fafc;
+      font: 600 11.5px/1.3 inherit;
+    }
+    .lg-uie-val { text-align: right; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #c4b5fd; }
+    .lg-uie-css {
+      width: 100%; min-height: 68px; resize: vertical; padding: 7px 9px; border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.18); background: rgba(8, 10, 18, 0.85); color: #e2e8f0;
+      font: 11.5px/1.45 ui-monospace, Consolas, monospace; outline: none;
+    }
+    .lg-uie-css:focus { border-color: #8b5cf6; }
 
-      /* 舞台和拖拽坐标采用同一宽高比：缩放完整场景而不裁边。 */
-      .lg-stage, .lg-light-overlay, .lg-blush-overlay, .lg-stars, .lg-sprites, .lg-cg-layer {
-        position: relative; inset: auto; grid-area: scene; place-self: center;
-        contain: size; contain-intrinsic-size: 2048px 0;
-        width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0;
-        margin: auto; aspect-ratio: var(--lg-room-ratio);
-      }
-      .lg-stage .lg-bg { background-size: contain; transform: none; }
-      .lg-stage .lg-bg > img { object-fit: contain; }
-
-      .lg-topbar {
-        grid-area: toolbar; position: relative; inset: auto;
-        align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: var(--lg-gutter);
-      }
-      .lg-loc-card { min-width: 0; max-width: 100%; padding: 6px 10px; }
-      .lg-loc-title { font-size: 14px; flex-wrap: wrap; gap: 4px 6px; }
-      .lg-top-actions { min-width: 0; justify-content: flex-start; gap: 4px; }
-      .lg-btn {
-        min-height: 36px; max-width: 100%; padding: 5px 8px;
-        font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.3;
-        white-space: nowrap;
-      }
-      .lg-mini-btn {
-        min-height: 32px; padding: 4px 9px;
-        font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.2;
-        white-space: nowrap; overflow-wrap: normal;
-      }
-      .lg-minimap, .lg-cal-bar {
-        position: relative; inset: auto; transform: none; max-width: 100%;
-        margin-top: var(--lg-gutter);
-      }
-      .lg-minimap {
-        grid-area: bottom; justify-self: center; min-width: 0; justify-content: flex-start;
-        gap: 4px; padding: 3px 6px; overflow: auto hidden; scrollbar-width: thin;
-      }
-      .lg-mm-node, .lg-mm-sep { flex: 0 0 auto; }
-      .lg-mm-node { min-height: 36px; padding: 4px 8px; }
-      .lg-cal-bar { grid-area: calibration; justify-self: center; gap: 4px 6px; padding: 5px 8px; }
-
-      .lg-exit, .lg-exit[data-dir="door"] {
-        min-width: 38px; max-width: min(24cqw, 120px); min-height: 38px;
-        padding: 3px 5px; gap: 2px; border-radius: 10px;
-      }
-      .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 15px; }
-      .lg-exit-label { font-size: 10px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
-      .lg-chibi-bubble {
-        width: max-content; max-width: min(36cqw, 152px); padding: 3px 7px; border-radius: 10px;
-        font-size: 10.5px; line-height: 1.24; text-align: center;
-        white-space: normal; word-break: keep-all; overflow-wrap: break-word;
-        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-        overflow: hidden; text-overflow: ellipsis;
-      }
-      .lg-chibi-name {
-        width: max-content; max-width: min(34cqw, 140px); padding: 2px 6px;
-        font-size: 10px; line-height: 1.2; text-align: center; white-space: nowrap;
-      }
+    /* 紧凑横屏微调（保留全屏铺满与半透明浮层，绝不缩成黑边小框） */
+    @media (max-height: 540px), (max-width: 960px) {
+      .lg-topbar { top: 6px; left: 8px; right: 8px; gap: 6px; }
+      .lg-loc-card { padding: 5px 10px; border-radius: 11px; }
+      .lg-loc-title { font-size: 13.5px; gap: 6px; }
+      .lg-loc-sub { font-size: 10.5px; }
+      .lg-tension-pill { font-size: 10px; padding: 2px 7px; margin-top: 3px; }
+      .lg-btn { padding: 5px 9px; font-size: 11.5px; border-radius: 9px; min-height: 30px; }
+      .lg-minimap { bottom: 6px; padding: 3px 7px; gap: 3px; }
+      .lg-mm-node { padding: 4px 8px; font-size: 11px; min-height: 28px; }
+      .lg-pan-hint { bottom: 44px; font-size: 11px; padding: 4px 10px; }
+      .lg-exit, .lg-exit[data-dir="door"] { padding: 7px 10px; gap: 3px; border-radius: 12px; }
+      .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 17px; }
+      .lg-exit-label { font-size: 11px; }
+      .lg-chibi-bubble { max-width: min(34cqw, 154px); padding: 3px 8px; font-size: 10.5px; }
       .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 16px; }
-      .lg-chibi.style-card .lg-chibi-img { width: min(31cqh, 84px); height: min(31cqh, 84px); border-radius: 12px; }
-      .lg-chibi.style-sprite .lg-chibi-img { height: min(42cqh, 130px); max-width: 26cqw; }
-      .lg-chibi.style-bed-sit .lg-chibi-img { height: min(44cqh, 260px); max-width: 48cqw; }
-      .lg-chibi-shadow, .lg-chibi.style-bed-sit .lg-chibi-shadow { width: min(18cqw, 82px); }
-
-      /* 演出特效与立绘共用舞台格；选项与对话在独立行。 */
-      .lg-gal.open { display: contents; }
-      .lg-app:has(.lg-gal.open) .lg-stage { width: 100%; height: 100%; max-width: none; aspect-ratio: auto; }
-      .lg-app:has(.lg-gal.open) .lg-stage .lg-bg > img { object-fit: cover; }
-      .lg-app:has(.lg-gal.open) .lg-stage .lg-bg { opacity: .7; }
-      .lg-cg-img { display: block; object-fit: contain; }
-      .lg-cg-layer.open .lg-cg-img { animation: none; }
-      .lg-cg-badge {
-        position: relative; inset: auto; grid-area: scene; place-self: start;
-        max-width: calc(100% - 12px); margin: 6px; padding: 4px 8px; font-size: 11px;
-      }
-      .lg-sprites {
-        display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-        gap: 4px; padding: 0 4px; overflow: hidden;
-      }
-      .lg-sprites.cam-close, .lg-sprites.cam-intimate { transform: none; }
-      @media (orientation: portrait) {
-        .lg-sprites { width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; }
-      }
-      .lg-sprite-slot { height: 100%; min-width: 0; min-height: 0; }
-      .lg-sprite-slot:not(.visible) { display: none; }
-      .lg-sprite-slot.style-bust img { height: 100%; max-width: 100%; }
-      .lg-sprite-slot.style-card img {
-        width: auto; height: 84%; max-width: 100%; aspect-ratio: 1; object-fit: contain;
-        margin: 0; border-radius: 14px;
-      }
-      .lg-choices {
-        grid-area: choices; position: relative; inset: auto; transform: none;
-        width: min(100%, 680px); max-height: clamp(80px, 26vh, 200px); justify-self: center;
-        gap: 4px; margin-top: var(--lg-gutter); overflow: auto; overscroll-behavior: contain;
-      }
-      .lg-choice-btn {
-        flex: 0 0 auto; min-height: 38px; padding: 6px 10px;
-        font-family: inherit; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
+      .lg-sprite-slot.style-bust img {
+        height: calc(min(94vh, 560px) * var(--lg-bust-scale, 1));
       }
       .lg-dialog-wrap {
-        grid-area: bottom; width: min(920px, 100%); min-width: 0;
-        justify-self: center; margin: 6px 0 0;
+        width: min(920px, var(--lg-dialog-width, 94%));
+        margin-bottom: max(min(var(--lg-dialog-bottom, 12px), 10px), env(safe-area-inset-bottom, 0px));
       }
-      .lg-nameplate-row { flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 6px; margin: 0 0 4px; padding: 0; }
-      .lg-nameplate {
-        min-width: 0; max-width: 48%; gap: 4px;
-        padding: 4px 10px; border-radius: 10px; font-size: 13.5px; white-space: nowrap;
-        overflow: hidden; text-overflow: ellipsis;
+      .lg-nameplate-row { margin-bottom: 3px; gap: 5px; }
+      .lg-nameplate { padding: 3px 10px; font-size: 13px; border-radius: 10px; }
+      .lg-gal-tools { gap: 4px; overflow: visible; }
+      .lg-app[data-toolbar="classic"] .lg-gal-tools {
+        overflow-x: auto; max-width: 78%; scrollbar-width: none;
       }
-      .lg-gal-tools { flex-wrap: nowrap; min-width: 0; gap: 4px; }
-      .lg-textbox { min-height: 0; padding: 9px 12px 8px; border-radius: 12px; }
+      .lg-app[data-toolbar="classic"] .lg-gal-tools::-webkit-scrollbar { display: none; }
+      .lg-mini-btn, .lg-app[data-toolbar="classic"] .lg-menu-item {
+        min-height: 26px; padding: 3px 8px; font-size: 11.5px; border-radius: 8px;
+      }
+      .lg-more-btn { min-width: 28px; padding: 3px 7px; font-size: 14px; }
+      .lg-textbox {
+        min-height: min(var(--lg-dialog-min-h, 72px), 78px);
+        padding: 7px 13px 6px;
+      }
       .lg-text {
-        height: auto; min-height: 1.55em; max-height: min(22vh, 148px); overflow-y: auto; scrollbar-width: thin;
-        overscroll-behavior: contain; font-size: 15px; line-height: 1.55; overflow-wrap: break-word;
+        font-size: min(var(--lg-text-size, 15.5px), 16px);
+        line-height: 1.48; max-height: 25vh;
       }
-      .lg-next-ind { position: static; margin-top: 3px; text-align: right; font-size: 11.5px; }
-      @media (orientation: landscape) and (max-height: 540px) {
-        .lg-app { --lg-gutter: 4px; }
-        .lg-dialog-wrap { margin-top: 3px; }
-        .lg-nameplate-row { margin-bottom: 3px; }
-        .lg-nameplate { padding: 3px 10px; font-size: 13px; border-radius: 9px; }
-        .lg-gal-tools .lg-mini-btn { min-height: 28px; padding: 3px 8px; font-size: 11.5px; border-radius: 8px; }
-        .lg-more-btn { min-width: 30px; padding: 3px 7px; font-size: 14px; }
-        .lg-textbox {
-          padding: 6px 11px 5px; border-radius: 10px;
-          max-height: 25vh;
-        }
-        .lg-text {
-          min-height: 1.45em; max-height: calc(25vh - 30px);
-          font-size: 14px; line-height: 1.45;
-        }
-        .lg-next-ind { margin-top: 2px; font-size: 11px; line-height: 1.1; }
-        .lg-choices { max-height: 28vh; margin-top: 4px; }
-        .lg-choice-btn { min-height: 32px; padding: 5px 10px; font-size: 13px; }
-      }
-      .lg-gal.ui-hidden .lg-dialog-wrap, .lg-gal.ui-hidden .lg-choices { display: none; }
-      .lg-unhide-hint {
-        grid-area: scene; place-self: end; position: relative; inset: auto;
-        min-height: 36px; max-width: 100%; align-items: center; margin: 4px;
-      }
-      .lg-modal-mask { padding: var(--lg-safe-top) var(--lg-safe-right) var(--lg-safe-bottom) var(--lg-safe-left); }
-      .lg-modal { max-height: min(100%, 720px); }
+      .lg-next-ind { margin-top: 2px; font-size: 10.5px; }
+      .lg-choices { top: 42%; gap: 7px; width: min(440px, 84%); }
+      .lg-choice-btn { padding: 9px 14px; font-size: 13px; border-radius: 12px; }
+      .lg-modal { max-height: 92%; }
       .lg-grid-2 { grid-template-columns: minmax(0, 1fr); }
-      .lg-field input, .lg-field select { min-width: 0; }
     }
   `;
 
   // =========================================================================
   // 7. 核心 UI 挂载器（公寓探索 + Galgame 演出）
   // =========================================================================
-  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged }) {
+  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged, onLayoutConfigChanged }) {
     doc.documentElement.lang = 'zh-CN';
-    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; }\n    </style>`;
+    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; }\n    </style><style id="lg-custom-user-css"></style>`;
 
     doc.body.innerHTML = `
-      <div class="lg-app" id="lg-app">
+      <div class="lg-app" id="lg-app" data-toolbar="compact">
         <div class="lg-stage" id="lg-stage">
-          <div class="lg-bg" id="lg-bg"><img id="lg-bg-img" alt="" fetchpriority="high" decoding="async" hidden></div>
-          <div class="lg-vignette"></div>
-          <div class="lg-hotspots" id="lg-hotspots"></div>
+          <div class="lg-stage-canvas" id="lg-stage-canvas">
+            <div class="lg-bg" id="lg-bg"><img id="lg-bg-img" alt="" fetchpriority="high" decoding="async" hidden></div>
+            <div class="lg-vignette"></div>
+            <div class="lg-hotspots" id="lg-hotspots"></div>
+          </div>
+          <div class="lg-pan-hint" id="lg-pan-hint">按住拖动浏览全景 · 点击角色互动</div>
         </div>
 
         <header class="lg-topbar" id="lg-topbar">
@@ -3942,6 +4092,7 @@
           <div class="lg-top-actions">
             <button class="lg-btn" id="btn-calibrate" type="button" ${IS_DEV ? '' : 'hidden'} title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
             <button class="lg-btn" id="btn-reroll" type="button" ${IS_DEV ? '' : 'hidden'} title="重置本轮互动或随机刷新站位">🎲 刷新位置</button>
+            <button class="lg-btn" id="btn-open-ui-editor" type="button" title="实时自定义对话框透明度、样式、按钮栏与大图缩放">🎨 界面</button>
             <button class="lg-btn" id="btn-settings" type="button">⚙ 设置</button>
             ${onClose ? `<button class="lg-btn danger" id="btn-close" type="button">${IS_PREVIEW ? '↩ 回客厅' : '✕ 返回酒馆'}</button>` : ''}
           </div>
@@ -3998,6 +4149,7 @@
                     <button class="lg-menu-item" id="btn-hide-ui" type="button" role="menuitem">隐藏界面</button>
                     <button class="lg-menu-item" id="btn-regen" type="button" role="menuitem">从头重看</button>
                     <button class="lg-menu-item" id="btn-mem" type="button" role="menuitem">记入记忆</button>
+                    <button class="lg-menu-item" id="btn-gal-ui-editor" type="button" role="menuitem">界面编辑</button>
                   </div>
                 </div>
                 <button class="lg-mini-btn" id="btn-exit-gal" type="button">退出</button>
@@ -4067,6 +4219,14 @@
               <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
                 <input id="cfg-guardTension" type="checkbox" style="width:16px;height:16px;accent-color:#f87171;">
                 <label for="cfg-guardTension" style="margin:0;cursor:pointer;">紧张场景不强切（战斗或危机状态保留待机，不突兀切入日常）</label>
+              </div>
+              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
+                <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;accent-color:#38bdf8;">
+                <label for="cfg-forceLandscape" style="margin:0;cursor:pointer;">手机端强制横屏显示（竖屏握持时自动旋转为全屏横版大图）</label>
+              </div>
+              <div class="lg-manifest-box">
+                <span>自定义对话框透明度、半透明经典工具栏、字号与大图缩放</span>
+                <button class="lg-mini-btn" id="btn-settings-ui-editor" type="button">🎨 打开界面编辑器</button>
               </div>
               <div class="lg-field">
                 <label>立绘显示样式</label>
@@ -4138,20 +4298,255 @@
           </div>
         </div>
 
+        <!-- 实时可视化界面编辑器 -->
+        <aside class="lg-ui-editor" id="lg-ui-editor" aria-label="界面样式实时编辑器">
+          <div class="lg-uie-hd">
+            <span>🎨 界面实时编辑器</span>
+            <div class="lg-uie-hd-btns">
+              <button class="lg-mini-btn" id="btn-uie-collapse" type="button" title="收起查看整屏效果">收起</button>
+              <button class="lg-mini-btn" id="btn-uie-close" type="button" title="关闭编辑器">✕</button>
+            </div>
+          </div>
+          <div class="lg-uie-bd">
+            <div class="lg-sec-title">一键风格预设</div>
+            <div class="lg-uie-presets" id="uie-presets">
+              <button class="lg-uie-preset-btn" data-preset="translucent" type="button">通透玻璃</button>
+              <button class="lg-uie-preset-btn" data-preset="classic_glass" type="button">经典半透明全按钮</button>
+              <button class="lg-uie-preset-btn" data-preset="ultra_clear" type="button">极简超透</button>
+              <button class="lg-uie-preset-btn" data-preset="warm_tea" type="button">暖茶柔和</button>
+            </div>
+
+            <div class="lg-sec-title">对话框与按钮栏</div>
+            <div class="lg-uie-row">
+              <span>按钮栏模式</span>
+              <select id="uie-toolbarStyle">
+                <option value="compact">精简折叠（留待休息 / ⋯ / 退出）</option>
+                <option value="classic">经典半透明展开（全部按钮一排显示）</option>
+              </select>
+            </div>
+            <div class="lg-uie-row">
+              <span>对话框透明度</span>
+              <input id="uie-dialogOpacity" type="range" min="0" max="95" step="1">
+              <span class="lg-uie-val" id="uiev-dialogOpacity">50%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>毛玻璃模糊</span>
+              <input id="uie-dialogBlur" type="range" min="0" max="20" step="1">
+              <span class="lg-uie-val" id="uiev-dialogBlur">8px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>边框透明度</span>
+              <input id="uie-dialogBorderOpacity" type="range" min="0" max="80" step="1">
+              <span class="lg-uie-val" id="uiev-dialogBorderOpacity">24%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>对话框圆角</span>
+              <input id="uie-dialogRadius" type="range" min="0" max="28" step="1">
+              <span class="lg-uie-val" id="uiev-dialogRadius">16px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>对话框宽度</span>
+              <input id="uie-dialogWidthPct" type="range" min="55" max="100" step="1">
+              <span class="lg-uie-val" id="uiev-dialogWidthPct">92%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>距底边距</span>
+              <input id="uie-dialogBottom" type="range" min="0" max="48" step="1">
+              <span class="lg-uie-val" id="uiev-dialogBottom">12px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>最小高度</span>
+              <input id="uie-dialogMinHeight" type="range" min="48" max="200" step="2">
+              <span class="lg-uie-val" id="uiev-dialogMinHeight">72px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>正文字号</span>
+              <input id="uie-textSize" type="range" min="12" max="22" step="0.5">
+              <span class="lg-uie-val" id="uiev-textSize">15.5px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>底色 / 字色</span>
+              <input id="uie-dialogColor" type="color" title="对话框底色">
+              <input id="uie-textColor" type="color" title="正文字色">
+            </div>
+            <div class="lg-uie-row">
+              <span>名字栏透明度</span>
+              <input id="uie-nameOpacity" type="range" min="0" max="95" step="1">
+              <span class="lg-uie-val" id="uiev-nameOpacity">62%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>按钮透明度</span>
+              <input id="uie-btnOpacity" type="range" min="0" max="95" step="1">
+              <span class="lg-uie-val" id="uiev-btnOpacity">54%</span>
+            </div>
+
+            <div class="lg-sec-title">立绘、探索大图与横屏</div>
+            <div class="lg-uie-row">
+              <span>立绘缩放</span>
+              <input id="uie-bustScale" type="range" min="65" max="130" step="1">
+              <span class="lg-uie-val" id="uiev-bustScale">100%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>立绘上下偏移</span>
+              <input id="uie-bustOffsetY" type="range" min="-80" max="120" step="2">
+              <span class="lg-uie-val" id="uiev-bustOffsetY">0px</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>探索大图缩放</span>
+              <input id="uie-roomZoom" type="range" min="100" max="160" step="2">
+              <span class="lg-uie-val" id="uiev-roomZoom">118%</span>
+            </div>
+            <div class="lg-uie-row">
+              <span>顶底栏透明度</span>
+              <input id="uie-chromeOpacity" type="range" min="15" max="92" step="1">
+              <span class="lg-uie-val" id="uiev-chromeOpacity">56%</span>
+            </div>
+            <div class="lg-field" style="flex-direction:row;align-items:center;gap:7px;">
+              <input id="uie-forceLandscape" type="checkbox" style="width:15px;height:15px;accent-color:#38bdf8;">
+              <label for="uie-forceLandscape" style="margin:0;font-size:11.5px;cursor:pointer;">手机端强制横屏显示</label>
+            </div>
+
+            <div class="lg-sec-title">自定义 CSS（实时生效）</div>
+            <textarea class="lg-uie-css" id="uie-customCss" placeholder="可选：直接写 CSS 覆盖任意样式，例如：&#10;.lg-textbox { border-color: rgba(244,114,182,0.5); }"></textarea>
+          </div>
+          <div class="lg-uie-ft">
+            <button class="lg-mini-btn" id="btn-uie-reset" type="button">重置</button>
+            <button class="lg-mini-btn" id="btn-uie-export" type="button" title="复制当前界面配置 JSON">复制JSON</button>
+            <button class="lg-mini-btn" id="btn-uie-import" type="button" title="粘贴导入界面配置 JSON">导入</button>
+            <button class="lg-mini-btn on" id="btn-uie-save" type="button">保存</button>
+          </div>
+        </aside>
+
         <div class="lg-toast" id="lg-toast"></div>
         <div class="lg-fade" id="lg-fade"></div>
       </div>
     `;
 
     const $ = (id) => doc.getElementById(id);
+    const elApp = $('lg-app');
     const elStage = $('lg-stage');
+    const elStageCanvas = $('lg-stage-canvas');
+    const elPanHint = $('lg-pan-hint');
+    const elCustomCss = $('lg-custom-user-css');
+    const elUiEditor = $('lg-ui-editor');
     const elBg = $('lg-bg');
     const elBgImg = $('lg-bg-img');
     const view = doc.defaultView || window;
     const compactView = view.matchMedia('(max-width: 640px), (orientation: landscape) and (max-height: 540px) and (max-width: 1000px)');
+
+    // 探索大图平移动画与双指缩放状态
+    const panState = {
+      x: 0,
+      y: 0,
+      maxX: 0,
+      maxY: 0,
+      extraZoom: 1,
+      canvasW: 0,
+      canvasH: 0,
+      suppressClickUntil: 0,
+      hintShown: false,
+      hintTimer: null,
+    };
+
+    function getStageViewportSize() {
+      const vw = view.innerWidth || HOST_WIN.innerWidth || 1280;
+      const vh = view.innerHeight || HOST_WIN.innerHeight || 720;
+      if (elApp?.classList?.contains('lg-force-landscape')) {
+        return { w: Math.max(vw, vh), h: Math.min(vw, vh), rotated: true };
+      }
+      return {
+        w: elStage?.clientWidth || vw,
+        h: elStage?.clientHeight || vh,
+        rotated: false,
+      };
+    }
+
+    function syncPreviewForceLandscape() {
+      if (!IS_PREVIEW || !elApp) return;
+      const vw = view.innerWidth || 1280;
+      const vh = view.innerHeight || 720;
+      const shouldRotate = config.forceLandscape !== false && vh > vw && Math.min(vw, vh) <= 900;
+      elApp.classList.toggle('lg-force-landscape', shouldRotate);
+      if (shouldRotate) {
+        elApp.style.setProperty('--fl-w', `${vh}px`);
+        elApp.style.setProperty('--fl-h', `${vw}px`);
+      } else {
+        elApp.style.removeProperty?.('--fl-w');
+        elApp.style.removeProperty?.('--fl-h');
+      }
+    }
+
+    function applyPanTransform() {
+      if (!elStageCanvas) return;
+      panState.x = Math.max(-panState.maxX, Math.min(panState.maxX, panState.x));
+      panState.y = Math.max(-panState.maxY, Math.min(panState.maxY, panState.y));
+      elStageCanvas.style.setProperty('--pan-x', `${panState.x.toFixed(1)}px`);
+      elStageCanvas.style.setProperty('--pan-y', `${panState.y.toFixed(1)}px`);
+    }
+
+    function updateStageCanvasSize(resetPan = false) {
+      syncPreviewForceLandscape();
+      if (!elStageCanvas) return;
+      const { w: stageW, h: stageH } = getStageViewportSize();
+      const aspect = currentRoomId === 'living_room' ? (7 / 3) : (16 / 9);
+      const baseCoverW = Math.max(stageW, stageH * aspect);
+      const baseCoverH = baseCoverW / aspect;
+      const themeZoom = clampNum(config.uiTheme?.roomZoom, 100, 160, DEFAULT_UI_THEME.roomZoom) / 100;
+      const effectiveZoom = gal.open ? 1 : Math.min(2.1, Math.max(1, themeZoom * panState.extraZoom));
+      const canvasW = Math.round(baseCoverW * effectiveZoom);
+      const canvasH = Math.round(baseCoverH * effectiveZoom);
+      panState.canvasW = canvasW;
+      panState.canvasH = canvasH;
+      panState.maxX = Math.max(0, (canvasW - stageW) / 2);
+      panState.maxY = Math.max(0, (canvasH - stageH) / 2);
+      elStageCanvas.style.setProperty('--canvas-w', `${canvasW}px`);
+      elStageCanvas.style.setProperty('--canvas-h', `${canvasH}px`);
+      if (resetPan) {
+        panState.x = 0;
+        panState.y = 0;
+      }
+      applyPanTransform();
+
+      if (!gal.open && !panState.hintShown && elPanHint && (panState.maxX > 24 || panState.maxY > 24)) {
+        panState.hintShown = true;
+        elPanHint.classList.add('show');
+        clearTimeout(panState.hintTimer);
+        panState.hintTimer = setTimeout(() => elPanHint.classList.remove('show'), 2600);
+      }
+    }
+
+    function applyUiTheme(themeInput = null) {
+      const t = sanitizeUiTheme(themeInput || config.uiTheme);
+      config.uiTheme = t;
+      if (elApp) {
+        elApp.dataset.toolbar = t.toolbarStyle;
+        const topAlpha = Math.max(0, t.dialogOpacity - 10) / 100;
+        const botAlpha = t.dialogOpacity / 100;
+        elApp.style.setProperty('--lg-dialog-bg-top', hexToRgba(t.dialogColor, topAlpha));
+        elApp.style.setProperty('--lg-dialog-bg-bottom', hexToRgba(t.dialogColor, botAlpha));
+        elApp.style.setProperty('--lg-dialog-blur', `${t.dialogBlur}px`);
+        elApp.style.setProperty('--lg-dialog-radius', `${t.dialogRadius}px`);
+        elApp.style.setProperty('--lg-dialog-border', `rgba(255, 255, 255, ${(t.dialogBorderOpacity / 100).toFixed(3)})`);
+        elApp.style.setProperty('--lg-dialog-width', `${t.dialogWidthPct}%`);
+        elApp.style.setProperty('--lg-dialog-bottom', `${t.dialogBottom}px`);
+        elApp.style.setProperty('--lg-dialog-min-h', `${t.dialogMinHeight}px`);
+        elApp.style.setProperty('--lg-text-size', `${t.textSize}px`);
+        elApp.style.setProperty('--lg-text-color', t.textColor);
+        elApp.style.setProperty('--lg-name-bg', hexToRgba(t.dialogColor, t.nameOpacity / 100));
+        elApp.style.setProperty('--lg-btn-bg', hexToRgba(t.dialogColor, t.btnOpacity / 100));
+        elApp.style.setProperty('--lg-chrome-bg', hexToRgba(t.dialogColor, t.chromeOpacity / 100));
+        elApp.style.setProperty('--lg-bust-scale', String((t.bustScale / 100).toFixed(3)));
+        elApp.style.setProperty('--lg-bust-offset-y', `${t.bustOffsetY}px`);
+      }
+      if (elCustomCss) elCustomCss.textContent = t.customCss || '';
+      updateStageCanvasSize(false);
+    }
+
     let bgKey = '';
     function paintRoomBackground(room) {
-      const urls = roomBgCandidates(room.id, compactView.matches);
+      const { w, h } = getStageViewportSize();
+      const useMobile = Boolean(compactView.matches || w <= 1024 || h <= 540);
+      const urls = roomBgCandidates(room.id, useMobile);
       const key = JSON.stringify([room.id, ...urls]);
       if (key === bgKey) return;
       bgKey = key;
@@ -4329,7 +4724,7 @@
         selectedCalKey = key;
         btn.focus({ preventScroll: true });
         updateCalDisplay();
-        const stage = elStage.getBoundingClientRect();
+        const stage = (elStageCanvas || elStage).getBoundingClientRect();
         const box = btn.getBoundingClientRect();
         drag = { id: ev.pointerId, stage, x: ev.clientX, y: ev.clientY, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, halfW: box.width / 2, halfH: box.height / 2 };
         btn.setPointerCapture(ev.pointerId);
@@ -4443,6 +4838,8 @@
       const applyRender = () => {
         currentRoomId = room.id;
         elStage.dataset.room = room.id;
+        panState.extraZoom = 1;
+        updateStageCanvasSize(true);
         paintRoomBackground(room);
         elBg.classList.remove('zooming');
         void elBg.offsetWidth;
@@ -4576,7 +4973,7 @@
             });
             btn.addEventListener('pointermove', (ev) => {
               if (!dragging || !calibrating) return;
-              const rect = elStage.getBoundingClientRect();
+              const rect = (elStageCanvas || elStage).getBoundingClientRect();
               const aspect = currentRoomId === 'living_room' ? 7 / 3 : 16 / 9;
               const usesCoverAnchor = actor.anchor && rect.width >= rect.height;
               const width = usesCoverAnchor ? Math.max(rect.width, rect.height * aspect) : rect.width;
@@ -5123,6 +5520,9 @@
       };
       preloadImages(collectSceneAssetUrls(resolvedSteps, sceneCtx, resolvedBranches));
 
+      elStage.classList.add('is-gal');
+      elPanHint?.classList.remove('show');
+      updateStageCanvasSize(true);
       elBg.classList.add('gal-dim');
       elHotspots.style.display = 'none';
       elMinimap.style.display = 'none';
@@ -5143,6 +5543,7 @@
       gal.open = false;
       gal.loading = false;
       resetGalgameStage();
+      elStage.classList.remove('is-gal');
       elGal.classList.remove('open', 'ui-hidden');
       elBg.classList.remove('gal-dim');
       elHotspots.style.display = '';
@@ -5150,6 +5551,101 @@
       $('lg-topbar').style.display = '';
       renderRoom(currentRoomId, false);
     }
+
+    // 探索大图按住拖动 + 双指缩放 + 滚轮缩放（自动区分拖拽与轻触点击）
+    (() => {
+      const pointers = new Map();
+      let singleDrag = null;
+      let pinchStart = null;
+
+      elStage.addEventListener('click', (ev) => {
+        if (Date.now() < panState.suppressClickUntil) {
+          ev.stopPropagation();
+          ev.preventDefault();
+        }
+      }, true);
+
+      elStage.addEventListener('pointerdown', (ev) => {
+        if (gal.open || calibrating) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (pointers.size === 1) {
+          singleDrag = {
+            id: ev.pointerId,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            origPanX: panState.x,
+            origPanY: panState.y,
+            moved: false,
+          };
+          pinchStart = null;
+        } else if (pointers.size === 2) {
+          const [p1, p2] = [...pointers.values()];
+          pinchStart = {
+            dist: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)),
+            zoom: panState.extraZoom,
+          };
+          singleDrag = null;
+          elStage.classList.add('panning');
+        }
+      });
+
+      elStage.addEventListener('pointermove', (ev) => {
+        if (!pointers.has(ev.pointerId) || gal.open || calibrating) return;
+        pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+        if (pinchStart && pointers.size >= 2) {
+          const [p1, p2] = [...pointers.values()];
+          const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+          panState.extraZoom = Math.min(1.8, Math.max(1.0, pinchStart.zoom * (dist / pinchStart.dist)));
+          panState.suppressClickUntil = Date.now() + 300;
+          updateStageCanvasSize(false);
+          return;
+        }
+
+        if (singleDrag && singleDrag.id === ev.pointerId) {
+          const rawDx = ev.clientX - singleDrag.startX;
+          const rawDy = ev.clientY - singleDrag.startY;
+          if (!singleDrag.moved && Math.hypot(rawDx, rawDy) < 8) return;
+          if (!singleDrag.moved) {
+            singleDrag.moved = true;
+            elStage.classList.add('panning');
+            elPanHint?.classList.remove('show');
+            try { elStage.setPointerCapture?.(ev.pointerId); } catch {}
+          }
+          const rotated = elApp?.classList?.contains('lg-force-landscape');
+          const dx = rotated ? rawDy : rawDx;
+          const dy = rotated ? -rawDx : rawDy;
+          panState.x = singleDrag.origPanX + dx;
+          panState.y = singleDrag.origPanY + dy;
+          applyPanTransform();
+        }
+      });
+
+      const endPointer = (ev) => {
+        if (!pointers.has(ev.pointerId)) return;
+        pointers.delete(ev.pointerId);
+        if (singleDrag && singleDrag.id === ev.pointerId) {
+          if (singleDrag.moved) {
+            panState.suppressClickUntil = Date.now() + 260;
+          }
+          singleDrag = null;
+        }
+        if (pointers.size < 2) pinchStart = null;
+        if (pointers.size === 0) {
+          elStage.classList.remove('panning');
+        }
+      };
+      elStage.addEventListener('pointerup', endPointer);
+      elStage.addEventListener('pointercancel', endPointer);
+      elStage.addEventListener('wheel', (ev) => {
+        if (gal.open || calibrating) return;
+        ev.preventDefault();
+        const step = ev.deltaY < 0 ? 0.08 : -0.08;
+        panState.extraZoom = Math.min(1.8, Math.max(1.0, panState.extraZoom + step));
+        updateStageCanvasSize(false);
+      }, { passive: false });
+    })();
 
     // 绑定演出交互事件
     elTextbox.addEventListener('click', () => {
@@ -5375,6 +5871,7 @@
       $('cfg-dlcBaseUrl').value = config.dlcBaseUrl || DEFAULT_DLC_BASE;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       $('cfg-guardTension').checked = config.guardTension !== false;
+      if ($('cfg-forceLandscape')) $('cfg-forceLandscape').checked = config.forceLandscape !== false;
       $('cfg-portraitStyle').value = config.portraitStyle;
       $('cfg-chibiStyle').value = config.chibiStyle;
       $('cfg-rosterMode').value = config.rosterMode || (IS_PREVIEW ? 'ds_five_showcase' : 'all_four');
@@ -5429,6 +5926,7 @@
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
       config.guardTension = Boolean($('cfg-guardTension').checked);
+      if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
       config.portraitStyle = $('cfg-portraitStyle').value;
       config.chibiStyle = $('cfg-chibiStyle').value;
       config.rosterMode = IS_DEV ? $('cfg-rosterMode').value : 'all_four';
@@ -5460,6 +5958,8 @@
         onStateChanged?.();
       }
       modalSettings.classList.remove('open');
+      applyUiTheme(config.uiTheme);
+      onLayoutConfigChanged?.();
       renderRoom(currentRoomId, false);
       showToast('设置已保存并立即生效');
     });
@@ -5470,9 +5970,150 @@
       rebuildAssetIndex();
       onManualReroll();
       fillSettingsForm();
+      applyUiTheme(config.uiTheme);
+      onLayoutConfigChanged?.();
       onStateChanged?.();
       renderRoom(currentRoomId, false);
       showToast('已恢复默认配置（DLC 已设为默认关闭）');
+    });
+
+    // 实时界面可视化编辑器交互绑定
+    const UIE_SLIDERS = [
+      ['dialogOpacity', '%'],
+      ['dialogBlur', 'px'],
+      ['dialogBorderOpacity', '%'],
+      ['dialogRadius', 'px'],
+      ['dialogWidthPct', '%'],
+      ['dialogBottom', 'px'],
+      ['dialogMinHeight', 'px'],
+      ['textSize', 'px'],
+      ['nameOpacity', '%'],
+      ['btnOpacity', '%'],
+      ['chromeOpacity', '%'],
+      ['bustScale', '%'],
+      ['bustOffsetY', 'px'],
+      ['roomZoom', '%'],
+    ];
+
+    function syncUiEditorForm() {
+      const t = sanitizeUiTheme(config.uiTheme);
+      if ($('uie-toolbarStyle')) $('uie-toolbarStyle').value = t.toolbarStyle;
+      if ($('uie-dialogColor')) $('uie-dialogColor').value = t.dialogColor;
+      if ($('uie-textColor')) $('uie-textColor').value = t.textColor;
+      if ($('uie-customCss')) $('uie-customCss').value = t.customCss || '';
+      if ($('uie-forceLandscape')) $('uie-forceLandscape').checked = config.forceLandscape !== false;
+      for (const [key, unit] of UIE_SLIDERS) {
+        const inp = $(`uie-${key}`);
+        const valEl = $(`uiev-${key}`);
+        if (inp) inp.value = String(t[key]);
+        if (valEl) valEl.textContent = `${t[key]}${unit}`;
+      }
+      const presetBtns = $('uie-presets')?.querySelectorAll?.('.lg-uie-preset-btn') || [];
+      for (const b of presetBtns) {
+        b.classList.toggle('active', b.dataset?.preset === t.preset);
+      }
+    }
+
+    function openUiEditor() {
+      setGalMenuOpen(false);
+      modalSettings.classList.remove('open');
+      syncUiEditorForm();
+      elUiEditor?.classList.remove('collapsed');
+      if ($('btn-uie-collapse')) $('btn-uie-collapse').textContent = '收起';
+      elUiEditor?.classList.add('open');
+    }
+
+    $('btn-open-ui-editor')?.addEventListener('click', openUiEditor);
+    $('btn-gal-ui-editor')?.addEventListener('click', openUiEditor);
+    $('btn-settings-ui-editor')?.addEventListener('click', openUiEditor);
+    $('btn-uie-close')?.addEventListener('click', () => elUiEditor?.classList.remove('open'));
+    $('btn-uie-collapse')?.addEventListener('click', () => {
+      if (!elUiEditor) return;
+      const collapsed = elUiEditor.classList.toggle('collapsed');
+      $('btn-uie-collapse').textContent = collapsed ? '展开' : '收起';
+    });
+
+    for (const [key, unit] of UIE_SLIDERS) {
+      const inp = $(`uie-${key}`);
+      if (!inp) continue;
+      inp.addEventListener('input', () => {
+        const val = Number(inp.value);
+        config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, preset: 'custom', [key]: val });
+        const valEl = $(`uiev-${key}`);
+        if (valEl) valEl.textContent = `${config.uiTheme[key]}${unit}`;
+        applyUiTheme(config.uiTheme);
+      });
+    }
+    $('uie-toolbarStyle')?.addEventListener('change', (e) => {
+      config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, preset: 'custom', toolbarStyle: e.target.value });
+      applyUiTheme(config.uiTheme);
+    });
+    $('uie-dialogColor')?.addEventListener('input', (e) => {
+      config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, preset: 'custom', dialogColor: e.target.value });
+      applyUiTheme(config.uiTheme);
+    });
+    $('uie-textColor')?.addEventListener('input', (e) => {
+      config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, preset: 'custom', textColor: e.target.value });
+      applyUiTheme(config.uiTheme);
+    });
+    $('uie-customCss')?.addEventListener('input', (e) => {
+      config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, preset: 'custom', customCss: e.target.value });
+      applyUiTheme(config.uiTheme);
+    });
+    $('uie-forceLandscape')?.addEventListener('change', (e) => {
+      config.forceLandscape = Boolean(e.target.checked);
+      saveConfig(config);
+      syncPreviewForceLandscape();
+      onLayoutConfigChanged?.();
+      updateStageCanvasSize(false);
+    });
+    $('uie-presets')?.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('.lg-uie-preset-btn');
+      const pid = btn?.dataset?.preset;
+      if (!pid || !UI_THEME_PRESETS[pid]) return;
+      config.uiTheme = sanitizeUiTheme({ ...config.uiTheme, ...UI_THEME_PRESETS[pid], preset: pid });
+      applyUiTheme(config.uiTheme);
+      syncUiEditorForm();
+      showToast(`已切换为「${UI_THEME_PRESETS[pid].label}」`);
+    });
+    $('btn-uie-save')?.addEventListener('click', () => {
+      saveConfig(config);
+      showToast('已保存当前界面样式配置');
+    });
+    $('btn-uie-reset')?.addEventListener('click', () => {
+      config.uiTheme = { ...DEFAULT_UI_THEME };
+      config.forceLandscape = true;
+      saveConfig(config);
+      applyUiTheme(config.uiTheme);
+      syncUiEditorForm();
+      onLayoutConfigChanged?.();
+      showToast('已恢复默认通透半透明界面');
+    });
+    $('btn-uie-export')?.addEventListener('click', async () => {
+      const payload = JSON.stringify({ forceLandscape: config.forceLandscape, uiTheme: config.uiTheme }, null, 2);
+      try {
+        await HOST_WIN.navigator.clipboard.writeText(payload);
+        showToast('已复制界面样式 JSON 到剪贴板');
+      } catch {
+        HOST_WIN.prompt('请复制下方界面样式 JSON：', payload);
+      }
+    });
+    $('btn-uie-import')?.addEventListener('click', () => {
+      const raw = HOST_WIN.prompt('请粘贴之前导出的界面样式 JSON：', '');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        const nextTheme = parsed?.uiTheme ? parsed.uiTheme : parsed;
+        config.uiTheme = sanitizeUiTheme(nextTheme);
+        if (typeof parsed?.forceLandscape === 'boolean') config.forceLandscape = parsed.forceLandscape;
+        saveConfig(config);
+        applyUiTheme(config.uiTheme);
+        syncUiEditorForm();
+        onLayoutConfigChanged?.();
+        showToast('已导入并应用界面样式');
+      } catch {
+        showToast('JSON 格式无效，未能导入');
+      }
     });
 
     $('btn-reroll').addEventListener('click', () => {
@@ -5493,30 +6134,54 @@
       $('btn-close').addEventListener('click', onClose);
     }
 
-    const repaintOnViewportChange = () => paintRoomBackground(ROOM_DEFS[currentRoomId]);
-    if (compactView.addEventListener) compactView.addEventListener('change', repaintOnViewportChange);
-    else compactView.addListener?.(repaintOnViewportChange);
+    const handleViewportResize = () => {
+      syncPreviewForceLandscape();
+      updateStageCanvasSize(false);
+      paintRoomBackground(ROOM_DEFS[currentRoomId]);
+    };
+    if (compactView.addEventListener) compactView.addEventListener('change', handleViewportResize);
+    else compactView.addListener?.(handleViewportResize);
+    view.addEventListener?.('resize', handleViewportResize);
+    if (typeof view.ResizeObserver === 'function' && elStage) {
+      try {
+        const ro = new view.ResizeObserver(() => updateStageCanvasSize(false));
+        ro.observe(elStage);
+      } catch {}
+    }
 
-    // 首次默认打开客厅
+    // 应用界面主题并首次默认打开客厅
+    applyUiTheme(config.uiTheme);
     renderRoom('living_room', false);
 
     return {
       refresh: () => {
+        applyUiTheme(config.uiTheme);
         if (!gal.open) renderRoom(currentRoomId, false);
       },
+      resize: handleViewportResize,
       goToRoom: (rid) => {
         if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) renderRoom(rid, true);
       },
+      openUiEditor,
       getDiagnostics: () => {
         const vv = view.visualViewport;
         const tbRect = elTextbox?.getBoundingClientRect?.();
+        const { w, h, rotated } = getStageViewportSize();
         return {
           innerWidth: view.innerWidth,
           innerHeight: view.innerHeight,
+          stageWidth: w,
+          stageHeight: h,
+          canvasWidth: panState.canvasW,
+          canvasHeight: panState.canvasH,
+          maxPanX: Math.round(panState.maxX),
+          maxPanY: Math.round(panState.maxY),
+          previewForceLandscape: rotated,
           devicePixelRatio: view.devicePixelRatio || 1,
-          orientation: view.innerWidth >= view.innerHeight ? 'landscape' : 'portrait',
+          orientation: w >= h ? 'landscape' : 'portrait',
           visualViewport: vv ? { width: Math.round(vv.width), height: Math.round(vv.height), offsetTop: Math.round(vv.offsetTop), offsetLeft: Math.round(vv.offsetLeft) } : null,
           galOpen: gal.open,
+          toolbarStyle: config.uiTheme?.toolbarStyle || 'compact',
           textboxHeight: tbRect ? Math.round(tbRect.height) : 0,
           lastPlayback: gal.lastPlayback,
         };
@@ -5733,6 +6398,8 @@
     fab.innerHTML = `<span>🏠 云端茶话会</span>${pinBadge}${remainBadge}`;
   }
 
+  let orientationLocked = false;
+
   function fitFrame() {
     if (!frame || !visible) return;
     const vv = HOST_WIN.visualViewport;
@@ -5740,10 +6407,23 @@
     const h = Math.round(vv?.height || HOST_WIN.innerHeight || window.innerHeight);
     const top = Math.round(vv?.offsetTop || 0);
     const left = Math.round(vv?.offsetLeft || 0);
-    frame.style.setProperty('top', `${top}px`, 'important');
-    frame.style.setProperty('left', `${left}px`, 'important');
-    frame.style.setProperty('width', `${w}px`, 'important');
-    frame.style.setProperty('height', `${h}px`, 'important');
+    const shouldRotate = config.forceLandscape !== false && h > w && Math.min(w, h) <= 900;
+    if (shouldRotate) {
+      frame.style.setProperty('top', `${top + h / 2}px`, 'important');
+      frame.style.setProperty('left', `${left + w / 2}px`, 'important');
+      frame.style.setProperty('width', `${h}px`, 'important');
+      frame.style.setProperty('height', `${w}px`, 'important');
+      frame.style.setProperty('transform-origin', 'center center', 'important');
+      frame.style.setProperty('transform', 'translate(-50%, -50%) rotate(90deg)', 'important');
+    } else {
+      frame.style.setProperty('top', `${top}px`, 'important');
+      frame.style.setProperty('left', `${left}px`, 'important');
+      frame.style.setProperty('width', `${w}px`, 'important');
+      frame.style.setProperty('height', `${h}px`, 'important');
+      frame.style.removeProperty?.('transform-origin');
+      frame.style.setProperty('transform', 'none', 'important');
+    }
+    uiApi?.resize?.();
   }
 
   function closeLounge() {
@@ -5752,6 +6432,10 @@
     frame.style.setProperty('visibility', 'hidden', 'important');
     frame.style.setProperty('pointer-events', 'none', 'important');
     frame.setAttribute('aria-hidden', 'true');
+    if (orientationLocked) {
+      orientationLocked = false;
+      try { HOST_WIN.screen?.orientation?.unlock?.(); } catch {}
+    }
     updateFabBadge();
   }
 
@@ -5774,9 +6458,22 @@
           updateFabBadge();
           syncTailPromptInjection();
         },
+        onLayoutConfigChanged: () => fitFrame(),
       });
     }
     visible = true;
+    if (config.forceLandscape !== false) {
+      const vw = HOST_WIN.innerWidth || window.innerWidth;
+      const vh = HOST_WIN.innerHeight || window.innerHeight;
+      if (Math.min(vw, vh) <= 900) {
+        try {
+          const p = HOST_WIN.screen?.orientation?.lock?.('landscape');
+          if (p && typeof p.then === 'function') {
+            p.then(() => { orientationLocked = true; }).catch(() => {});
+          }
+        } catch {}
+      }
+    }
     fitFrame();
     frame.style.setProperty('visibility', 'visible', 'important');
     frame.style.setProperty('pointer-events', 'auto', 'important');
@@ -5786,6 +6483,7 @@
 
   fab.addEventListener('click', openLounge);
   HOST_WIN.addEventListener('resize', fitFrame);
+  HOST_WIN.addEventListener('orientationchange', fitFrame);
   HOST_WIN.visualViewport?.addEventListener?.('resize', fitFrame);
 
   function readLatestSwipeId(msgId) {
@@ -5958,6 +6656,7 @@
       try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
       try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
       HOST_WIN.removeEventListener('resize', fitFrame);
+      HOST_WIN.removeEventListener('orientationchange', fitFrame);
       HOST_WIN.visualViewport?.removeEventListener?.('resize', fitFrame);
       fab.remove();
       frame?.remove();
