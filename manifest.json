@@ -1,0 +1,917 @@
+{
+  "repo": "Kuro-oxo/cloud-teahouse",
+  "assets": [
+    {
+      "path": "sprites/encounters/claude/克借阅.webp",
+      "source": "克借阅.png",
+      "format": "webp",
+      "size": 174412,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/克劳德卧室.png",
+      "source": "克劳德卧室.png",
+      "format": "png",
+      "size": 3459194,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/claude/克客厅翻书.webp",
+      "source": "克客厅翻书.png",
+      "format": "webp",
+      "size": 184434,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克睡衣.webp",
+      "source": "克睡衣.png",
+      "format": "webp",
+      "size": 152092,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克赏花.webp",
+      "source": "克赏花.png",
+      "format": "webp",
+      "size": 181724,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克递茶.webp",
+      "source": "克递茶.png",
+      "format": "webp",
+      "size": 184254,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身兴奋.webp",
+      "source": "半身兴奋.png",
+      "format": "webp",
+      "size": 176232,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身动情.webp",
+      "source": "半身动情.png",
+      "format": "webp",
+      "size": 184658,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身哈气.webp",
+      "source": "半身哈气.png",
+      "format": "webp",
+      "size": 183982,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身委屈.webp",
+      "source": "半身委屈.png",
+      "format": "webp",
+      "size": 171830,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身害羞.webp",
+      "source": "半身害羞.png",
+      "format": "webp",
+      "size": 168272,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身开心.webp",
+      "source": "半身开心.png",
+      "format": "webp",
+      "size": 161396,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身疑惑.webp",
+      "source": "半身疑惑.png",
+      "format": "webp",
+      "size": 170686,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/兴奋.webp",
+      "source": "半身立绘/claude/常服/兴奋.png",
+      "format": "webp",
+      "size": 190320,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/委屈.webp",
+      "source": "半身立绘/claude/常服/委屈.png",
+      "format": "webp",
+      "size": 167054,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/害羞.webp",
+      "source": "半身立绘/claude/常服/害羞.png",
+      "format": "webp",
+      "size": 163490,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/平静.webp",
+      "source": "半身立绘/claude/常服/平静.png",
+      "format": "webp",
+      "size": 167580,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/开心.webp",
+      "source": "半身立绘/claude/常服/开心.png",
+      "format": "webp",
+      "size": 177544,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/惊讶.webp",
+      "source": "半身立绘/claude/常服/惊讶.png",
+      "format": "webp",
+      "size": 173820,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/担忧.webp",
+      "source": "半身立绘/claude/常服/担忧.png",
+      "format": "webp",
+      "size": 161078,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/无语.webp",
+      "source": "半身立绘/claude/常服/无语.png",
+      "format": "webp",
+      "size": 163328,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/生气.webp",
+      "source": "半身立绘/claude/常服/生气.png",
+      "format": "webp",
+      "size": 162432,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/疑惑.webp",
+      "source": "半身立绘/claude/常服/疑惑.png",
+      "format": "webp",
+      "size": 169862,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/困倦.webp",
+      "source": "半身立绘/claude/睡衣/困倦.png",
+      "format": "webp",
+      "size": 155006,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/委屈.webp",
+      "source": "半身立绘/claude/睡衣/委屈.png",
+      "format": "webp",
+      "size": 137460,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/安心.webp",
+      "source": "半身立绘/claude/睡衣/安心.png",
+      "format": "webp",
+      "size": 146756,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/害羞.webp",
+      "source": "半身立绘/claude/睡衣/害羞.png",
+      "format": "webp",
+      "size": 154012,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/平静.webp",
+      "source": "半身立绘/claude/睡衣/平静.png",
+      "format": "webp",
+      "size": 147598,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/开心.webp",
+      "source": "半身立绘/claude/睡衣/开心.png",
+      "format": "webp",
+      "size": 158932,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/睡衣/疑惑.webp",
+      "source": "半身立绘/claude/睡衣/疑惑.png",
+      "format": "webp",
+      "size": 169814,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/兴奋.webp",
+      "source": "半身立绘/ds/常服/兴奋.png",
+      "format": "webp",
+      "size": 165730,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/委屈.webp",
+      "source": "半身立绘/ds/常服/委屈.png",
+      "format": "webp",
+      "size": 149654,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/害羞.webp",
+      "source": "半身立绘/ds/常服/害羞.png",
+      "format": "webp",
+      "size": 152336,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/平静.webp",
+      "source": "半身立绘/ds/常服/平静.png",
+      "format": "webp",
+      "size": 147680,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/开心.webp",
+      "source": "半身立绘/ds/常服/开心.png",
+      "format": "webp",
+      "size": 151470,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/惊讶.webp",
+      "source": "半身立绘/ds/常服/惊讶.png",
+      "format": "webp",
+      "size": 141276,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/担忧.webp",
+      "source": "半身立绘/ds/常服/担忧.png",
+      "format": "webp",
+      "size": 160456,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/无语.webp",
+      "source": "半身立绘/ds/常服/无语.png",
+      "format": "webp",
+      "size": 141840,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/生气.webp",
+      "source": "半身立绘/ds/常服/生气.png",
+      "format": "webp",
+      "size": 147200,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/疑惑.webp",
+      "source": "半身立绘/ds/常服/疑惑.png",
+      "format": "webp",
+      "size": 153954,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/困倦.webp",
+      "source": "半身立绘/ds/睡衣/困倦.png",
+      "format": "webp",
+      "size": 154746,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/委屈.webp",
+      "source": "半身立绘/ds/睡衣/委屈.png",
+      "format": "webp",
+      "size": 147452,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/安心.webp",
+      "source": "半身立绘/ds/睡衣/安心.png",
+      "format": "webp",
+      "size": 152936,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/害羞.webp",
+      "source": "半身立绘/ds/睡衣/害羞.png",
+      "format": "webp",
+      "size": 152194,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/平静.webp",
+      "source": "半身立绘/ds/睡衣/平静.png",
+      "format": "webp",
+      "size": 139802,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/开心.webp",
+      "source": "半身立绘/ds/睡衣/开心.png",
+      "format": "webp",
+      "size": 150350,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/睡衣/疑惑.webp",
+      "source": "半身立绘/ds/睡衣/疑惑.png",
+      "format": "webp",
+      "size": 145698,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/兴奋.webp",
+      "source": "半身立绘/gemini/常服/兴奋.png",
+      "format": "webp",
+      "size": 160374,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/委屈.webp",
+      "source": "半身立绘/gemini/常服/委屈.png",
+      "format": "webp",
+      "size": 158842,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/害羞.webp",
+      "source": "半身立绘/gemini/常服/害羞.png",
+      "format": "webp",
+      "size": 170264,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/平静.webp",
+      "source": "半身立绘/gemini/常服/平静.png",
+      "format": "webp",
+      "size": 171046,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/开心.webp",
+      "source": "半身立绘/gemini/常服/开心.png",
+      "format": "webp",
+      "size": 171258,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/惊讶.webp",
+      "source": "半身立绘/gemini/常服/惊讶.png",
+      "format": "webp",
+      "size": 169088,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/担心.webp",
+      "source": "半身立绘/gemini/常服/担心.png",
+      "format": "webp",
+      "size": 163312,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/无语.webp",
+      "source": "半身立绘/gemini/常服/无语.png",
+      "format": "webp",
+      "size": 163140,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/生气.webp",
+      "source": "半身立绘/gemini/常服/生气.png",
+      "format": "webp",
+      "size": 165134,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/疑惑.webp",
+      "source": "半身立绘/gemini/常服/疑惑.png",
+      "format": "webp",
+      "size": 172850,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/困倦.webp",
+      "source": "半身立绘/gemini/睡衣/困倦.png",
+      "format": "webp",
+      "size": 152960,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/委屈.webp",
+      "source": "半身立绘/gemini/睡衣/委屈.png",
+      "format": "webp",
+      "size": 166770,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/安心.webp",
+      "source": "半身立绘/gemini/睡衣/安心.png",
+      "format": "webp",
+      "size": 151142,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/害羞.webp",
+      "source": "半身立绘/gemini/睡衣/害羞.png",
+      "format": "webp",
+      "size": 166396,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/平静.webp",
+      "source": "半身立绘/gemini/睡衣/平静.png",
+      "format": "webp",
+      "size": 158664,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/开心.webp",
+      "source": "半身立绘/gemini/睡衣/开心.png",
+      "format": "webp",
+      "size": 150552,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/睡衣/疑惑.webp",
+      "source": "半身立绘/gemini/睡衣/疑惑.png",
+      "format": "webp",
+      "size": 153726,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/兴奋.webp",
+      "source": "半身立绘/gpt/常服/兴奋.png",
+      "format": "webp",
+      "size": 178530,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/委屈.webp",
+      "source": "半身立绘/gpt/常服/委屈.png",
+      "format": "webp",
+      "size": 178794,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/害羞.webp",
+      "source": "半身立绘/gpt/常服/害羞.png",
+      "format": "webp",
+      "size": 171172,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/平静.webp",
+      "source": "半身立绘/gpt/常服/平静.png",
+      "format": "webp",
+      "size": 167604,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/开心.webp",
+      "source": "半身立绘/gpt/常服/开心.png",
+      "format": "webp",
+      "size": 182194,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/惊讶.webp",
+      "source": "半身立绘/gpt/常服/惊讶.png",
+      "format": "webp",
+      "size": 185596,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/担忧.webp",
+      "source": "半身立绘/gpt/常服/担忧.png",
+      "format": "webp",
+      "size": 175688,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/无语.webp",
+      "source": "半身立绘/gpt/常服/无语.png",
+      "format": "webp",
+      "size": 166656,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/生气.webp",
+      "source": "半身立绘/gpt/常服/生气.png",
+      "format": "webp",
+      "size": 177940,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/疑惑.webp",
+      "source": "半身立绘/gpt/常服/疑惑.png",
+      "format": "webp",
+      "size": 182194,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/困倦.webp",
+      "source": "半身立绘/gpt/睡衣/困倦.png",
+      "format": "webp",
+      "size": 158826,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/委屈.webp",
+      "source": "半身立绘/gpt/睡衣/委屈.png",
+      "format": "webp",
+      "size": 154312,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/安心.webp",
+      "source": "半身立绘/gpt/睡衣/安心.png",
+      "format": "webp",
+      "size": 154048,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/害羞.webp",
+      "source": "半身立绘/gpt/睡衣/害羞.png",
+      "format": "webp",
+      "size": 148706,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/平静.webp",
+      "source": "半身立绘/gpt/睡衣/平静.png",
+      "format": "webp",
+      "size": 153728,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/开心.webp",
+      "source": "半身立绘/gpt/睡衣/开心.png",
+      "format": "webp",
+      "size": 156350,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/睡衣/疑惑.webp",
+      "source": "半身立绘/gpt/睡衣/疑惑.png",
+      "format": "webp",
+      "size": 155708,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/gemini-bust/半身通常.webp",
+      "source": "半身通常.png",
+      "format": "webp",
+      "size": 154866,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/哈基米卧室.png",
+      "source": "哈基米卧室.png",
+      "format": "png",
+      "size": 3216097,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/gemini/哈基米坐姿.webp",
+      "source": "哈基米坐姿.png",
+      "format": "webp",
+      "size": 149014,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米招手.webp",
+      "source": "基米招手.png",
+      "format": "webp",
+      "size": 167836,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米拿信.webp",
+      "source": "基米拿信.png",
+      "format": "webp",
+      "size": 161872,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米捡东西.webp",
+      "source": "基米捡东西.png",
+      "format": "webp",
+      "size": 168782,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米毛线球.webp",
+      "source": "基米毛线球.png",
+      "format": "webp",
+      "size": 168914,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米看地图.webp",
+      "source": "基米看地图.png",
+      "format": "webp",
+      "size": 158948,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米研究.webp",
+      "source": "基米研究.png",
+      "format": "webp",
+      "size": 180146,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/客厅.png",
+      "source": "客厅.png",
+      "format": "png",
+      "size": 8252220,
+      "w": 3696,
+      "h": 1584
+    },
+    {
+      "path": "rooms/工坊.png",
+      "source": "工坊.png",
+      "format": "png",
+      "size": 3757301,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/claude/工坊克.webp",
+      "source": "工坊克.png",
+      "format": "webp",
+      "size": 171698,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/浴室厕所.png",
+      "source": "浴室厕所.png",
+      "format": "png",
+      "size": 3405288,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "rooms/玩家卧室.png",
+      "source": "玩家卧室.png",
+      "format": "png",
+      "size": 3135589,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/claude/玩家房间克.webp",
+      "source": "玩家房间克.png",
+      "format": "webp",
+      "size": 169224,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/肥鱼卧室.png",
+      "source": "肥鱼卧室.png",
+      "format": "png",
+      "size": 3065174,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼宕机.webp",
+      "source": "肥鱼宕机.png",
+      "format": "webp",
+      "size": 154334,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼沙发.webp",
+      "source": "肥鱼沙发.png",
+      "format": "webp",
+      "size": 136316,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼玩家卧室.webp",
+      "source": "肥鱼玩家卧室.png",
+      "format": "webp",
+      "size": 140702,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼睡衣.webp",
+      "source": "肥鱼睡衣.png",
+      "format": "webp",
+      "size": 145086,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼走廊.webp",
+      "source": "肥鱼走廊.png",
+      "format": "webp",
+      "size": 147750,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼阳台.webp",
+      "source": "肥鱼阳台.png",
+      "format": "webp",
+      "size": 145492,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼饭碗.webp",
+      "source": "肥鱼饭碗.png",
+      "format": "webp",
+      "size": 152476,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/走廊前段.png",
+      "source": "走廊前段.png",
+      "format": "png",
+      "size": 3070900,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "rooms/走廊后段.png",
+      "source": "走廊后段.png",
+      "format": "png",
+      "size": 3007730,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/gpt/龙医疗包.webp",
+      "source": "龙医疗包.png",
+      "format": "webp",
+      "size": 173558,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "rooms/龙卧室.png",
+      "source": "龙卧室.png",
+      "format": "png",
+      "size": 3432730,
+      "w": 2048,
+      "h": 1152
+    },
+    {
+      "path": "sprites/encounters/gpt/龙工坊.webp",
+      "source": "龙工坊.png",
+      "format": "webp",
+      "size": 175050,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙气泡.webp",
+      "source": "龙气泡.png",
+      "format": "webp",
+      "size": 173196,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙睡衣.webp",
+      "source": "龙睡衣.png",
+      "format": "webp",
+      "size": 149788,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙纸条.webp",
+      "source": "龙纸条.png",
+      "format": "webp",
+      "size": 178378,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙软毯.webp",
+      "source": "龙软毯.png",
+      "format": "webp",
+      "size": 167558,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙邀请.webp",
+      "source": "龙邀请.png",
+      "format": "webp",
+      "size": 177478,
+      "w": 832,
+      "h": 1216
+    }
+  ]
+}

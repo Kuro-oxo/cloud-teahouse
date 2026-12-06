@@ -1,0 +1,121 @@
+// 将 lounge-galgame.js 打包为酒馆助手可直接导入的脚本 JSON
+// 用法：
+//   node dist/云端茶话会-Galgame/pack-tavern-json.mjs            （轻量远程版：默认直连 Kuro-oxo/cloud-teahouse 与 cloud-teahouse-dlc 仓库，可在设置中切换镜像或填自定义 URL）
+//   node dist/云端茶话会-Galgame/pack-tavern-json.mjs --inline-bg （内联 dist/新建文件夹 里的房间图 + 哈基米坐姿 + 8套透明半身差分 + 深夜CG）
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const ASSET_DIR = path.resolve(DIR, '..', '新建文件夹');
+const inlineAll = process.argv.includes('--inline-bg') || process.argv.includes('--inline-all');
+
+const ROOM_FILES = {
+  living_room: '客厅.png',
+  corridor_front: '走廊前段.png',
+  workshop: '工坊.png',
+  player_room: '玩家卧室.png',
+  bathroom: '浴室厕所.png',
+  corridor_back: '走廊后段.png',
+  gemini_room: '哈基米卧室.png',
+  deepseek_room: '肥鱼卧室.png',
+  gpt_room: '龙卧室.png',
+  claude_room: '克劳德卧室.png',
+};
+
+const EXTRA_ASSETS = {
+  gpt_route: '龙纸条.png',
+  gpt_cloud: '龙气泡.png',
+  gpt_first_aid: '龙医疗包.png',
+  gpt_lamp: '龙工坊.png',
+  gpt_invite: '龙邀请.png',
+  gpt_blanket: '龙软毯.png',
+  gpt_sleep: '龙睡衣.png',
+  gpt_shower: '龙洗澡.png',
+  cl_read: '克客厅翻书.png',
+  cl_tea: '克递茶.png',
+  cl_flower: '克赏花.png',
+  cl_press: '工坊克.png',
+  cl_lend: '克借阅.png',
+  cl_bag: '玩家房间克.png',
+  cl_sleep: '克睡衣.png',
+  cl_shower: '克洗澡.png',
+  gm_bed_sit: '哈基米坐姿.png',
+  gm_cat_corner: '基米毛线球.png',
+  gm_hall_map: '基米看地图.png',
+  gm_star_door: '基米招手.png',
+  gm_gear: '基米研究.png',
+  gm_star_letter: '基米拿信.png',
+  gm_dropped_pencil: '基米捡东西.png',
+  gm_shower: '基米洗澡.png',
+  gm_bust_normal: '半身通常.png',
+  gm_bust_happy: '半身开心.png',
+  gm_bust_excited: '半身兴奋.png',
+  gm_bust_confused: '半身疑惑.png',
+  gm_bust_hiss: '半身哈气.png',
+  gm_bust_shy: '半身害羞.png',
+  gm_bust_aggrieved: '半身委屈.png',
+  gm_bust_intimate: '半身动情.png',
+  gm_cg_sleep: 'cg.png',
+  ds_rice: '肥鱼饭碗.png',
+  ds_sofa: '肥鱼沙发.png',
+  ds_balcony: '肥鱼阳台.png',
+  ds_corridor: '肥鱼走廊.png',
+  ds_busy: '肥鱼宕机.png',
+  ds_bedroom: '肥鱼睡衣.png',
+  ds_player_room: '肥鱼玩家卧室.png',
+  ds_shower: '肥鱼淋浴.png',
+};
+
+let scriptText = await readFile(path.join(DIR, 'lounge-galgame.js'), 'utf8');
+
+if (inlineAll) {
+  const roomMap = {};
+  for (const [roomId, filename] of Object.entries(ROOM_FILES)) {
+    try {
+      const buf = await readFile(path.join(ASSET_DIR, filename));
+      roomMap[roomId] = `data:image/png;base64,${buf.toString('base64')}`;
+      console.log(`已内联房间素材：${roomId} <- ${filename} (${(buf.length / 1024).toFixed(0)} KB)`);
+    } catch {
+      // 尚未放置的卧室图自动跳过
+    }
+  }
+  const assetMap = {};
+  for (const [key, filename] of Object.entries(EXTRA_ASSETS)) {
+    try {
+      const buf = await readFile(path.join(ASSET_DIR, filename));
+      assetMap[key] = `data:image/png;base64,${buf.toString('base64')}`;
+      console.log(`已内联立绘/CG素材：${key} <- ${filename} (${(buf.length / 1024).toFixed(0)} KB)`);
+    } catch {
+      // 尚未放置的素材自动跳过
+    }
+  }
+  scriptText = scriptText
+    .replace('/*__INLINED_ROOM_BGS__*/{}', JSON.stringify(roomMap))
+    .replace('/*__INLINED_ASSETS__*/{}', JSON.stringify(assetMap));
+}
+
+const payload = {
+  type: 'script',
+  enabled: true,
+  name: '【命定核心】云端茶话会Galgame',
+  id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
+  info: '云端茶话会公寓场景探索与 Galgame 剧情演出轻量入口脚本：默认按需加载 GitHub 远程素材（立绘 WebP + 扩展 DLC 可独立开关与切换镜像），支持酒馆主 API / 独立 API。',
+  button: {
+    enabled: true,
+    buttons: [],
+  },
+  data: {},
+  export_with: {
+    data: true,
+    button: true,
+  },
+  content: scriptText,
+};
+
+const outName = inlineAll
+  ? '【命定核心】云端茶话会-Galgame(含全套内置素材).json'
+  : '【命定核心】云端茶话会-Galgame酒馆助手脚本.json';
+const outPath = path.join(DIR, outName);
+await writeFile(outPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+console.log(`已生成酒馆助手导入包：${outPath}`);

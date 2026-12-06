@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>云端茶话会 · 公寓探索 & Galgame 演出预览</title>
+</head>
+<body>
+  <script>
+    window.__AIGIRLS_LOUNGE_PREVIEW__ = true;
+    try {
+      const k = 'aigirls_lounge_galgame_cfg_v2';
+      if (!localStorage.getItem(k)) {
+        localStorage.setItem(k, JSON.stringify({
+          assetMode: 'remote',
+          sfwBaseUrl: '../',
+          enableDlc: false
+        }));
+      }
+    } catch {}
+  </script>
+  <script src="./lounge-galgame.js"></script>
+</body>
+</html>
