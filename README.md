@@ -31,6 +31,10 @@
 
 - 可选的附加场景立绘与扩展差分存放在独立仓库：[Kuro-oxo/cloud-teahouse-dlc](https://github.com/Kuro-oxo/cloud-teahouse-dlc)，与主仓库分离，默认不加载。
 
+## 协作者
+
+- **OpenAI ChatGPT（AI 协助）**：协助优化房间背景加载、搭建手机比例预览，并整理内容热更新与旧版兼容方案。
+
 ## 仓库可见性说明
 
 - 本仓库需保持 **Public（公开）**，酒馆前端与镜像节点才能通过 Raw URL 直接免鉴权加载图片。
