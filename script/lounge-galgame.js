@@ -638,6 +638,443 @@
     return joinAssetUrl(base, indexed.path || meta.path);
   }
 
+  // =========================================================================
+  // 1.5 低负担持久化本地缓存（IndexedDB + 有限 LRU Blob 池 + 低并发单飞）
+  //     - 懒打开、仅缓存访问过的地图与立绘，启动零后台扫盘/零批量下载
+  //     - 键名按仓库逻辑路径存储，切换国内镜像源仍 100% 命中本地缓存
+  //     - 图片最多驻留 48 个 Blob URL、音频最多 2 个，自动 revoke 防手机内存上涨
+  // =========================================================================
+  const assetCache = (() => {
+    const DB_NAME = 'aigirls_lounge_asset_cache_v1';
+    const STORE_NAME = 'assets';
+    const MAX_IMAGE_BLOBS = 48;
+    const MAX_AUDIO_BLOBS = 2;
+    const MAX_CONCURRENT_FETCH = 2;
+
+    const getIdb = () => {
+      try { return HOST_WIN.indexedDB || window.indexedDB || null; } catch { return null; }
+    };
+    const getUrlApi = () => {
+      try {
+        const u = HOST_WIN.URL || window.URL || globalThis.URL;
+        return u && typeof u.createObjectURL === 'function' ? u : null;
+      } catch {
+        return null;
+      }
+    };
+
+    let dbPromise = null;
+    let dbFailed = false;
+    let knownKeys = new Set();
+    let knownKeysLoaded = false;
+    const imageLru = new Map();
+    const audioLru = new Map();
+    const inflight = new Map();
+    const fetchQueue = [];
+    let activeFetches = 0;
+
+    function isSupported() {
+      return !dbFailed && Boolean(getIdb() && getUrlApi() && typeof fetch === 'function');
+    }
+
+    function safeDecodePath(p) {
+      return String(p || '').split('/').map((seg) => {
+        try { return decodeURIComponent(seg); } catch { return seg; }
+      }).join('/');
+    }
+
+    function parseCacheMeta(url) {
+      const cleanUrl = String(url || '').trim();
+      if (!cleanUrl) return { key: '', kind: 'image', expectedSize: 0, repo: '', relPath: '' };
+      const kind = /^audio\//i.test(cleanUrl) || /\.mp3(?:$|[?#])/i.test(cleanUrl) ? 'audio' : 'image';
+      let repo = '';
+      let relPath = '';
+
+      const basePairs = [
+        ['dlc', config?.dlcBaseUrl || ''],
+        ['dlc', DEFAULT_DLC_BASE],
+        ['sfw', config?.sfwBaseUrl || ''],
+        ['sfw', DEFAULT_SFW_BASE],
+      ];
+      for (const [r, rawBase] of basePairs) {
+        const b = String(rawBase || '').trim();
+        if (!b) continue;
+        const prefix = b.endsWith('/') ? b : `${b}/`;
+        if (cleanUrl.startsWith(prefix)) {
+          repo = r;
+          relPath = safeDecodePath(cleanUrl.slice(prefix.length).split(/[?#]/)[0]).replace(/^\/+/, '');
+          break;
+        }
+      }
+      if (!relPath) {
+        const m = cleanUrl.match(/\/Kuro-oxo\/cloud-teahouse(-dlc)?\/[^/]+\/([^?#]+)/i);
+        if (m) {
+          repo = m[1] ? 'dlc' : 'sfw';
+          relPath = safeDecodePath(m[2]).replace(/^\/+/, '');
+        }
+      }
+
+      let expectedSize = 0;
+      if (relPath) {
+        const normRel = normalizePathKey(relPath);
+        const byPathItem = runtimeIndex.byPath?.[normRel];
+        if (byPathItem && Number.isFinite(byPathItem.size)) {
+          expectedSize = byPathItem.size;
+        } else {
+          for (const rItem of Object.values(runtimeIndex.rooms || {})) {
+            if (rItem?.mobilePath && normalizePathKey(rItem.mobilePath) === normRel && Number.isFinite(rItem.mobileSize)) {
+              expectedSize = rItem.mobileSize;
+              break;
+            }
+          }
+          if (!expectedSize) {
+            for (const bItem of Object.values(runtimeIndex.bgm || {})) {
+              if (bItem?.path && normalizePathKey(bItem.path) === normRel && Number.isFinite(bItem.size)) {
+                expectedSize = bItem.size;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      const key = relPath ? `${repo || 'sfw'}:${relPath}` : `url:${cleanUrl}`;
+      return { key, kind, expectedSize, repo: repo || 'sfw', relPath };
+    }
+
+    function shouldCache(url) {
+      const clean = String(url || '').trim();
+      if (!clean || clean.startsWith('data:') || clean.startsWith('blob:')) return false;
+      if (config?.enableAssetCache === false) return false;
+      const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+      if (mode === 'local') return false;
+      return isSupported();
+    }
+
+    function lruGet(kind, key) {
+      const pool = kind === 'audio' ? audioLru : imageLru;
+      if (!pool.has(key)) return '';
+      const blobUrl = pool.get(key);
+      pool.delete(key);
+      pool.set(key, blobUrl);
+      return blobUrl;
+    }
+
+    function lruSet(kind, key, blob) {
+      const urlApi = getUrlApi();
+      if (!urlApi || !blob) return '';
+      const pool = kind === 'audio' ? audioLru : imageLru;
+      const limit = kind === 'audio' ? MAX_AUDIO_BLOBS : MAX_IMAGE_BLOBS;
+      if (pool.has(key)) {
+        const prev = pool.get(key);
+        pool.delete(key);
+        try { urlApi.revokeObjectURL?.(prev); } catch {}
+      }
+      let blobUrl = '';
+      try {
+        blobUrl = urlApi.createObjectURL(blob);
+      } catch {
+        return '';
+      }
+      pool.set(key, blobUrl);
+      while (pool.size > limit) {
+        const oldestKey = pool.keys().next().value;
+        const oldestUrl = pool.get(oldestKey);
+        pool.delete(oldestKey);
+        try { urlApi.revokeObjectURL?.(oldestUrl); } catch {}
+      }
+      return blobUrl;
+    }
+
+    function openDb() {
+      if (dbFailed) return Promise.resolve(null);
+      if (dbPromise) return dbPromise;
+      const idb = getIdb();
+      if (!idb) {
+        dbFailed = true;
+        return Promise.resolve(null);
+      }
+      dbPromise = new Promise((resolve) => {
+        try {
+          const req = idb.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = () => {
+            const db = req.result;
+            db.onversionchange = () => { try { db.close(); } catch {} dbPromise = null; };
+            if (!knownKeysLoaded) {
+              try {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const kReq = tx.objectStore(STORE_NAME).getAllKeys();
+                kReq.onsuccess = () => {
+                  knownKeys = new Set(Array.isArray(kReq.result) ? kReq.result : []);
+                  knownKeysLoaded = true;
+                };
+              } catch {}
+            }
+            resolve(db);
+          };
+          req.onerror = () => { dbFailed = true; dbPromise = null; resolve(null); };
+          req.onblocked = () => { resolve(null); };
+        } catch {
+          dbFailed = true;
+          dbPromise = null;
+          resolve(null);
+        }
+      });
+      return dbPromise;
+    }
+
+    async function idbGet(key) {
+      const db = await openDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    async function idbPut(record) {
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          const req = tx.objectStore(STORE_NAME).put(record);
+          req.onsuccess = () => { knownKeys.add(record.key); resolve(true); };
+          req.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+
+    function runQueuedFetch(task, priority = false) {
+      return new Promise((resolve, reject) => {
+        const entry = { task, resolve, reject };
+        if (priority) fetchQueue.unshift(entry);
+        else fetchQueue.push(entry);
+        pumpFetchQueue();
+      });
+    }
+
+    function pumpFetchQueue() {
+      while (activeFetches < MAX_CONCURRENT_FETCH && fetchQueue.length > 0) {
+        const entry = fetchQueue.shift();
+        activeFetches += 1;
+        Promise.resolve()
+          .then(() => entry.task())
+          .then(entry.resolve, entry.reject)
+          .finally(() => {
+            activeFetches -= 1;
+            pumpFetchQueue();
+          });
+      }
+    }
+
+    function isRecordValid(rec, expectedSize) {
+      if (!rec || !rec.blob) return false;
+      const sz = Number(rec.size || rec.blob.size || 0);
+      if (sz <= 0) return false;
+      if (expectedSize > 0 && sz !== expectedSize) return false;
+      return true;
+    }
+
+    async function fetchAndStoreBlob(url, meta, { priority = false, signal = null } = {}) {
+      return runQueuedFetch(async () => {
+        const resp = await fetch(url, { mode: 'cors', credentials: 'omit', ...(signal ? { signal } : {}) });
+        if (!resp || !resp.ok) {
+          const err = new Error(`HTTP ${resp?.status || 'ERR'}`);
+          err.httpStatus = resp?.status || 0;
+          throw err;
+        }
+        const blob = await resp.blob();
+        if (!blob || !blob.size || /^text\//i.test(String(blob.type || ''))) {
+          const err = new Error('invalid asset blob');
+          err.httpStatus = 415;
+          throw err;
+        }
+        const rec = {
+          key: meta.key,
+          kind: meta.kind,
+          blob,
+          size: blob.size,
+          expectedSize: meta.expectedSize || blob.size,
+          savedAt: Date.now(),
+        };
+        // 异步落盘，绝不阻塞主线程图片显示
+        idbPut(rec).catch(() => {});
+        return blob;
+      }, priority);
+    }
+
+    function peek(url, kindOverride = '') {
+      if (!shouldCache(url)) return '';
+      const meta = parseCacheMeta(url);
+      return lruGet(kindOverride || meta.kind, meta.key);
+    }
+
+    function isKnownCached(url) {
+      if (!shouldCache(url) || !knownKeysLoaded) return false;
+      const meta = parseCacheMeta(url);
+      return knownKeys.has(meta.key);
+    }
+
+    async function resolveImage(url, { priority = true, failOnHttpError = false } = {}) {
+      if (!url) return '';
+      if (!shouldCache(url)) return url;
+      const meta = parseCacheMeta(url);
+      const memHit = lruGet('image', meta.key);
+      if (memHit) return memHit;
+
+      if (inflight.has(meta.key)) return inflight.get(meta.key);
+
+      const job = (async () => {
+        try {
+          const rec = await idbGet(meta.key);
+          if (isRecordValid(rec, meta.expectedSize)) {
+            knownKeys.add(meta.key);
+            return lruSet('image', meta.key, rec.blob) || url;
+          }
+          const blob = await fetchAndStoreBlob(url, meta, { priority });
+          return lruSet('image', meta.key, blob) || url;
+        } catch (err) {
+          if (failOnHttpError && err?.httpStatus >= 400) return '';
+          return url;
+        } finally {
+          inflight.delete(meta.key);
+        }
+      })();
+      inflight.set(meta.key, job);
+      return job;
+    }
+
+    async function getCachedAudio(url) {
+      if (!url || !shouldCache(url)) return '';
+      const meta = parseCacheMeta(url);
+      const memHit = lruGet('audio', meta.key);
+      if (memHit) return memHit;
+      const rec = await idbGet(meta.key);
+      if (isRecordValid(rec, meta.expectedSize)) {
+        knownKeys.add(meta.key);
+        return lruSet('audio', meta.key, rec.blob) || '';
+      }
+      return '';
+    }
+
+    async function ensureCached(url, { kind = '', signal = null } = {}) {
+      if (!url || !shouldCache(url)) return { status: 'skipped', bytes: 0 };
+      const meta = parseCacheMeta(url);
+      if (kind) meta.kind = kind;
+      const rec = await idbGet(meta.key);
+      if (isRecordValid(rec, meta.expectedSize)) {
+        knownKeys.add(meta.key);
+        return { status: 'hit', bytes: Number(rec.size || rec.blob?.size || 0) };
+      }
+      const resp = await fetch(url, { mode: 'cors', credentials: 'omit', ...(signal ? { signal } : {}) });
+      if (!resp || !resp.ok) throw new Error(`HTTP ${resp?.status || 'ERR'}`);
+      const blob = await resp.blob();
+      if (!blob || !blob.size || /^text\//i.test(String(blob.type || ''))) {
+        throw new Error('invalid asset blob');
+      }
+      await idbPut({
+        key: meta.key,
+        kind: meta.kind,
+        blob,
+        size: blob.size,
+        expectedSize: meta.expectedSize || blob.size,
+        savedAt: Date.now(),
+      });
+      return { status: 'downloaded', bytes: blob.size };
+    }
+
+    async function getStats() {
+      const empty = { supported: isSupported(), totalCount: 0, totalBytes: 0, imageCount: 0, imageBytes: 0, audioCount: 0, audioBytes: 0 };
+      const db = await openDb();
+      if (!db) return empty;
+      return new Promise((resolve) => {
+        try {
+          const stats = { ...empty };
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).openCursor();
+          req.onsuccess = (ev) => {
+            const cursor = ev.target?.result;
+            if (!cursor) { resolve(stats); return; }
+            const val = cursor.value || {};
+            const sz = Number(val.size || val.blob?.size || 0);
+            stats.totalCount += 1;
+            stats.totalBytes += sz;
+            if (val.kind === 'audio') {
+              stats.audioCount += 1;
+              stats.audioBytes += sz;
+            } else {
+              stats.imageCount += 1;
+              stats.imageBytes += sz;
+            }
+            cursor.continue();
+          };
+          req.onerror = () => resolve(empty);
+        } catch {
+          resolve(empty);
+        }
+      });
+    }
+
+    function revokeAll() {
+      const urlApi = getUrlApi();
+      for (const pool of [imageLru, audioLru]) {
+        for (const u of pool.values()) {
+          try { urlApi?.revokeObjectURL?.(u); } catch {}
+        }
+        pool.clear();
+      }
+    }
+
+    async function clearAll() {
+      revokeAll();
+      knownKeys.clear();
+      const db = await openDb();
+      if (!db) return true;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          const req = tx.objectStore(STORE_NAME).clear();
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+
+    return {
+      isSupported,
+      shouldCache,
+      parseCacheMeta,
+      peek,
+      isKnownCached,
+      warmKnownKeys: () => { if (isSupported()) openDb(); },
+      resolveImage,
+      getCachedAudio,
+      ensureCached,
+      getStats,
+      clearAll,
+      revokeAll,
+      getLruCounts: () => ({ images: imageLru.size, audio: audioLru.size, known: knownKeys.size }),
+    };
+  })();
+
   function roomBgCandidates(roomId, compact) {
     const primary = getRoomBg(roomId);
     if (config.roomBgs?.[roomId]?.trim() || INLINED_ROOM_BGS[roomId] || config.assetMode === 'local') return [primary];
@@ -1318,6 +1755,7 @@
       sfwBaseUrl: PREVIEW_OPTIONS.assetBase || DEFAULT_SFW_BASE,
       enableDlc: true,           // 默认开启 NSFW 扩展素材库，可在设置里随时取消勾选屏蔽
       dlcBaseUrl: DEFAULT_DLC_BASE,
+      enableAssetCache: true,    // 默认开启 IndexedDB 持久化本地缓存（低内存 LRU，重开秒开）
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       guardTension: true,        // 紧张/战斗场景不强切
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
@@ -1358,6 +1796,7 @@
         rosterMode: IS_DEV ? parsed.rosterMode || defaults.rosterMode : 'all_four',
         soloGeminiOnly: IS_DEV && Boolean(parsed.soloGeminiOnly),
         enableDlc: parsed.enableDlc === undefined ? true : Boolean(parsed.enableDlc),
+        enableAssetCache: parsed.enableAssetCache !== false,
         enableTailPrompt: parsed.enableTailPrompt !== false,
         guardTension: parsed.guardTension !== false,
         forceLandscape: parsed.forceLandscape !== false,
@@ -1718,8 +2157,13 @@
     for (const u of urls) {
       if (!u || preloadedUrls.has(u)) continue;
       preloadedUrls.add(u);
-      const img = new Image();
-      img.src = u;
+      if (assetCache.shouldCache(u)) {
+        // 走低并发（2路）队列缓进 IndexedDB，避免手机端同时触发大量并发解码
+        assetCache.resolveImage(u, { priority: false }).catch(() => {});
+      } else {
+        const img = new Image();
+        img.src = u;
+      }
     }
   }
 
@@ -4157,6 +4601,14 @@
       margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid rgba(165,180,252,0.2);
     }
     .lg-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .lg-cache-box {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 10px 12px; border-radius: 12px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(165,180,252,0.22);
+      font-size: 12px; color: #dbeafe;
+    }
+    .lg-cache-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .lg-cache-progress { font-size: 11.5px; color: #c4b5fd; }
     .lg-log-item { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05); }
     .lg-log-who { font-size: 12px; font-weight: 700; margin-bottom: 3px; color: #a5b4fc; }
     .lg-log-text { font-size: 13.5px; line-height: 1.6; color: #e2e8f0; }
@@ -4421,8 +4873,8 @@
                 <label>全年龄主素材库基址（cloud-teahouse）</label>
                 <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/">
               </div>
-              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
-                <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;accent-color:#ec4899;">
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#ec4899;">
                 <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（默认开启，取消勾选可随时屏蔽；远程与本地模式均受控）</label>
               </div>
               <div class="lg-field">
@@ -4433,18 +4885,32 @@
                 <span id="cfg-manifest-info">清单状态：主库 114 项｜DLC 未开启</span>
                 <button class="lg-mini-btn" id="btn-refresh-manifest" type="button">🔄 刷新清单</button>
               </div>
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableAssetCache" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#34d399;">
+                <label for="cfg-enableAssetCache" style="margin:0;cursor:pointer;">开启本地持久化缓存（IndexedDB，重开酒馆免重下，低内存 LRU 防卡顿）</label>
+              </div>
+              <div class="lg-cache-box">
+                <span id="cfg-cache-info">本地缓存：打开设置时自动统计</span>
+                <span class="lg-cache-progress" id="cfg-cache-progress" hidden></span>
+                <div class="lg-cache-actions">
+                  <button class="lg-mini-btn" id="btn-precache-images" type="button" title="按当前设备分辨率低并发缓存房间与立绘，跳过已缓存项">📥 缓存地图与立绘</button>
+                  <button class="lg-mini-btn" id="btn-precache-bgm" type="button" title="逐首缓存 4 首场景 BGM（约 18 MB，建议 Wi-Fi 下点击）">🎵 缓存 4 首 BGM</button>
+                  <button class="lg-mini-btn" id="btn-precache-stop" type="button" hidden>⏹ 停止</button>
+                  <button class="lg-mini-btn" id="btn-clear-cache" type="button" title="清空已保存在本机的地图、立绘与 BGM 缓存">🗑 清空缓存</button>
+                </div>
+              </div>
 
               <div class="lg-sec-title">1. 小剧场尾块与播放策略（点角色只读缓存，零额外请求）</div>
-              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
-                <input id="cfg-enableTailPrompt" type="checkbox" style="width:16px;height:16px;accent-color:#8b5cf6;">
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableTailPrompt" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#8b5cf6;">
                 <label for="cfg-enableTailPrompt" style="margin:0;cursor:pointer;">随主回复携带小剧场尾块（生成前自动注入格式规范，缺失时直接播本地预设）</label>
               </div>
-              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
-                <input id="cfg-guardTension" type="checkbox" style="width:16px;height:16px;accent-color:#f87171;">
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-guardTension" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#f87171;">
                 <label for="cfg-guardTension" style="margin:0;cursor:pointer;">紧张场景不强切（战斗或危机状态保留待机，不突兀切入日常）</label>
               </div>
-              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
-                <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;accent-color:#38bdf8;">
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#38bdf8;">
                 <label for="cfg-forceLandscape" style="margin:0;cursor:pointer;">手机端强制横屏显示（竖屏握持时自动旋转为全屏横版大图）</label>
               </div>
               <div class="lg-grid-2">
@@ -4786,7 +5252,37 @@
       updateStageCanvasSize(false);
     }
 
+    // 仅在真正打开茶话会界面时才懒初始化 IndexedDB 键名索引（启动酒馆时不占任何资源）
+    assetCache.warmKnownKeys();
+
+    function applyCachedImg(imgEl, url, { priority = true } = {}) {
+      if (!imgEl) return;
+      if (!url) {
+        imgEl.dataset.logicalSrc = '';
+        imgEl.removeAttribute?.('src');
+        return;
+      }
+      imgEl.dataset.logicalSrc = url;
+      const syncHit = assetCache.peek(url, 'image');
+      if (syncHit) {
+        imgEl.src = syncHit;
+        return;
+      }
+      if (!assetCache.shouldCache(url)) {
+        imgEl.src = url;
+        return;
+      }
+      assetCache.resolveImage(url, { priority }).then((resolved) => {
+        if (imgEl.dataset.logicalSrc === url && resolved) {
+          imgEl.src = resolved;
+        }
+      }).catch(() => {
+        if (imgEl.dataset.logicalSrc === url) imgEl.src = url;
+      });
+    }
+
     let bgKey = '';
+    let bgPaintSeq = 0;
     function paintRoomBackground(room) {
       const { w, h } = getStageViewportSize();
       const useMobile = Boolean(compactView.matches || w <= 1024 || h <= 540);
@@ -4794,15 +5290,42 @@
       const key = JSON.stringify([room.id, ...urls]);
       if (key === bgKey) return;
       bgKey = key;
+      const seq = ++bgPaintSeq;
       elBg.style.backgroundImage = room.fallbackGradient;
       elBgImg.hidden = true;
       let cursor = 0;
-      const next = () => {
-        const url = urls[cursor++];
-        if (url) elBgImg.src = url;
-        else elBgImg.removeAttribute('src');
+      const setImgSrc = (targetSrc) => {
+        if (elBgImg.src === targetSrc && elBgImg.complete && elBgImg.naturalWidth > 0) {
+          elBgImg.hidden = false;
+          return;
+        }
+        elBgImg.src = targetSrc;
       };
-      elBgImg.onload = () => { elBgImg.hidden = false; };
+      const next = () => {
+        if (seq !== bgPaintSeq) return;
+        const url = urls[cursor++];
+        if (!url) {
+          elBgImg.removeAttribute('src');
+          return;
+        }
+        const syncHit = assetCache.peek(url, 'image');
+        if (syncHit) {
+          setImgSrc(syncHit);
+          return;
+        }
+        if (assetCache.shouldCache(url)) {
+          assetCache.resolveImage(url, { priority: true, failOnHttpError: true }).then((resolved) => {
+            if (seq !== bgPaintSeq) return;
+            if (resolved) setImgSrc(resolved);
+            else next();
+          }).catch(() => {
+            if (seq === bgPaintSeq) setImgSrc(url);
+          });
+          return;
+        }
+        setImgSrc(url);
+      };
+      elBgImg.onload = () => { if (seq === bgPaintSeq) elBgImg.hidden = false; };
       elBgImg.onerror = next;
       next();
     }
@@ -4873,9 +5396,11 @@
       let activeIdx = 0;
       let currentSlot = '';
       let currentUrl = '';
+      let currentCached = false;
       let isHidden = false;
       let pendingUnlock = false;
       let fadeTimer = null;
+      let switchSeq = 0;
 
       const targetVol = () => {
         if (config.bgmEnabled === false) return 0;
@@ -4981,16 +5506,38 @@
           return;
         }
 
-        // 切换到新 BGM 分区：使用另一音轨平滑交叉淡入淡出
-        const nextIdx = 1 - activeIdx;
-        const nextDeck = decks[nextIdx] || curDeck;
-        const outDeck = nextDeck === curDeck ? null : curDeck;
-        activeIdx = nextIdx;
-        nextDeck.src = url;
-        try { nextDeck.currentTime = 0; } catch {}
-        safeSetVol(nextDeck, outDeck && !outDeck.paused ? 0 : targetVol() * 0.25);
-        safePlay(nextDeck);
-        fadeBoth(nextDeck, outDeck, outDeck && !outDeck.paused ? 880 : 480, true);
+        // 切换到新 BGM 分区：使用另一音轨平滑交叉淡入淡出（优先读取本地 IndexedDB 缓存，无缓存时直接流式播放不双倍耗流量）
+        const startDeck = (playSrc, isCachedBlob) => {
+          const nextIdx = 1 - activeIdx;
+          const nextDeck = decks[nextIdx] || curDeck;
+          const outDeck = nextDeck === curDeck ? null : curDeck;
+          activeIdx = nextIdx;
+          currentCached = Boolean(isCachedBlob);
+          nextDeck.src = playSrc;
+          try { nextDeck.currentTime = 0; } catch {}
+          safeSetVol(nextDeck, outDeck && !outDeck.paused ? 0 : targetVol() * 0.25);
+          safePlay(nextDeck);
+          fadeBoth(nextDeck, outDeck, outDeck && !outDeck.paused ? 880 : 480, true);
+        };
+
+        const syncAudioBlob = assetCache.peek(url, 'audio');
+        if (syncAudioBlob) {
+          switchSeq += 1;
+          startDeck(syncAudioBlob, true);
+          return;
+        }
+        if (assetCache.shouldCache(url) && assetCache.isKnownCached(url)) {
+          const seq = ++switchSeq;
+          assetCache.getCachedAudio(url).then((blobUrl) => {
+            if (seq !== switchSeq || isHidden || config.bgmEnabled === false) return;
+            startDeck(blobUrl || url, Boolean(blobUrl));
+          }).catch(() => {
+            if (seq === switchSeq && !isHidden && config.bgmEnabled !== false) startDeck(url, false);
+          });
+          return;
+        }
+        switchSeq += 1;
+        startDeck(url, false);
       };
 
       const applyVolume = () => {
@@ -5059,6 +5606,7 @@
           volume: clampNum(config.bgmVolume, 0, 100, 42),
           slot: currentSlot,
           url: currentUrl,
+          cached: currentCached,
           hidden: isHidden,
           paused: decks[activeIdx] ? Boolean(decks[activeIdx].paused) : true,
           pendingUnlock,
@@ -5402,21 +5950,23 @@
           const statusAria = deferredLock ? '已留待休息，点击续看' : isDone ? '本轮已互动，点击再聊一次' : '点击互动';
           btn.setAttribute('aria-label', `${ch.name}，${actor.spotLabel}，${statusAria}`);
 
+          const initialImgSrc = assetCache.shouldCache(calmSrc) ? assetCache.peek(calmSrc, 'image') : calmSrc;
           btn.innerHTML = `
             <span class="lg-chibi-bubble">${bubbleText}</span>
             <div class="lg-chibi-avatar-wrap">
-              <img class="lg-chibi-img" src="${calmSrc}" alt="${ch.name}" draggable="false" />
+              <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${ch.name}" decoding="async" draggable="false" />
             </div>
             <div class="lg-chibi-shadow"></div>
             ${IS_DEV ? `<span class="lg-chibi-name">${ch.name} · ${actor.spotLabel}</span>` : ''}
           `;
 
           const imgEl = btn.querySelector('.lg-chibi-img');
+          if (!initialImgSrc && calmSrc) applyCachedImg(imgEl, calmSrc, { priority: true });
           btn.addEventListener('mouseenter', () => {
-            if (styleMode === 'card' && happySrc) imgEl.src = happySrc;
+            if (styleMode === 'card' && happySrc) applyCachedImg(imgEl, happySrc, { priority: true });
           });
           btn.addEventListener('mouseleave', () => {
-            if (styleMode === 'card') imgEl.src = calmSrc;
+            if (styleMode === 'card') applyCachedImg(imgEl, calmSrc, { priority: true });
           });
 
           // 透明全身/坐姿小人全部支持拖拽 + 缩放微调
@@ -5545,7 +6095,7 @@
       if (!cg || !cg.src) return;
       gal.cgActive = true;
       gal.cgKey = cgKey;
-      elCgImg.src = cg.src;
+      applyCachedImg(elCgImg, cg.src, { priority: true });
       elCgBadge.textContent = `✦ EVENT CG · ${cg.title}（按 H 或点隐藏UI纯享画面）`;
       elSprites.classList.add('cg-hidden');
       elCgLayer.classList.add('open');
@@ -5611,7 +6161,7 @@
       }
       if (slotEl.dataset.src !== src) {
         slotEl.dataset.src = src;
-        img.src = src;
+        applyCachedImg(img, src, { priority: true });
       }
       slotEl.dataset.charId = charId;
       slotEl.dataset.mood = normMood;
@@ -6348,8 +6898,144 @@
     $('btn-close-log').addEventListener('click', () => modalLog.classList.remove('open'));
     modalLog.addEventListener('click', (e) => { if (e.target === modalLog) modalLog.classList.remove('open'); });
 
-    // 设置弹窗
+    // 设置弹窗 + 本地持久化缓存管理
     const modalSettings = $('modal-settings');
+    let precacheAbort = null;
+
+    function formatCacheBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    async function refreshCacheStatsUI() {
+      const infoEl = $('cfg-cache-info');
+      if (!infoEl) return;
+      if (!assetCache.isSupported()) {
+        infoEl.textContent = '本地缓存：当前浏览器环境不支持 IndexedDB（已自动降级为直连）';
+        return;
+      }
+      const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+      if (mode === 'local') {
+        infoEl.textContent = '本地缓存：当前为本地目录模式，无需额外缓存';
+        return;
+      }
+      const st = await assetCache.getStats();
+      infoEl.textContent = `本地缓存：已存 ${st.totalCount} 项 · ${formatCacheBytes(st.totalBytes)}（图片 ${st.imageCount} / BGM ${st.audioCount}）`;
+    }
+
+    function collectPrecacheImageUrls() {
+      const urls = new Set();
+      const { w, h } = getStageViewportSize();
+      const useMobile = Boolean(compactView.matches || w <= 1024 || h <= 540);
+      for (const rid of CORE_ROOM_ORDER) {
+        const cands = roomBgCandidates(rid, useMobile);
+        if (cands[0]) urls.add(cands[0]);
+      }
+      for (const enc of Object.values(ENCOUNTER_MAP)) {
+        if (enc?.src) urls.add(enc.src);
+      }
+      for (const cid of CHAR_IDS) {
+        const costumes = isDlcAllowed() ? COSTUME_LIST : ['常服', '睡衣'];
+        for (const costume of costumes) {
+          const map = getStageCostumeMap(cid, costume);
+          if (!map) continue;
+          for (const item of Object.values(map)) {
+            const u = resolveManifestItemUrl(item, '');
+            if (u) urls.add(u);
+          }
+        }
+      }
+      if (isDlcAllowed()) {
+        for (const cg of Object.values(EVENT_CGS)) {
+          if (cg?.src) urls.add(cg.src);
+        }
+      }
+      return [...urls];
+    }
+
+    function setPrecacheButtonsBusy(busy) {
+      if ($('btn-precache-images')) $('btn-precache-images').disabled = busy;
+      if ($('btn-precache-bgm')) $('btn-precache-bgm').disabled = busy;
+      if ($('btn-precache-stop')) $('btn-precache-stop').hidden = !busy;
+    }
+
+    async function runManualPrecache(kind) {
+      if (precacheAbort) return;
+      if (!assetCache.isSupported()) {
+        showToast('当前环境不支持 IndexedDB 缓存');
+        return;
+      }
+      if (config.assetMode === 'local') {
+        showToast('当前为本地文件模式，无需网络缓存');
+        return;
+      }
+      if (config.enableAssetCache === false) {
+        config.enableAssetCache = true;
+        if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = true;
+        saveConfig(config);
+      }
+
+      const urls = kind === 'audio'
+        ? Object.keys(BGM_SLOT_META).map((slot) => resolveBgmUrl(slot)).filter(Boolean)
+        : collectPrecacheImageUrls();
+      if (!urls.length) {
+        showToast('暂无可缓存的素材');
+        return;
+      }
+
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : { aborted: false, abort() { this.aborted = true; }, signal: null };
+      precacheAbort = ctrl;
+      setPrecacheButtonsBusy(true);
+      const progEl = $('cfg-cache-progress');
+      if (progEl) {
+        progEl.hidden = false;
+        progEl.textContent = `准备缓存 ${urls.length} 项…`;
+      }
+
+      let cursor = 0;
+      let done = 0;
+      let hits = 0;
+      let downloaded = 0;
+      let failed = 0;
+      const concurrency = kind === 'audio' ? 1 : 2;
+      const isCancelled = () => Boolean(ctrl.signal?.aborted || ctrl.aborted);
+
+      const worker = async () => {
+        while (!isCancelled()) {
+          const idx = cursor++;
+          if (idx >= urls.length) break;
+          const u = urls[idx];
+          try {
+            const res = await assetCache.ensureCached(u, { kind, signal: ctrl.signal || null });
+            if (res.status === 'hit') hits += 1;
+            else if (res.status === 'downloaded') downloaded += 1;
+          } catch {
+            if (!isCancelled()) failed += 1;
+          }
+          done += 1;
+          if (progEl) {
+            progEl.textContent = `正在缓存${kind === 'audio' ? ' BGM ' : '图片 '}${done}/${urls.length}（已跳过 ${hits}，新增 ${downloaded}${failed ? `，失败 ${failed}` : ''}）…`;
+          }
+          // 轻微让出主线程与网络片刻，避免手机发热卡顿
+          if (!isCancelled()) await new Promise((r) => setTimeout(r, 35));
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, () => worker()));
+      const stopped = isCancelled();
+      precacheAbort = null;
+      setPrecacheButtonsBusy(false);
+      if (progEl) {
+        progEl.textContent = stopped
+          ? `已停止：完成 ${done}/${urls.length}（新增 ${downloaded}，跳过 ${hits}）`
+          : `缓存完成：共 ${urls.length} 项（新增 ${downloaded}，已存在 ${hits}${failed ? `，失败 ${failed}` : ''}）`;
+      }
+      await refreshCacheStatsUI();
+      showToast(stopped ? '已停止缓存' : `缓存完成：新增 ${downloaded} 项`);
+    }
+
     function updateManifestStatusUI() {
       const el = $('cfg-manifest-info');
       if (!el) return;
@@ -6367,6 +7053,7 @@
       $('cfg-sfwBaseUrl').value = config.sfwBaseUrl || DEFAULT_SFW_BASE;
       $('cfg-enableDlc').checked = Boolean(config.enableDlc);
       $('cfg-dlcBaseUrl').value = config.dlcBaseUrl || DEFAULT_DLC_BASE;
+      if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = config.enableAssetCache !== false;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       $('cfg-guardTension').checked = config.guardTension !== false;
       if ($('cfg-forceLandscape')) $('cfg-forceLandscape').checked = config.forceLandscape !== false;
@@ -6377,6 +7064,7 @@
       $('cfg-chibiStyle').value = config.chibiStyle;
       $('cfg-rosterMode').value = config.rosterMode || (IS_PREVIEW ? 'ds_five_showcase' : 'all_four');
       updateManifestStatusUI();
+      refreshCacheStatsUI();
       for (const rid of CORE_ROOM_ORDER) {
         const el = $(`cfg-bg-${rid}`);
         if (el) el.value = config.roomBgs?.[rid] || '';
@@ -6425,6 +7113,7 @@
       config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
       config.enableDlc = Boolean($('cfg-enableDlc').checked);
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
+      if ($('cfg-enableAssetCache')) config.enableAssetCache = Boolean($('cfg-enableAssetCache').checked);
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
       config.guardTension = Boolean($('cfg-guardTension').checked);
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
@@ -6466,6 +7155,21 @@
       onLayoutConfigChanged?.();
       renderRoom(currentRoomId, false);
       showToast('设置已保存并立即生效');
+    });
+
+    $('btn-precache-images')?.addEventListener('click', () => runManualPrecache('image'));
+    $('btn-precache-bgm')?.addEventListener('click', () => runManualPrecache('audio'));
+    $('btn-precache-stop')?.addEventListener('click', () => {
+      if (precacheAbort) precacheAbort.abort();
+    });
+    $('btn-clear-cache')?.addEventListener('click', async () => {
+      if (precacheAbort) precacheAbort.abort();
+      await assetCache.clearAll();
+      preloadedUrls.clear();
+      bgKey = '';
+      if ($('cfg-cache-progress')) $('cfg-cache-progress').hidden = true;
+      await refreshCacheStatsUI();
+      showToast('已清空本机持久化素材缓存');
     });
 
     $('btn-reset-settings').addEventListener('click', () => {
@@ -6717,6 +7421,7 @@
           toolbarStyle: config.uiTheme?.toolbarStyle || 'compact',
           textboxHeight: tbRect ? Math.round(tbRect.height) : 0,
           bgm: bgm.getState(),
+          cache: { enabled: config.enableAssetCache !== false, supported: assetCache.isSupported(), lru: assetCache.getLruCounts() },
           lastPlayback: gal.lastPlayback,
         };
       },
@@ -7189,6 +7894,7 @@
       clearTimeout(observeTimer);
       for (const s of eventStops) { try { s.stop(); } catch {} }
       uiApi?.destroy?.();
+      assetCache.revokeAll();
       const uninjectPrompts = getHelper('uninjectPrompts');
       try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
       try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
