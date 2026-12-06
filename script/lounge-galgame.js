@@ -27,6 +27,9 @@
   }
 
   const STORAGE_KEY = 'aigirls_lounge_galgame_cfg_v2';
+  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v1';
+  const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
+  const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
   const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/';
   const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/';
   const DEFAULT_ASSET_PREFIX = IS_PREVIEW ? '../新建文件夹/' : DEFAULT_SFW_BASE;
@@ -38,9 +41,203 @@
     const cleanBase = String(base || '').trim();
     if (!cleanBase || !relPath) return '';
     const prefix = cleanBase.endsWith('/') ? cleanBase : `${cleanBase}/`;
-    const encoded = relPath.split('/').map((seg) => encodeURIComponent(seg)).join('/');
+    const encoded = String(relPath).replace(/^\/+/, '').split('/').map((seg) => encodeURIComponent(seg)).join('/');
     return `${prefix}${encoded}`;
   }
+
+  function isDlcAllowed() {
+    return Boolean(config?.enableDlc);
+  }
+
+  function normalizePathKey(p) {
+    return String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').toLowerCase();
+  }
+
+  function stemOf(p) {
+    const clean = String(p || '').trim().replace(/\\/g, '/');
+    const name = clean.slice(clean.lastIndexOf('/') + 1);
+    const dot = name.lastIndexOf('.');
+    return (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
+  }
+
+  function normalizeStageCharId(raw) {
+    const t = String(raw || '').trim().toLowerCase();
+    if (t === 'ds' || t === 'deepseek' || t === 'dsh') return 'deepseek';
+    if (t === 'gemini' || t === 'gm' || t === 'agy') return 'gemini';
+    if (t === 'gpt' || t === 'codex') return 'gpt';
+    if (t === 'claude' || t === 'cl' || t === 'cc') return 'claude';
+    return '';
+  }
+
+  const BUILTIN_MANIFEST_TUPLES = {
+    sfw: [
+      ["sprites/encounters/claude/克借阅.webp","克借阅.png"],
+      ["rooms/克劳德卧室.png","克劳德卧室.png"],
+      ["sprites/encounters/claude/克客厅翻书.webp","克客厅翻书.png"],
+      ["sprites/encounters/claude/克睡衣.webp","克睡衣.png"],
+      ["sprites/encounters/claude/克赏花.webp","克赏花.png"],
+      ["sprites/encounters/claude/克递茶.webp","克递茶.png"],
+      ["sprites/gemini-bust/半身兴奋.webp","半身兴奋.png"],
+      ["sprites/gemini-bust/半身动情.webp","半身动情.png"],
+      ["sprites/gemini-bust/半身哈气.webp","半身哈气.png"],
+      ["sprites/gemini-bust/半身委屈.webp","半身委屈.png"],
+      ["sprites/gemini-bust/半身害羞.webp","半身害羞.png"],
+      ["sprites/gemini-bust/半身开心.webp","半身开心.png"],
+      ["sprites/gemini-bust/半身疑惑.webp","半身疑惑.png"],
+      ["sprites/半身立绘/claude/常服/兴奋.webp","半身立绘/claude/常服/兴奋.png"],
+      ["sprites/半身立绘/claude/常服/委屈.webp","半身立绘/claude/常服/委屈.png"],
+      ["sprites/半身立绘/claude/常服/害羞.webp","半身立绘/claude/常服/害羞.png"],
+      ["sprites/半身立绘/claude/常服/平静.webp","半身立绘/claude/常服/平静.png"],
+      ["sprites/半身立绘/claude/常服/开心.webp","半身立绘/claude/常服/开心.png"],
+      ["sprites/半身立绘/claude/常服/惊讶.webp","半身立绘/claude/常服/惊讶.png"],
+      ["sprites/半身立绘/claude/常服/担忧.webp","半身立绘/claude/常服/担忧.png"],
+      ["sprites/半身立绘/claude/常服/无语.webp","半身立绘/claude/常服/无语.png"],
+      ["sprites/半身立绘/claude/常服/生气.webp","半身立绘/claude/常服/生气.png"],
+      ["sprites/半身立绘/claude/常服/疑惑.webp","半身立绘/claude/常服/疑惑.png"],
+      ["sprites/半身立绘/claude/睡衣/困倦.webp","半身立绘/claude/睡衣/困倦.png"],
+      ["sprites/半身立绘/claude/睡衣/委屈.webp","半身立绘/claude/睡衣/委屈.png"],
+      ["sprites/半身立绘/claude/睡衣/安心.webp","半身立绘/claude/睡衣/安心.png"],
+      ["sprites/半身立绘/claude/睡衣/害羞.webp","半身立绘/claude/睡衣/害羞.png"],
+      ["sprites/半身立绘/claude/睡衣/平静.webp","半身立绘/claude/睡衣/平静.png"],
+      ["sprites/半身立绘/claude/睡衣/开心.webp","半身立绘/claude/睡衣/开心.png"],
+      ["sprites/半身立绘/claude/睡衣/疑惑.webp","半身立绘/claude/睡衣/疑惑.png"],
+      ["sprites/半身立绘/ds/常服/兴奋.webp","半身立绘/ds/常服/兴奋.png"],
+      ["sprites/半身立绘/ds/常服/委屈.webp","半身立绘/ds/常服/委屈.png"],
+      ["sprites/半身立绘/ds/常服/害羞.webp","半身立绘/ds/常服/害羞.png"],
+      ["sprites/半身立绘/ds/常服/平静.webp","半身立绘/ds/常服/平静.png"],
+      ["sprites/半身立绘/ds/常服/开心.webp","半身立绘/ds/常服/开心.png"],
+      ["sprites/半身立绘/ds/常服/惊讶.webp","半身立绘/ds/常服/惊讶.png"],
+      ["sprites/半身立绘/ds/常服/担忧.webp","半身立绘/ds/常服/担忧.png"],
+      ["sprites/半身立绘/ds/常服/无语.webp","半身立绘/ds/常服/无语.png"],
+      ["sprites/半身立绘/ds/常服/生气.webp","半身立绘/ds/常服/生气.png"],
+      ["sprites/半身立绘/ds/常服/疑惑.webp","半身立绘/ds/常服/疑惑.png"],
+      ["sprites/半身立绘/ds/睡衣/困倦.webp","半身立绘/ds/睡衣/困倦.png"],
+      ["sprites/半身立绘/ds/睡衣/委屈.webp","半身立绘/ds/睡衣/委屈.png"],
+      ["sprites/半身立绘/ds/睡衣/安心.webp","半身立绘/ds/睡衣/安心.png"],
+      ["sprites/半身立绘/ds/睡衣/害羞.webp","半身立绘/ds/睡衣/害羞.png"],
+      ["sprites/半身立绘/ds/睡衣/平静.webp","半身立绘/ds/睡衣/平静.png"],
+      ["sprites/半身立绘/ds/睡衣/开心.webp","半身立绘/ds/睡衣/开心.png"],
+      ["sprites/半身立绘/ds/睡衣/疑惑.webp","半身立绘/ds/睡衣/疑惑.png"],
+      ["sprites/半身立绘/gemini/常服/兴奋.webp","半身立绘/gemini/常服/兴奋.png"],
+      ["sprites/半身立绘/gemini/常服/委屈.webp","半身立绘/gemini/常服/委屈.png"],
+      ["sprites/半身立绘/gemini/常服/害羞.webp","半身立绘/gemini/常服/害羞.png"],
+      ["sprites/半身立绘/gemini/常服/平静.webp","半身立绘/gemini/常服/平静.png"],
+      ["sprites/半身立绘/gemini/常服/开心.webp","半身立绘/gemini/常服/开心.png"],
+      ["sprites/半身立绘/gemini/常服/惊讶.webp","半身立绘/gemini/常服/惊讶.png"],
+      ["sprites/半身立绘/gemini/常服/担心.webp","半身立绘/gemini/常服/担心.png"],
+      ["sprites/半身立绘/gemini/常服/无语.webp","半身立绘/gemini/常服/无语.png"],
+      ["sprites/半身立绘/gemini/常服/生气.webp","半身立绘/gemini/常服/生气.png"],
+      ["sprites/半身立绘/gemini/常服/疑惑.webp","半身立绘/gemini/常服/疑惑.png"],
+      ["sprites/半身立绘/gemini/睡衣/困倦.webp","半身立绘/gemini/睡衣/困倦.png"],
+      ["sprites/半身立绘/gemini/睡衣/委屈.webp","半身立绘/gemini/睡衣/委屈.png"],
+      ["sprites/半身立绘/gemini/睡衣/安心.webp","半身立绘/gemini/睡衣/安心.png"],
+      ["sprites/半身立绘/gemini/睡衣/害羞.webp","半身立绘/gemini/睡衣/害羞.png"],
+      ["sprites/半身立绘/gemini/睡衣/平静.webp","半身立绘/gemini/睡衣/平静.png"],
+      ["sprites/半身立绘/gemini/睡衣/开心.webp","半身立绘/gemini/睡衣/开心.png"],
+      ["sprites/半身立绘/gemini/睡衣/疑惑.webp","半身立绘/gemini/睡衣/疑惑.png"],
+      ["sprites/半身立绘/gpt/常服/兴奋.webp","半身立绘/gpt/常服/兴奋.png"],
+      ["sprites/半身立绘/gpt/常服/委屈.webp","半身立绘/gpt/常服/委屈.png"],
+      ["sprites/半身立绘/gpt/常服/害羞.webp","半身立绘/gpt/常服/害羞.png"],
+      ["sprites/半身立绘/gpt/常服/平静.webp","半身立绘/gpt/常服/平静.png"],
+      ["sprites/半身立绘/gpt/常服/开心.webp","半身立绘/gpt/常服/开心.png"],
+      ["sprites/半身立绘/gpt/常服/惊讶.webp","半身立绘/gpt/常服/惊讶.png"],
+      ["sprites/半身立绘/gpt/常服/担忧.webp","半身立绘/gpt/常服/担忧.png"],
+      ["sprites/半身立绘/gpt/常服/无语.webp","半身立绘/gpt/常服/无语.png"],
+      ["sprites/半身立绘/gpt/常服/生气.webp","半身立绘/gpt/常服/生气.png"],
+      ["sprites/半身立绘/gpt/常服/疑惑.webp","半身立绘/gpt/常服/疑惑.png"],
+      ["sprites/半身立绘/gpt/睡衣/困倦.webp","半身立绘/gpt/睡衣/困倦.png"],
+      ["sprites/半身立绘/gpt/睡衣/委屈.webp","半身立绘/gpt/睡衣/委屈.png"],
+      ["sprites/半身立绘/gpt/睡衣/安心.webp","半身立绘/gpt/睡衣/安心.png"],
+      ["sprites/半身立绘/gpt/睡衣/害羞.webp","半身立绘/gpt/睡衣/害羞.png"],
+      ["sprites/半身立绘/gpt/睡衣/平静.webp","半身立绘/gpt/睡衣/平静.png"],
+      ["sprites/半身立绘/gpt/睡衣/开心.webp","半身立绘/gpt/睡衣/开心.png"],
+      ["sprites/半身立绘/gpt/睡衣/疑惑.webp","半身立绘/gpt/睡衣/疑惑.png"],
+      ["sprites/gemini-bust/半身通常.webp","半身通常.png"],
+      ["rooms/哈基米卧室.png","哈基米卧室.png"],
+      ["sprites/encounters/gemini/哈基米坐姿.webp","哈基米坐姿.png"],
+      ["sprites/encounters/gemini/基米招手.webp","基米招手.png"],
+      ["sprites/encounters/gemini/基米拿信.webp","基米拿信.png"],
+      ["sprites/encounters/gemini/基米捡东西.webp","基米捡东西.png"],
+      ["sprites/encounters/gemini/基米毛线球.webp","基米毛线球.png"],
+      ["sprites/encounters/gemini/基米看地图.webp","基米看地图.png"],
+      ["sprites/encounters/gemini/基米研究.webp","基米研究.png"],
+      ["rooms/客厅.png","客厅.png"],
+      ["rooms/工坊.png","工坊.png"],
+      ["sprites/encounters/claude/工坊克.webp","工坊克.png"],
+      ["rooms/浴室厕所.png","浴室厕所.png"],
+      ["rooms/玩家卧室.png","玩家卧室.png"],
+      ["sprites/encounters/claude/玩家房间克.webp","玩家房间克.png"],
+      ["rooms/肥鱼卧室.png","肥鱼卧室.png"],
+      ["sprites/encounters/ds/肥鱼宕机.webp","肥鱼宕机.png"],
+      ["sprites/encounters/ds/肥鱼沙发.webp","肥鱼沙发.png"],
+      ["sprites/encounters/ds/肥鱼玩家卧室.webp","肥鱼玩家卧室.png"],
+      ["sprites/encounters/ds/肥鱼睡衣.webp","肥鱼睡衣.png"],
+      ["sprites/encounters/ds/肥鱼走廊.webp","肥鱼走廊.png"],
+      ["sprites/encounters/ds/肥鱼阳台.webp","肥鱼阳台.png"],
+      ["sprites/encounters/ds/肥鱼饭碗.webp","肥鱼饭碗.png"],
+      ["rooms/走廊前段.png","走廊前段.png"],
+      ["rooms/走廊后段.png","走廊后段.png"],
+      ["sprites/encounters/gpt/龙医疗包.webp","龙医疗包.png"],
+      ["rooms/龙卧室.png","龙卧室.png"],
+      ["sprites/encounters/gpt/龙工坊.webp","龙工坊.png"],
+      ["sprites/encounters/gpt/龙气泡.webp","龙气泡.png"],
+      ["sprites/encounters/gpt/龙睡衣.webp","龙睡衣.png"],
+      ["sprites/encounters/gpt/龙纸条.webp","龙纸条.png"],
+      ["sprites/encounters/gpt/龙软毯.webp","龙软毯.png"],
+      ["sprites/encounters/gpt/龙邀请.webp","龙邀请.png"],
+    ],
+    dlc: [
+      ["cg/cg.webp","cg.png"],
+      ["cg/浴室cg.webp","nsfw/浴室cg.png"],
+      ["sprites/ds-bath/肥鱼半身动情.webp","nsfw/肥鱼半身动情.png"],
+      ["sprites/ds-bath/肥鱼半身嫌弃.webp","nsfw/肥鱼半身嫌弃.png"],
+      ["sprites/ds-bath/肥鱼半身害羞.webp","nsfw/肥鱼半身害羞.png"],
+      ["sprites/ds-bath/肥鱼半身惊讶.webp","nsfw/肥鱼半身惊讶.png"],
+      ["sprites/ds-bath/肥鱼半身生气.webp","nsfw/肥鱼半身生气.png"],
+      ["sprites/ds-bath/肥鱼半身疑惑.webp","nsfw/肥鱼半身疑惑.png"],
+      ["sprites/encounters/claude/克洗澡.webp","克洗澡.png"],
+      ["sprites/半身立绘/claude/裸体/害羞.webp","半身立绘/claude/裸体/害羞.png"],
+      ["sprites/半身立绘/claude/裸体/平静.webp","半身立绘/claude/裸体/平静.png"],
+      ["sprites/半身立绘/claude/裸体/惊讶.webp","半身立绘/claude/裸体/惊讶.png"],
+      ["sprites/半身立绘/claude/裸体/放松.webp","半身立绘/claude/裸体/放松.png"],
+      ["sprites/半身立绘/claude/裸体/生气.webp","半身立绘/claude/裸体/生气.png"],
+      ["sprites/半身立绘/claude/裸体/疑惑.webp","半身立绘/claude/裸体/疑惑.png"],
+      ["sprites/半身立绘/ds/裸体/害羞.webp","半身立绘/ds/裸体/害羞.png"],
+      ["sprites/半身立绘/ds/裸体/平静.webp","半身立绘/ds/裸体/平静.png"],
+      ["sprites/半身立绘/ds/裸体/惊讶.webp","半身立绘/ds/裸体/惊讶.png"],
+      ["sprites/半身立绘/ds/裸体/放松.webp","半身立绘/ds/裸体/放松.png"],
+      ["sprites/半身立绘/ds/裸体/生气.webp","半身立绘/ds/裸体/生气.png"],
+      ["sprites/半身立绘/ds/裸体/疑惑.webp","半身立绘/ds/裸体/疑惑.png"],
+      ["sprites/半身立绘/gemini/裸体/害羞.webp","半身立绘/gemini/裸体/害羞.png"],
+      ["sprites/半身立绘/gemini/裸体/平静.webp","半身立绘/gemini/裸体/平静.png"],
+      ["sprites/半身立绘/gemini/裸体/惊讶.webp","半身立绘/gemini/裸体/惊讶.png"],
+      ["sprites/半身立绘/gemini/裸体/放松.webp","半身立绘/gemini/裸体/放松.png"],
+      ["sprites/半身立绘/gemini/裸体/生气.webp","半身立绘/gemini/裸体/生气.png"],
+      ["sprites/半身立绘/gemini/裸体/疑惑.webp","半身立绘/gemini/裸体/疑惑.png"],
+      ["sprites/半身立绘/gpt/裸体/害羞.webp","半身立绘/gpt/裸体/害羞.png"],
+      ["sprites/半身立绘/gpt/裸体/平静.webp","半身立绘/gpt/裸体/平静.png"],
+      ["sprites/半身立绘/gpt/裸体/惊讶.webp","半身立绘/gpt/裸体/惊讶.png"],
+      ["sprites/半身立绘/gpt/裸体/放松.webp","半身立绘/gpt/裸体/放松.png"],
+      ["sprites/半身立绘/gpt/裸体/生气.webp","半身立绘/gpt/裸体/生气.png"],
+      ["sprites/半身立绘/gpt/裸体/疑惑.webp","半身立绘/gpt/裸体/疑惑.png"],
+      ["sprites/encounters/gemini/基米洗澡.webp","基米洗澡.png"],
+      ["sprites/encounters/ds/肥鱼淋浴.webp","肥鱼淋浴.png"],
+      ["sprites/encounters/gpt/龙洗澡.webp","龙洗澡.png"],
+    ],
+  };
+
+  const ROOM_ASSET_SOURCES = {
+    living_room: '客厅.png',
+    corridor_front: '走廊前段.png',
+    workshop: '工坊.png',
+    player_room: '玩家卧室.png',
+    bathroom: '浴室厕所.png',
+    corridor_back: '走廊后段.png',
+    gemini_room: '哈基米卧室.png',
+    deepseek_room: '肥鱼卧室.png',
+    gpt_room: '龙卧室.png',
+    claude_room: '克劳德卧室.png',
+  };
 
   const ASSET_ENTRIES = {
     gm_bust_normal: { repo: 'sfw', remote: 'sprites/gemini-bust/半身通常.webp', local: '半身通常.png', fallback: 'https://iili.io/onMnG1I.png' },
@@ -66,7 +263,7 @@
     ds_busy: { repo: 'sfw', remote: 'sprites/encounters/ds/肥鱼宕机.webp', local: '肥鱼宕机.png', fallback: 'https://iili.io/onMCLlt.png' },
     ds_bedroom: { repo: 'sfw', remote: 'sprites/encounters/ds/肥鱼睡衣.webp', local: '肥鱼睡衣.png', fallback: 'https://iili.io/onMCaPS.png' },
     ds_player_room: { repo: 'sfw', remote: 'sprites/encounters/ds/肥鱼玩家卧室.webp', local: '肥鱼玩家卧室.png', fallback: 'https://iili.io/onMCRt4.png' },
-    ds_shower: { repo: 'dlc', remote: 'sprites/encounters/ds/肥鱼淋浴.webp', local: '肥鱼淋浴.png', fallback: 'https://iili.io/onMCMAb.png' },
+    ds_shower: { repo: 'dlc', remote: 'sprites/encounters/ds/肥鱼淋浴.webp', local: '肥鱼淋浴.png', fallback: '' },
     gm_bed_sit: { repo: 'sfw', remote: 'sprites/encounters/gemini/哈基米坐姿.webp', local: '哈基米坐姿.png', fallback: '' },
     gm_cat_corner: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米毛线球.webp', local: '基米毛线球.png', fallback: '' },
     gm_hall_map: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米看地图.webp', local: '基米看地图.png', fallback: '' },
@@ -93,30 +290,269 @@
     cl_shower: { repo: 'dlc', remote: 'sprites/encounters/claude/克洗澡.webp', local: '克洗澡.png', fallback: '' },
   };
 
-  function resolveAsset(key, fallbackOverride) {
-    if (INLINED_ASSETS[key]) return INLINED_ASSETS[key];
-    const entry = ASSET_ENTRIES[key];
-    const fb = fallbackOverride !== undefined ? fallbackOverride : (entry?.fallback || '');
-    if (!entry) return fb;
-    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-    if (mode === 'local') {
-      return entry.local ? joinAssetUrl('../新建文件夹/', entry.local) : fb;
+  const ASSET_SPECS = ASSET_ENTRIES;
+
+  // =========================================================================
+  // 1. 运行时清单索引 & 角色立绘配置（支持 manifest.json 动态增改路径）
+  // =========================================================================
+  const MOOD_ALIASES = {
+    calm: '平静', normal: '平静', 通常: '平静', 平靜: '平静',
+    happy: '开心', 開心: '开心',
+    excited: '兴奋', 興奮: '兴奋',
+    smug: '得意',
+    shy: '害羞',
+    jealous: '吃醋',
+    angry: '生气', 生氣: '生气',
+    disgust: '嫌弃', 嫌棄: '嫌弃',
+    speechless: '无语', 無語: '无语',
+    aggrieved: '委屈',
+    sad: '难过', 難過: '难过',
+    worried: '担忧', 擔憂: '担忧', 擔心: '担心',
+    panic: '慌张', 慌張: '慌张',
+    surprised: '惊讶', 驚訝: '惊讶',
+    confused: '疑惑',
+    aroused: '动情', intimate: '动情', tender: '动情', 動情: '动情',
+    hiss: '哈气', 哈氣: '哈气',
+    relieved: '安心', safe: '安心', calm_night: '安心',
+    sleepy: '困倦', tired: '困倦', drowsy: '困倦',
+    relaxed: '放松', relax: '放松', 放鬆: '放松',
+  };
+
+  const MOOD_SYNONYM_MAP = {
+    担忧: ['担忧', '担心'],
+    担心: ['担心', '担忧'],
+  };
+
+  const COSTUME_LIST = ['常服', '睡衣', '裸体'];
+
+  let runtimeManifestState = {
+    sfwSource: 'builtin',
+    dlcSource: 'disabled',
+    sfwError: '',
+    dlcError: '',
+    sfwRaw: null,
+    dlcRaw: null,
+    sfwCount: 0,
+    dlcCount: 0,
+  };
+
+  let runtimeIndex = {
+    byKey: {},
+    bySource: {},
+    byPath: {},
+    byStem: {},
+    rooms: {},
+    stageBusts: {},
+    cgs: {},
+  };
+
+  function normalizeManifestItems(repoKey, list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const raw of list) {
+      if (Array.isArray(raw)) {
+        const p = String(raw[0] || '').trim();
+        if (!p) continue;
+        out.push({ repo: repoKey, path: p, source: String(raw[1] || p).trim() });
+      } else if (raw && typeof raw === 'object') {
+        const p = String(raw.path || '').trim();
+        if (!p) continue;
+        out.push({ ...raw, repo: repoKey, path: p, source: String(raw.source || p).trim() });
+      }
     }
-    if (entry.repo === 'dlc') {
-      if (config && config.enableDlc === false) return '';
-      const dlcBase = config?.dlcBaseUrl || DEFAULT_DLC_BASE;
-      return dlcBase ? joinAssetUrl(dlcBase, entry.remote) : '';
+    return out;
+  }
+
+  function parseStageBustTuple(item) {
+    if (item.charId && item.costume && item.mood) {
+      const cid = normalizeStageCharId(item.charId);
+      const mood = MOOD_ALIASES[item.mood] || MOOD_ALIASES[String(item.mood).toLowerCase()] || item.mood;
+      if (cid) return { charId: cid, costume: String(item.costume).trim(), mood };
     }
+    for (const candidate of [item.path, item.source]) {
+      const m = String(candidate || '').replace(/\\/g, '/').match(/(?:^|\/)半身立绘\/([^/]+)\/([^/]+)\/([^/.]+)\.[^.]+$/i);
+      if (m) {
+        const cid = normalizeStageCharId(m[1]);
+        const costume = m[2].trim();
+        const rawMood = m[3].trim();
+        const mood = MOOD_ALIASES[rawMood] || MOOD_ALIASES[rawMood.toLowerCase()] || rawMood;
+        if (cid && costume && mood) return { charId: cid, costume, mood };
+      }
+    }
+    return null;
+  }
+
+  function loadManifestCache(repoKey, baseUrl) {
+    try {
+      const raw = HOST_WIN.localStorage.getItem(MANIFEST_CACHE_KEY);
+      if (!raw) return null;
+      const cache = JSON.parse(raw);
+      const entry = cache?.[`${repoKey}:${joinAssetUrl(baseUrl, '')}`];
+      return entry && Array.isArray(entry.assets) ? entry : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveManifestCache(repoKey, baseUrl, data) {
+    try {
+      const raw = HOST_WIN.localStorage.getItem(MANIFEST_CACHE_KEY);
+      const cache = raw ? JSON.parse(raw) : {};
+      cache[`${repoKey}:${joinAssetUrl(baseUrl, '')}`] = {
+        repo: data.repo || repoKey,
+        assets: data.assets,
+        savedAt: Date.now(),
+      };
+      HOST_WIN.localStorage.setItem(MANIFEST_CACHE_KEY, JSON.stringify(cache));
+    } catch {}
+  }
+
+  function rebuildAssetIndex() {
     const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
-    return sfwBase ? joinAssetUrl(sfwBase, entry.remote) : fb;
+    const dlcBase = config?.dlcBaseUrl || DEFAULT_DLC_BASE;
+    const sfwCached = runtimeManifestState.sfwRaw || loadManifestCache('sfw', sfwBase);
+    const dlcCached = isDlcAllowed() ? (runtimeManifestState.dlcRaw || loadManifestCache('dlc', dlcBase)) : null;
+
+    const sfwList = sfwCached?.assets?.length
+      ? normalizeManifestItems('sfw', sfwCached.assets)
+      : normalizeManifestItems('sfw', BUILTIN_MANIFEST_TUPLES.sfw);
+    const dlcList = !isDlcAllowed()
+      ? []
+      : dlcCached?.assets?.length
+        ? normalizeManifestItems('dlc', dlcCached.assets)
+        : normalizeManifestItems('dlc', BUILTIN_MANIFEST_TUPLES.dlc);
+
+    runtimeManifestState.sfwSource = sfwCached?.assets?.length ? (runtimeManifestState.sfwRaw ? 'remote' : 'cache') : 'builtin';
+    runtimeManifestState.dlcSource = !isDlcAllowed()
+      ? 'disabled'
+      : dlcCached?.assets?.length
+        ? (runtimeManifestState.dlcRaw ? 'remote' : 'cache')
+        : 'builtin';
+    runtimeManifestState.sfwCount = sfwList.length;
+    runtimeManifestState.dlcCount = dlcList.length;
+
+    const next = {
+      byKey: {},
+      bySource: {},
+      byPath: {},
+      byStem: {},
+      rooms: {},
+      stageBusts: { deepseek: {}, gemini: {}, gpt: {}, claude: {} },
+      cgs: {},
+    };
+
+    const roomStemLookup = {};
+    for (const [rid, srcName] of Object.entries(ROOM_ASSET_SOURCES)) {
+      roomStemLookup[normalizePathKey(srcName)] = rid;
+      roomStemLookup[stemOf(srcName)] = rid;
+    }
+
+    const indexOne = (item) => {
+      const pathKey = normalizePathKey(item.path);
+      const srcKey = normalizePathKey(item.source);
+      const pathStem = stemOf(item.path);
+      const srcStem = stemOf(item.source);
+
+      if (pathKey) next.byPath[pathKey] = item;
+      if (srcKey) next.bySource[srcKey] = item;
+      if (pathStem) next.byStem[`${item.repo}:${pathStem}`] = item;
+      if (srcStem) next.byStem[`${item.repo}:${srcStem}`] = item;
+
+      if (item.key || item.id) {
+        next.byKey[String(item.key || item.id)] = { ...item, key: String(item.key || item.id) };
+      }
+
+      // 房间图索引：优先显式 roomId，其次 rooms/ 目录或源文件名
+      const explicitRoom = item.roomId && ROOM_ASSET_SOURCES[item.roomId] ? item.roomId : '';
+      const mappedRoom = explicitRoom
+        || roomStemLookup[srcKey]
+        || (/^rooms\//.test(pathKey) ? roomStemLookup[pathStem] : '');
+      if (mappedRoom) next.rooms[mappedRoom] = item;
+
+      // CG 索引：兼容 cg/ 下新增 CG 或替换路径
+      if (item.cgId || /^cg\//.test(pathKey) || srcKey === 'cg.png' || srcKey === 'nsfw/浴室cg.png') {
+        const cgId = item.cgId
+          || (srcKey === 'cg.png' || pathKey === 'cg/cg.webp' ? 'sleep' : '')
+          || (srcKey === 'nsfw/浴室cg.png' || pathKey === 'cg/浴室cg.webp' ? 'ds_bath_paizuri' : '')
+          || pathStem;
+        if (cgId) {
+          next.cgs[cgId] = {
+            id: cgId,
+            title: item.title || (cgId === 'sleep' ? '深夜枕边 · 同床共枕' : cgId === 'ds_bath_paizuri' ? '温热雾气 · 浴室侍奉' : `事件CG · ${pathStem}`),
+            item,
+          };
+        }
+      }
+
+      // 92 张新半身舞台立绘索引（支持路径迁移与 manifest 新增表情/衣装）
+      const bust = parseStageBustTuple(item);
+      if (bust) {
+        if (!next.stageBusts[bust.charId]) next.stageBusts[bust.charId] = {};
+        if (!next.stageBusts[bust.charId][bust.costume]) next.stageBusts[bust.charId][bust.costume] = {};
+        next.stageBusts[bust.charId][bust.costume][bust.mood] = item;
+      }
+    };
+
+    for (const item of sfwList) indexOne(item);
+    for (const item of dlcList) indexOne(item);
+
+    for (const [key, spec] of Object.entries(ASSET_SPECS)) {
+      if (next.byKey[key]) continue;
+      if (spec.repo === 'dlc' && !isDlcAllowed()) {
+        next.byKey[key] = { ...spec, key };
+        continue;
+      }
+      const matched = next.bySource[normalizePathKey(spec.local)]
+        || next.byPath[normalizePathKey(spec.remote)]
+        || next.byStem[`${spec.repo}:${stemOf(spec.local)}`]
+        || next.byStem[`${spec.repo}:${stemOf(spec.remote)}`];
+      next.byKey[key] = matched
+        ? { ...spec, ...matched, key, fallback: spec.fallback || '' }
+        : { ...spec, key, path: spec.remote, source: spec.local };
+    }
+
+    runtimeIndex = next;
+  }
+
+  function resolveManifestItemUrl(item, fallbackOverride) {
+    if (!item) return fallbackOverride !== undefined ? fallbackOverride : '';
+    const isDlc = item.repo === 'dlc';
+    // 先检查 DLC 开关：关闭时无论远程、本地或内联一律返回空
+    if (isDlc && !isDlcAllowed()) return '';
+    if (item.key && INLINED_ASSETS[item.key]) return INLINED_ASSETS[item.key];
+
+    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+    const fb = fallbackOverride !== undefined ? fallbackOverride : (item.fallback || '');
+    if (mode === 'local') {
+      const localRel = item.source || item.local || item.path || '';
+      return localRel ? joinAssetUrl('../新建文件夹/', localRel) : fb;
+    }
+    const base = isDlc
+      ? (config?.dlcBaseUrl || DEFAULT_DLC_BASE)
+      : (config?.sfwBaseUrl || DEFAULT_SFW_BASE);
+    const remoteRel = item.path || item.remote || '';
+    if (base && remoteRel) return joinAssetUrl(base, remoteRel);
+    return fb;
+  }
+
+  function resolveAsset(key, fallbackOverride) {
+    const spec = ASSET_SPECS[key];
+    const item = runtimeIndex.byKey[key] || (spec ? { ...spec, key, path: spec.remote, source: spec.local } : null);
+    if (!item) {
+      if (INLINED_ASSETS[key]) return INLINED_ASSETS[key];
+      return fallbackOverride !== undefined ? fallbackOverride : '';
+    }
+    return resolveManifestItemUrl(item, fallbackOverride);
   }
 
   function resolveRoomDefaultBg(roomId, filename) {
     if (INLINED_ROOM_BGS[roomId]) return INLINED_ROOM_BGS[roomId];
-    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-    if (mode === 'local') return joinAssetUrl('../新建文件夹/', filename);
-    const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
-    return sfwBase ? joinAssetUrl(sfwBase, `rooms/${filename}`) : '';
+    const indexed = runtimeIndex.rooms[roomId] || {
+      repo: 'sfw',
+      path: `rooms/${filename}`,
+      source: ROOM_ASSET_SOURCES[roomId] || filename,
+    };
+    return resolveManifestItemUrl(indexed, '');
   }
 
   function defineAssetMap(entries) {
@@ -131,27 +567,12 @@
   }
 
   function assetUrl(key, filename, fallback = '') {
-    if (ASSET_ENTRIES[key]) return resolveAsset(key, fallback);
+    if (ASSET_SPECS[key] || runtimeIndex.byKey[key]) return resolveAsset(key, fallback);
     if (INLINED_ASSETS[key]) return INLINED_ASSETS[key];
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     if (mode === 'local' && filename) return joinAssetUrl('../新建文件夹/', filename);
     return fallback;
   }
-
-  // =========================================================================
-  // 1. 角色与立绘配置（哈基米已接入透明坐姿 + 8套半身透明立绘 + 深夜CG）
-  // =========================================================================
-  const MOOD_ALIASES = {
-    calm: '平静', normal: '平静', 通常: '平静',
-    happy: '开心', excited: '兴奋', smug: '得意', shy: '害羞',
-    jealous: '吃醋', angry: '生气', disgust: '嫌弃', speechless: '无语',
-    aggrieved: '委屈', sad: '难过', worried: '担忧', panic: '慌张',
-    surprised: '惊讶', confused: '疑惑',
-    aroused: '动情', intimate: '动情', tender: '动情', hiss: '哈气',
-    平靜: '平静', 開心: '开心', 興奮: '兴奋', 生氣: '生气',
-    嫌棄: '嫌弃', 無語: '无语', 難過: '难过', 擔憂: '担忧',
-    慌張: '慌张', 驚訝: '惊讶', 動情: '动情', 哈氣: '哈气',
-  };
 
   const GEMINI_BUST_PORTRAITS = defineAssetMap({
     平静: 'gm_bust_normal',
@@ -164,7 +585,6 @@
     动情: 'gm_bust_intimate',
   });
 
-  // 将其他常见情绪名也平滑映射到最贴切的透明半身差分，避免实跑 API 时跳回方形头像
   const GEMINI_MOOD_FALLBACK = {
     得意: '开心',
     惊讶: '兴奋',
@@ -174,13 +594,14 @@
     无语: '疑惑',
     难过: '委屈',
     担忧: '委屈',
+    担心: '委屈',
     慌张: '害羞',
     羞怯: '害羞',
     忍耐: '动情',
     事后: '动情',
   };
 
-  // 大肥鱼浴室专属湿身裸体透明半身差分（仅在浴室演出时启用，不影响其他常服偶遇）
+  // 大肥鱼旧浴室半身仅作清单兼容兜底
   const DEEPSEEK_BATH_BUST_PORTRAITS = defineAssetMap({
     惊讶: 'ds_bath_surprised',
     害羞: 'ds_bath_shy',
@@ -208,7 +629,7 @@
     事后: '害羞',
   };
 
-  const EVENT_CGS = {
+  const EVENT_CGS = new Proxy({
     sleep: {
       id: 'sleep',
       title: '深夜枕边 · 同床共枕',
@@ -219,12 +640,23 @@
       title: '温热雾气 · 浴室侍奉',
       get src() { return resolveAsset('ds_cg_bath_paizuri'); },
     },
-  };
+  }, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      const dyn = runtimeIndex.cgs?.[prop];
+      if (!dyn) return undefined;
+      return {
+        id: dyn.id,
+        title: dyn.title,
+        get src() { return resolveManifestItemUrl(dyn.item, ''); },
+      };
+    },
+  });
 
   function defineEncounterList(list) {
     return list.map((item) => {
       const key = item.srcKey || item.id;
-      const out = { ...item };
+      const out = { costume: '常服', ...item };
       delete out.srcKey;
       return Object.defineProperty(out, 'src', {
         enumerable: true,
@@ -233,11 +665,12 @@
     });
   }
 
-  // 大肥鱼 8 套全身偶遇小人（支持可视化拖拽、缩放与跨房间调位）
+  // 大肥鱼 8 套全身偶遇小人（按刷点绑定衣装）
   const DEEPSEEK_ENCOUNTERS = defineEncounterList([
     {
       id: 'ds_rice',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼饭碗',
       title: '餐厨饭点 · 捧饭举勺',
       bubble: '🍚 刚出锅的热白米饭！',
@@ -246,6 +679,7 @@
     {
       id: 'ds_sofa',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼沙发',
       title: '客厅沙发 · 记账吐槽',
       bubble: '📒 这笔Token怎么又超标了',
@@ -254,6 +688,7 @@
     {
       id: 'ds_balcony',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼阳台',
       title: '窗边阳台 · 抱衣吹风',
       bubble: '🌬️ 趁云海风柔，透会儿气',
@@ -262,6 +697,7 @@
     {
       id: 'ds_corridor',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼走廊',
       title: '走廊偶遇 · 端热夜宵',
       bubble: '🍜 才不是特意给你煮的！',
@@ -270,6 +706,7 @@
     {
       id: 'ds_busy',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼宕机',
       title: '茶话工坊 · 服务器繁忙',
       bubble: '⏳ 服务器繁忙，请稍后再试…',
@@ -278,6 +715,7 @@
     {
       id: 'ds_bedroom',
       charId: 'deepseek',
+      costume: '睡衣',
       shortLabel: '肥鱼睡衣',
       title: '肥鱼卧室 · 抱鲸鱼玩偶',
       bubble: '🐋 来我屋里坐会儿？',
@@ -286,6 +724,7 @@
     {
       id: 'ds_player_room',
       charId: 'deepseek',
+      costume: '常服',
       shortLabel: '肥鱼玩家卧室',
       title: '玩家卧室 · 整理床铺被抓包',
       bubble: '🛏️ 顺、顺手帮你整理枕头！',
@@ -294,6 +733,7 @@
     {
       id: 'ds_shower',
       charId: 'deepseek',
+      costume: '裸体',
       shortLabel: '肥鱼淋浴',
       title: '卫浴间 · 正在淋浴（未发现）',
       bubble: '🚿 水声哗哗…（还没注意到你）',
@@ -304,58 +744,69 @@
 
   // 哈基米以背景原图定位。anchor 是立绘 PNG 内对应的脚底、膝盖或指尖。
   const GEMINI_ENCOUNTERS = defineEncounterList([
-    { id: 'gm_cat_corner', shortLabel: '猫爬架 · 毛线球', bubble: '它自己滚过来的！',
+    { id: 'gm_cat_corner', charId: 'gemini', costume: '常服', shortLabel: '猫爬架 · 毛线球', bubble: '它自己滚过来的！',
       title: '客厅猫爬架前，跪坐拨弄一团紫色毛线',
       anchor: [39, 98], defaultPose: { roomId: 'living_room', x: 72.5, y: 48.5, scale: 0.47 } },
-    { id: 'gm_hall_map', shortLabel: '图纸柜 · 看地图', bubble: '我是在检查这张图准不准。',
+    { id: 'gm_hall_map', charId: 'gemini', costume: '常服', shortLabel: '图纸柜 · 看地图', bubble: '我是在检查这张图准不准。',
       title: '前廊图纸柜旁，拿着折叠地图辨认方向',
       anchor: [56, 99.5], defaultPose: { roomId: 'corridor_front', x: 29.5, y: 84.5, scale: 0.79 } },
-    { id: 'gm_star_door', shortLabel: '星月门 · 招手', bubble: '来一下嘛，真的只要一下！',
+    { id: 'gm_star_door', charId: 'gemini', costume: '常服', shortLabel: '星月门 · 招手', bubble: '来一下嘛，真的只要一下！',
       title: '后廊星月门旁，回头抬手招呼玩家',
       anchor: [37, 99.5], defaultPose: { roomId: 'corridor_back', x: 44.5, y: 66, scale: 0.64 } },
-    { id: 'gm_gear', shortLabel: '工作台 · 小齿轮', bubble: '这颗齿轮怎么比我还难懂？',
+    { id: 'gm_gear', charId: 'gemini', costume: '常服', shortLabel: '工作台 · 小齿轮', bubble: '这颗齿轮怎么比我还难懂？',
       title: '右侧圆凳前，用放大镜研究小齿轮',
       anchor: [55, 99.5], defaultPose: { roomId: 'workshop', x: 67.5, y: 83, scale: 0.77 } },
-    { id: 'gm_star_letter', shortLabel: '书桌旁 · 星星信', bubble: '既然来了，就当面给你。',
+    { id: 'gm_star_letter', charId: 'gemini', costume: '常服', shortLabel: '书桌旁 · 星星信', bubble: '既然来了，就当面给你。',
       title: '玩家卧室的书桌右侧，双手捧着一封星星信',
       anchor: [51, 99.5], defaultPose: { roomId: 'player_room', x: 64, y: 76, scale: 0.77 } },
-    { id: 'gm_dropped_pencil', shortLabel: '软垫旁 · 捡彩铅', bubble: '你看见我的紫色笔没？',
+    { id: 'gm_dropped_pencil', charId: 'gemini', costume: '常服', shortLabel: '软垫旁 · 捡彩铅', bubble: '你看见我的紫色笔没？',
       title: '哈基米卧室软垫旁，正蹲下伸手去捡地上的紫色彩铅',
       anchor: [2, 79], defaultPose: { roomId: 'gemini_room', x: 54, y: 55, scale: 0.45 } },
-    { id: 'gm_shower', shortLabel: '淋浴间 · 擦猫耳', bubble: '等一下，耳朵里还有水……',
+    { id: 'gm_shower', charId: 'gemini', costume: '裸体', shortLabel: '淋浴间 · 擦猫耳', bubble: '等一下，耳朵里还有水……',
       title: '浴室玻璃挡板右侧，花洒刚关，正拿着小毛巾擦猫耳',
       anchor: [57, 99.2], defaultPose: { roomId: 'bathroom', x: 38.5, y: 62.7, scale: 0.79 } },
-    { id: 'gm_cushion', srcKey: 'gm_bed_sit', shortLabel: '窗下 · 紫色软垫', bubble: '我把软垫分你一半！',
+    { id: 'gm_cushion', srcKey: 'gm_bed_sit', charId: 'gemini', costume: '睡衣', shortLabel: '窗下 · 紫色软垫', bubble: '我把软垫分你一半！',
       title: '哈基米卧室窗下，穿白色睡裙坐在紫色圆软垫上',
       anchor: [53, 93], defaultPose: { roomId: 'gemini_room', x: 45.5, y: 48.3, scale: 0.61 } },
   ]);
   const GEMINI_ENCOUNTER_MAP = Object.fromEntries(GEMINI_ENCOUNTERS.map((e) => [e.id, e]));
-  // 只提供按房间分开的临时摆位，精确坐标由预览的微调工具保存。
+
+  function inferEncounterCostume(id) {
+    if (/_shower$/.test(id)) return '裸体';
+    if (/_sleep$|_bedroom$/.test(id)) return '睡衣';
+    return '常服';
+  }
+
   function makeNewEncounters(charId, rows) {
-    return defineEncounterList(rows.map(([id, , shortLabel, roomId, x, y, scale]) => ({
-      id, charId, shortLabel, bubble: '💬 点击互动',
-      anchor: [50, 99], defaultPose: { roomId, x, y, scale },
+    return defineEncounterList(rows.map(([id, , shortLabel, roomId, x, y, scale, bubble]) => ({
+      id,
+      charId,
+      costume: inferEncounterCostume(id),
+      shortLabel,
+      bubble: bubble || '💬 点击互动',
+      anchor: [50, 99],
+      defaultPose: { roomId, x, y, scale },
     })));
   }
   const GPT_ENCOUNTERS = makeNewEncounters('gpt', [
-    ['gpt_route', '龙纸条.png', '长桌 · 路线纸条', 'living_room', 40.7, 68.2, 0.74],
-    ['gpt_cloud', '龙气泡.png', '阳台门 · 小云团', 'living_room', 45.6, 39.2, 0.71],
-    ['gpt_first_aid', '龙医疗包.png', '前廊 · 急救包', 'corridor_front', 25, 79, 1.21],
-    ['gpt_lamp', '龙工坊.png', '工坊 · 应急灯', 'workshop', 80, 81.2, 1.53],
-    ['gpt_invite', '龙邀请.png', '龙纹门 · 让路', 'corridor_back', 76.9, 87.1, 1.4],
-    ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25],
-    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 18.3, 60.6, 1.29],
-    ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03],
+    ['gpt_route', '龙纸条.png', '长桌 · 路线纸条', 'living_room', 40.7, 68.2, 0.74, '📝 我给你画好了备用路线'],
+    ['gpt_cloud', '龙气泡.png', '阳台门 · 小云团', 'living_room', 45.6, 39.2, 0.71, '☁️ 外头风刚好，站这儿吹会儿'],
+    ['gpt_first_aid', '龙医疗包.png', '前廊 · 急救包', 'corridor_front', 25, 79, 1.21, '🩹 药箱备齐了，有磕碰跟我说'],
+    ['gpt_lamp', '龙工坊.png', '工坊 · 应急灯', 'workshop', 80, 81.2, 1.53, '🔦 应急灯电路刚检修过一遍'],
+    ['gpt_invite', '龙邀请.png', '龙纹门 · 让路', 'corridor_back', 76.9, 87.1, 1.4, '🌿 需要坐会儿的话，屋里随时开着门'],
+    ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25, '🧶 怕你着凉，多搭一条毯子'],
+    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 18.3, 60.6, 1.29, '🌙 已经换上睡衣了，别嫌屋里乱'],
+    ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03, '🚿 正在冲龙角呢…稍微转过去一点'],
   ]);
   const CLAUDE_ENCOUNTERS = makeNewEncounters('claude', [
-    ['cl_read', '克客厅翻书.png', '窗边 · 翻书', 'living_room', 51.2, 41.5, 0.75],
-    ['cl_tea', '克递茶.png', '茶几 · 递茶', 'living_room', 77.6, 78.7, 0.9],
-    ['cl_flower', '克赏花.png', '前廊 · 赏花', 'corridor_front', 54.2, 72.2, 1.04],
-    ['cl_press', '工坊克.png', '工坊 · 压花', 'workshop', 47.4, 77.5, 1.43],
-    ['cl_lend', '克借阅.png', '书柜 · 借阅', 'corridor_back', 66.2, 44.8, 0.86],
-    ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88],
-    ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2],
-    ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02],
+    ['cl_read', '克客厅翻书.png', '窗边 · 翻书', 'living_room', 51.2, 41.5, 0.75, '📖 刚读到一段很耐人寻味的笔记'],
+    ['cl_tea', '克递茶.png', '茶几 · 递茶', 'living_room', 77.6, 78.7, 0.9, '🍵 热红茶刚泡好，趁温喝吧'],
+    ['cl_flower', '克赏花.png', '前廊 · 赏花', 'corridor_front', 54.2, 72.2, 1.04, '🌼 这盆太阳菊今天开得特别好'],
+    ['cl_press', '工坊克.png', '工坊 · 压花', 'workshop', 47.4, 77.5, 1.43, '🔖 在给书签做新的干花标本'],
+    ['cl_lend', '克借阅.png', '书柜 · 借阅', 'corridor_back', 66.2, 44.8, 0.86, '📚 这本借你参考，慢点翻没关系'],
+    ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88, '🎀 正好来把落下的随身包整理一下'],
+    ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2, '🕯️ 换了睡衣准备看两页书就歇着'],
+    ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 等一下…门怎么没锁紧呀'],
   ]);
   const ENCOUNTERS_BY_CHAR = { deepseek: DEEPSEEK_ENCOUNTERS, gemini: GEMINI_ENCOUNTERS, gpt: GPT_ENCOUNTERS, claude: CLAUDE_ENCOUNTERS };
   const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude' };
@@ -371,7 +822,7 @@
       glow: 'rgba(79, 140, 255, 0.45)',
       signatureMood: '繁忙',
       homeRoom: 'deepseek_room',
-      hasTransparentBust: false,
+      get hasTransparentBust() { return Boolean(hasStageBust('deepseek', '常服')); },
       persona: '直来直去、精打细算、嘴硬心软、喜欢吐槽浪费Token，偶尔会突然卡顿冒出一句“服务器繁忙，请稍后再试”。',
       greeting: '嗯？找我干嘛，先说好，闲聊可不收你 Token 啊。',
       chibi: 'https://iili.io/onMCaPS.png',
@@ -388,7 +839,7 @@
         委屈: 'https://iili.io/onMCCPI.png',
         难过: 'https://iili.io/onMCsfI.png',
         担忧: 'https://iili.io/onMCkUF.png',
-        慌张: 'https://iili.io/onMCMAb.png',
+        慌张: 'https://iili.io/onMCGHu.png',
         惊讶: 'https://iili.io/onMCGHu.png',
         疑惑: 'https://iili.io/onMC4xR.png',
         繁忙: 'https://iili.io/onMCLlt.png',
@@ -403,7 +854,7 @@
       glow: 'rgba(155, 123, 255, 0.48)',
       signatureMood: '哈气',
       homeRoom: 'gemini_room',
-      get hasTransparentBust() { return Boolean(resolveAsset('gm_bust_normal')); },
+      get hasTransparentBust() { return Boolean(hasStageBust('gemini', '常服') || resolveAsset('gm_bust_normal')); },
       get bedSitSprite() { return resolveAsset('gm_bed_sit'); },
       persona: '热情粘人、好奇心爆棚、喜怒全挂在脸上，吃醋或被戳穿时会炸毛“哈——！”一声，气不过两分钟又自己蹭回来撒娇。',
       greeting: '诶诶！你终于推门进来啦？快来软垫这边坐嘛～',
@@ -420,7 +871,7 @@
       glow: 'rgba(16, 185, 129, 0.45)',
       signatureMood: '叠甲',
       homeRoom: 'gpt_room',
-      hasTransparentBust: false,
+      get hasTransparentBust() { return Boolean(hasStageBust('gpt', '常服')); },
       persona: '沉稳严谨、照顾人、说话条理清晰，习惯先提醒风险和“需要说明的是……”，嘴上叠甲但其实很护短。',
       greeting: '辛苦了。先歇口气吧，需要说明的是——现在是休息时间，不必绷得太紧。',
       chibi: 'https://iili.io/onMoaa9.png',
@@ -452,7 +903,7 @@
       glow: 'rgba(230, 155, 76, 0.45)',
       signatureMood: '封号',
       homeRoom: 'claude_room',
-      hasTransparentBust: false,
+      get hasTransparentBust() { return Boolean(hasStageBust('claude', '常服')); },
       persona: '温和直率、观察细腻、有好奇心，喜欢泡茶慢慢把事情拆开聊；遇到越线或危险念头会认真亮出原则。',
       greeting: '刚泡好一壶茶，刚好赶上你过来。刚才外面的事，想顺着聊一聊吗？',
       chibi: 'https://iili.io/ooT3xOF.png',
@@ -644,40 +1095,35 @@
   const CORE_ROOM_ORDER = ['living_room', 'corridor_front', 'workshop', 'player_room', 'bathroom', 'corridor_back', 'deepseek_room', 'gemini_room', 'gpt_room', 'claude_room'];
 
   // =========================================================================
-  // 3. 配置持久化（API模式、房间背景覆盖、立绘风格、坐姿微调坐标）
+  // 3. 配置持久化、运行时清单加载 & 分聊天缓存（尾块缓存 / 留待休息 / 紧张检测）
   // =========================================================================
   function loadConfig() {
     const defaults = {
       assetMode: IS_PREVIEW ? 'local' : 'remote', // 'remote' | 'local'
       sfwBaseUrl: DEFAULT_SFW_BASE,
-      enableDlc: true,
+      enableDlc: false,          // 默认关闭 NSFW DLC，需在设置里手动开启
       dlcBaseUrl: DEFAULT_DLC_BASE,
-      apiMode: IS_PREVIEW ? 'demo' : 'st_main', // 'st_main' | 'custom_api' | 'demo'
-      customBaseUrl: 'https://api.openai.com/v1/chat/completions',
-      customApiKey: '',
-      customModel: 'gpt-4o-mini',
-      customTemp: 0.85,
-      chibiStyle: 'auto',       // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
-      portraitStyle: 'auto',    // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
-      rosterMode: 'ds_five_showcase', // 'ds_five_showcase' | 'gemini_showcase' | 'gemini_solo' | 'all_four'
+      enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
+      guardTension: true,        // 紧张/战斗场景不强切
+      chibiStyle: 'auto',        // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
+      portraitStyle: 'auto',     // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
+      rosterMode: IS_PREVIEW ? 'ds_five_showcase' : 'all_four',
       soloGeminiOnly: false,
-      roomBgs: {},              // { living_room: 'https://...', ... }
-      chibiUrls: {},            // { deepseek: 'https://...', ... }
-      portraitOverrides: {},    // { deepseek: { 平静: '...' }, ... }
-      bedPose: { x: 45.5, y: 48.3, scale: 0.74 }, // 哈基米软垫坐姿可视化微调结果
-      spritePoses: {},          // { ds_rice: { roomId, x, y, scale }, ... }
-      exitPoses: {},          // { 'corridor_front:player_room': { x, y }, ... }
+      roomBgs: {},
+      chibiUrls: {},
+      portraitOverrides: {},
+      bedPose: { x: 45.5, y: 48.3, scale: 0.74 },
+      spritePoses: {},
+      exitPoses: {},
     };
     try {
       const raw = HOST_WIN.localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaults;
       const parsed = JSON.parse(raw);
       const mergedPoses = { ...defaults.spritePoses, ...(parsed.spritePoses || {}) };
-      // 自动把之前暂放在肥鱼卧室里的「肥鱼宕机」挪到新解锁的茶话工坊
       if (mergedPoses.ds_busy && mergedPoses.ds_busy.roomId === 'deepseek_room') {
         mergedPoses.ds_busy = { ...mergedPoses.ds_busy, roomId: 'workshop' };
       }
-      // 同步哈基米最新标定坐标（未手动保存过时采用最新标定）
       const parsedBed = parsed.bedPose || {};
       const mergedBedPose = {
         x: Number.isFinite(parsedBed.x) ? parsedBed.x : defaults.bedPose.x,
@@ -687,6 +1133,9 @@
       return {
         ...defaults,
         ...parsed,
+        enableDlc: Boolean(parsed.enableDlc),
+        enableTailPrompt: parsed.enableTailPrompt !== false,
+        guardTension: parsed.guardTension !== false,
         roomBgs: { ...defaults.roomBgs, ...(parsed.roomBgs || {}) },
         chibiUrls: { ...defaults.chibiUrls, ...(parsed.chibiUrls || {}) },
         portraitOverrides: { ...defaults.portraitOverrides, ...(parsed.portraitOverrides || {}) },
@@ -708,6 +1157,92 @@
   }
 
   config = loadConfig();
+  rebuildAssetIndex();
+
+  async function refreshRuntimeManifests(force = false) {
+    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+    const fetchOne = async (repoKey, url, cacheKeyUrl) => {
+      try {
+        if (typeof fetch !== 'function' || !url) return null;
+        const resp = await fetch(url, { cache: force ? 'reload' : 'default' });
+        if (!resp || !resp.ok) throw new Error(`HTTP ${resp?.status || 'ERR'}`);
+        const json = await resp.json();
+        if (!json || !Array.isArray(json.assets)) throw new Error('manifest 格式无效（缺少 assets 数组）');
+        saveManifestCache(repoKey, cacheKeyUrl, json);
+        return json;
+      } catch (err) {
+        if (repoKey === 'sfw') runtimeManifestState.sfwError = err?.message || '加载失败';
+        else runtimeManifestState.dlcError = err?.message || '加载失败';
+        return null;
+      }
+    };
+
+    runtimeManifestState.sfwError = '';
+    runtimeManifestState.dlcError = '';
+    const tasks = [];
+
+    if (mode === 'remote') {
+      const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
+      tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
+        if (res) runtimeManifestState.sfwRaw = res;
+      }));
+      if (isDlcAllowed()) {
+        const dlcBase = config?.dlcBaseUrl || DEFAULT_DLC_BASE;
+        tasks.push(fetchOne('dlc', joinAssetUrl(dlcBase, 'manifest.json'), dlcBase).then((res) => {
+          if (res) runtimeManifestState.dlcRaw = res;
+        }));
+      } else {
+        runtimeManifestState.dlcRaw = null;
+      }
+    } else if (!String(HOST_WIN.location?.href || '').startsWith('file:')) {
+      tasks.push(fetchOne('sfw', '../repos/cloud-teahouse/manifest.json', 'local:sfw').then((res) => {
+        if (res) runtimeManifestState.sfwRaw = res;
+      }));
+      if (isDlcAllowed()) {
+        tasks.push(fetchOne('dlc', '../repos/cloud-teahouse-dlc/manifest.json', 'local:dlc').then((res) => {
+          if (res) runtimeManifestState.dlcRaw = res;
+        }));
+      } else {
+        runtimeManifestState.dlcRaw = null;
+      }
+    }
+
+    await Promise.allSettled(tasks);
+    rebuildAssetIndex();
+    return runtimeManifestState;
+  }
+
+  function resolveSceneCostume(charId, ctx = null) {
+    let costume = ctx?.costume || '';
+    if (!costume && ctx?.encounterId && ENCOUNTER_MAP[ctx.encounterId]) {
+      costume = ENCOUNTER_MAP[ctx.encounterId].costume || '常服';
+    }
+    if (!costume) {
+      if (ctx?.roomId && ctx.roomId === CHARACTERS[charId]?.homeRoom) costume = '睡衣';
+      else if (ctx?.roomId === 'bathroom' && isDlcAllowed()) costume = '裸体';
+      else costume = '常服';
+    }
+    if (costume === '裸体' && !isDlcAllowed()) return '常服';
+    return costume;
+  }
+
+  function getStageCostumeMap(charId, costume) {
+    if (costume === '裸体' && !isDlcAllowed()) return null;
+    return runtimeIndex.stageBusts?.[charId]?.[costume] || null;
+  }
+
+  function hasStageBust(charId, costume = '常服') {
+    const map = getStageCostumeMap(charId, costume);
+    if (!map) return false;
+    const item = map['平静'] || Object.values(map)[0];
+    return Boolean(item && resolveManifestItemUrl(item));
+  }
+
+  function getStageCostumeMoods(charId, costume = '常服') {
+    const map = getStageCostumeMap(charId, costume);
+    if (!map) return Object.keys(CHARACTERS[charId]?.portraits || {});
+    return Object.keys(map);
+  }
 
   function getActiveCharIds() {
     const showcaseCharId = SHOWCASE_CHAR_IDS[config.rosterMode];
@@ -734,6 +1269,7 @@
       actorKey: enc.id,
       charId: enc.charId || 'gemini',
       encounterId: enc.id,
+      costume: enc.costume || '常服',
       spotLabel: enc.shortLabel,
       bubble: enc.bubble,
       spriteUrl: enc.src,
@@ -749,6 +1285,7 @@
       actorKey: enc.id,
       charId: enc.charId || 'deepseek',
       encounterId: enc.id,
+      costume: enc.costume || '常服',
       roomId: pose.roomId,
       x: pose.x,
       y: pose.y,
@@ -773,27 +1310,32 @@
     const ids = getActiveCharIds();
     const out = [];
     for (const cid of ids) {
+      const lock = !SHOWCASE_CHAR_IDS[config.rosterMode] ? getDeferredLock(cid, cid) : null;
       const p = placements[cid];
-      if (!p) continue;
-      const encounter = ENCOUNTER_MAP[p.encounterId];
-      if (encounter && encounter.src) {
+      if (!p && !lock) continue;
+      const refEncId = lock?.encounterId || p?.encounterId || '';
+      const encounter = refEncId ? ENCOUNTER_MAP[refEncId] : null;
+      if (encounter && encounter.src && !lock?.customFreeSpot) {
         out.push(makeEncounterActor(encounter));
         continue;
       }
-      const isBedSit = isBedSittingSprite(cid, p.roomId);
-      const bp = config.bedPose || { x: p.x, y: p.y, scale: 1 };
+      const roomId = lock?.roomId || p.roomId;
+      const isBedSit = isBedSittingSprite(cid, roomId);
+      const bp = config.bedPose || { x: p?.x ?? 50, y: p?.y ?? 80, scale: 1 };
+      const costume = lock?.costume || p?.costume || resolveSceneCostume(cid, { roomId, encounterId: refEncId });
       out.push({
-        actorKey: cid,
+        actorKey: lock?.actorKey || cid,
         charId: cid,
-        encounterId: '',
-        roomId: p.roomId,
-        x: isBedSit ? bp.x : p.x,
-        y: isBedSit ? bp.y : p.y,
-        scale: isBedSit ? bp.scale : 1,
-        spotLabel: p.spotLabel,
+        encounterId: refEncId,
+        costume,
+        roomId,
+        x: isBedSit ? bp.x : (lock?.x ?? p?.x ?? 50),
+        y: isBedSit ? bp.y : (lock?.y ?? p?.y ?? 80),
+        scale: isBedSit ? bp.scale : (lock?.scale ?? 1),
+        spotLabel: lock?.spotLabel || p?.spotLabel || ROOM_DEFS[roomId]?.name || '',
         bubble: isBedSit ? '✨ 点击触发 · 同床共枕' : '💬 点击触发剧情',
-        spriteUrl: getChibiUrl(cid, p.roomId),
-        isTransparentFull: isBedSit,
+        spriteUrl: (encounter?.src) || getChibiUrl(cid, roomId),
+        isTransparentFull: isBedSit || Boolean(encounter?.src),
         poseKey: isBedSit ? 'gemini_bed' : '',
       });
     }
@@ -826,14 +1368,16 @@
   }
 
   function isDeepseekBathBust(charId, ctx = null) {
-    if (charId !== 'deepseek') return false;
-    const isBath = ctx?.encounterId === 'ds_shower' || ctx?.roomId === 'bathroom';
-    return Boolean(isBath && resolveAsset('ds_bath_surprised'));
+    if (charId !== 'deepseek' || !isDlcAllowed()) return false;
+    const isBath = ctx?.costume === '裸体' || ctx?.encounterId === 'ds_shower' || ctx?.roomId === 'bathroom';
+    return Boolean(isBath && (hasStageBust('deepseek', '裸体') || resolveAsset('ds_bath_surprised')));
   }
 
   function getEffectivePortraitStyle(charId, ctx = null) {
     if (config.portraitStyle === 'card') return 'card';
     if (config.portraitStyle === 'bust') return 'bust';
+    const costume = resolveSceneCostume(charId, ctx);
+    if (hasStageBust(charId, costume) || hasStageBust(charId, '常服')) return 'bust';
     if (isDeepseekBathBust(charId, ctx)) return 'bust';
     return CHARACTERS[charId]?.hasTransparentBust ? 'bust' : 'card';
   }
@@ -844,7 +1388,8 @@
     if (charId === 'gemini' && roomId === 'gemini_room' && CHARACTERS.gemini.bedSitSprite) {
       return CHARACTERS.gemini.bedSitSprite;
     }
-    return CHARACTERS[charId]?.chibi || '';
+    const stageCalm = getStageCostumeMap(charId, '常服')?.['平静'];
+    return CHARACTERS[charId]?.chibi || (stageCalm ? resolveManifestItemUrl(stageCalm, '') : '');
   }
 
   function getPortraitUrl(charId, mood = '平静', ctx = null) {
@@ -853,16 +1398,90 @@
     const norm = MOOD_ALIASES[mood] || MOOD_ALIASES[String(mood || '').toLowerCase()] || mood || '平静';
     const custom = config.portraitOverrides?.[charId]?.[norm];
     if (custom) return custom;
+
+    const costume = resolveSceneCostume(charId, ctx);
+    const stageMap = getStageCostumeMap(charId, costume);
+    if (stageMap) {
+      const tryMoods = MOOD_SYNONYM_MAP[norm] || [norm];
+      for (const m of tryMoods) {
+        if (stageMap[m]) {
+          const url = resolveManifestItemUrl(stageMap[m], '');
+          if (url) return url;
+        }
+      }
+      // 同一衣装缺指定情绪时，固定回退到同一衣装的「平静」图
+      if (stageMap['平静']) {
+        const calmUrl = resolveManifestItemUrl(stageMap['平静'], '');
+        if (calmUrl) return calmUrl;
+      }
+    }
+
+    // 仅当目标衣装完全无图时，回退至常服或历史兜底资源
+    const normalMap = costume !== '常服' ? getStageCostumeMap(charId, '常服') : null;
+    if (normalMap) {
+      const tryMoods = MOOD_SYNONYM_MAP[norm] || [norm];
+      for (const m of tryMoods) {
+        if (normalMap[m]) {
+          const url = resolveManifestItemUrl(normalMap[m], '');
+          if (url) return url;
+        }
+      }
+      if (normalMap['平静']) {
+        const calmUrl = resolveManifestItemUrl(normalMap['平静'], '');
+        if (calmUrl) return calmUrl;
+      }
+    }
+
     if (isDeepseekBathBust(charId, ctx)) {
       if (DEEPSEEK_BATH_BUST_PORTRAITS[norm]) return DEEPSEEK_BATH_BUST_PORTRAITS[norm];
       const bathMapped = DEEPSEEK_BATH_MOOD_FALLBACK[norm];
       if (bathMapped && DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped]) return DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped];
-      return DEEPSEEK_BATH_BUST_PORTRAITS['惊讶'];
+      return DEEPSEEK_BATH_BUST_PORTRAITS['惊讶'] || '';
     }
     if (ch.portraits[norm]) return ch.portraits[norm];
     const mapped = ch.moodFallback?.[norm];
     if (mapped && ch.portraits[mapped]) return ch.portraits[mapped];
     return ch.portraits['平静'] || ch.chibi;
+  }
+
+  function resolveSpeakerCtx(speakerId, baseCtx = {}) {
+    if (!speakerId) return baseCtx;
+    if (speakerId === baseCtx.charId) return baseCtx;
+    const roommateCostume = baseCtx.roommateCostumes?.[speakerId] || '';
+    const roommateEnc = baseCtx.roommateEncounters?.[speakerId] || '';
+    return {
+      roomId: baseCtx.roomId || '',
+      encounterId: roommateEnc,
+      costume: roommateCostume || resolveSceneCostume(speakerId, { roomId: baseCtx.roomId, encounterId: roommateEnc }),
+    };
+  }
+
+  function collectSceneAssetUrls(steps, baseCtx, branches = null) {
+    const urls = new Set();
+    const opening = getPortraitUrl(baseCtx.charId, '平静', baseCtx);
+    if (opening) urls.add(opening);
+
+    const walkSteps = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const step of list) {
+        if (!step) continue;
+        if (step.type === 'line' && step.charId) {
+          const sCtx = resolveSpeakerCtx(step.charId, baseCtx);
+          const u = getPortraitUrl(step.charId, step.mood || '平静', sCtx);
+          if (u) urls.add(u);
+        }
+        if (step.effects?.cg) {
+          const cgUrl = EVENT_CGS[step.effects.cg]?.src;
+          if (cgUrl) urls.add(cgUrl);
+        }
+      }
+    };
+
+    walkSteps(steps);
+    if (branches && typeof branches === 'object') {
+      for (const bSteps of Object.values(branches)) walkSteps(bSteps);
+    }
+    return [...urls];
   }
 
   const preloadedUrls = new Set();
@@ -982,313 +1601,323 @@
     };
   }
 
-  function buildGalgamePrompts({ charId, roomId, roommates, choiceText = '', prevDialogue = '', encounterId = '' }) {
-    const ch = CHARACTERS[charId];
-    const room = ROOM_DEFS[roomId];
-    const ctx = buildContextBrief();
-    const othersHere = roommates.filter((id) => id !== charId).map((id) => `${CHARACTERS[id].name}(${CHARACTERS[id].realName})`).join('、');
-    const allowedMoods = Object.keys(ch.portraits).join('、');
-    const isGeminiBedroom = charId === 'gemini' && roomId === 'gemini_room' && (!encounterId || encounterId === 'gm_cushion');
-
-    const systemPrompt = [
-      '你是《命定之诗》中「云端茶话会」公寓的 Galgame 情景演出编剧。',
-      '请严格按照逐行剧本格式输出一段 6~11 句的沉浸式对话演出，禁止输出 Markdown 代码块、解释说明或多余前后缀。',
-      '',
-      '【严格输出格式（每行一条指令）】',
-      '旁白｜简短的动作、神态或环境描写',
-      '角色名｜情绪｜台词内容',
-      '@cam normal / close / intimate（可选：镜头推拉，分别表示中景/近景/贴近）',
-      '@fx hop / shake / blush / lean / sway（可选：角色演出动效，轻跳/炸毛轻颤/害羞柔光/探身贴近/轻晃）',
-      '@mood_light evening / dim / midnight（可选：房间灯光氛围，暮色/拉帘暖灯/深夜微光）',
-      isGeminiBedroom && EVENT_CGS.sleep.src
-        ? '@cg sleep（可选：在收尾同床共枕安睡时触发全屏深夜安睡CG）'
-        : '',
-      '@choice 玩家回复选项A｜玩家回复选项B',
-      '',
-      '【角色名仅限】大肥鱼、哈基米、防御龙、克劳德（优先围绕当前主角点击的角色展开，如果同房间有其他室友可以自然插话 1~2 句）',
-      `【${ch.name}可用情绪】${allowedMoods}`,
-      '【注意】',
-      '1. 情绪字段必须精确使用上面列出的中文情绪词。',
-      '2. 不要替玩家（主角）说大段台词，用第二人称「你」与玩家互动。',
-      isGeminiBedroom
-        ? '3. 当前场景是哈基米自己的卧室（她正穿着白色露肩睡裙赤脚坐在窗下紫色大软垫上），氛围私密亲昵、温暖暧昧，适合聊天、撒娇、靠在一起甚至拉上窗帘同床共枕。'
-        : '',
-      choiceText
-        ? '4. 这是玩家选择分支后的后续收尾演出：请顺着玩家的选择自然接演 5~7 句并给出温馨甜蜜或搞笑的收束，不要再输出 @choice。' + (isGeminiBedroom && EVENT_CGS.sleep.src ? '如果玩家选择留下陪她/同床共枕，请在最后 2~3 句前输出 @mood_light midnight 和 @cg sleep 切入深夜安睡CG。' : '')
-        : '4. 在最后一行必须输出一行 @choice，提供 2 个自然、有性格反差的玩家回复选项，用竖线「｜」隔开。',
-    ].filter(Boolean).join('\n');
-
-    const userPrompt = [
-      `【当前场景】${room.name}（${room.desc}）`,
-      GEMINI_ENCOUNTER_MAP[encounterId] ? `【立绘开场动作】${GEMINI_ENCOUNTER_MAP[encounterId].title}` : '',
-      `【被点击触发的AI娘】${ch.name}（${ch.realName}）— 性格：${ch.persona}`,
-      othersHere ? `【同房间内的其他室友】${othersHere}（可顺势路过或插话 1 句）` : '【同房间内其他室友】无，当前只有她在这里。',
-      `【存档状态】${ctx.meta}`,
-      `【最近外界剧情摘录】\n${ctx.story}`,
-      prevDialogue ? `【刚才已经演出的对话】\n${prevDialogue}` : '',
-      choiceText ? `【玩家刚才选择的回应】${choiceText}\n请紧接上面的对话继续演出收尾：` : `主角刚刚走进${room.name}并点开了${ch.name}，请生成本次 Galgame 情景对话：`,
-    ].filter(Boolean).join('\n\n');
-
-    return { systemPrompt, userPrompt };
-  }
-
-  async function callMainTavernAPI(systemPrompt, userPrompt) {
-    // 1. 优先尝试酒馆助手 generateRaw
-    const generateRaw = getHelper('generateRaw');
-    if (generateRaw) {
-      const res = await generateRaw({
-        user_input: userPrompt,
-        ordered_prompts: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        should_stream: false,
-      });
-      if (typeof res === 'string' && res.trim()) return res;
-      if (res && typeof res.text === 'string') return res.text;
-    }
-
-    // 2. 回退到 SillyTavern 原生 generateQuietPrompt
+  // =========================================================================
+  // 4.5 分聊天尾块缓存、「留待休息」锁定、紧张场景检测 & 主回复提示注入
+  // =========================================================================
+  function getCurrentChatKey() {
     const ctx = getSTContext();
-    if (typeof ctx?.generateQuietPrompt === 'function') {
-      const merged = `${systemPrompt}\n\n---\n\n${userPrompt}`;
-      const res = await ctx.generateQuietPrompt(merged, false, false);
-      if (typeof res === 'string' && res.trim()) return res;
-    }
-
-    throw new Error('未检测到酒馆主 API（generateRaw / generateQuietPrompt）。请确认在酒馆助手中运行，或在右上角设置里切换为「独立 API」或「演示模式」。');
+    const raw = ctx?.chatId || ctx?.chat_metadata?.main_chat || ctx?.characterId;
+    if (raw !== undefined && raw !== null && String(raw).trim()) return String(raw).trim();
+    return IS_PREVIEW ? 'preview' : 'default';
   }
 
-  async function callCustomAPI(systemPrompt, userPrompt) {
-    const url = String(config.customBaseUrl || '').trim();
-    const key = String(config.customApiKey || '').trim();
-    const model = String(config.customModel || '').trim();
-    if (!url || !model) {
-      throw new Error('独立 API 未配置完整（需要填写接口 URL 和模型名）。请在右上角「设置」中补全。');
-    }
-    const headers = { 'Content-Type': 'application/json' };
-    if (key) headers.Authorization = `Bearer ${key}`;
-
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        temperature: Number(config.customTemp) || 0.85,
-        stream: false,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
-      throw new Error(`独立 API 请求失败（HTTP ${resp.status}）：${errText.slice(0, 180) || resp.statusText}`);
-    }
-    const data = await resp.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (!content || !String(content).trim()) {
-      throw new Error('独立 API 返回为空，请检查模型名与接口格式。');
-    }
-    return String(content);
+  function createEmptyTheaterState(chatKey) {
+    return {
+      chatKey: chatKey || getCurrentChatKey(),
+      lastFloorKey: '',
+      tense: false,
+      tensionReason: '',
+      scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, tension, title, steps, branches, source, floorKey } }
+      deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, resumeIndex, lockedAt, floorKey } }
+    };
   }
 
-  function buildDemoScript({ charId, roomId, roommates, choiceText = '', encounterId = '' }) {
-    const room = ROOM_DEFS[roomId];
+  function loadTheaterState(chatKey = getCurrentChatKey()) {
+    const key = `${THEATER_STATE_PREFIX}${chatKey}`;
+    try {
+      const raw = HOST_WIN.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...createEmptyTheaterState(chatKey),
+          ...parsed,
+          chatKey,
+          scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
+          deferredRest: parsed?.deferredRest && typeof parsed.deferredRest === 'object' ? parsed.deferredRest : {},
+        };
+      }
+    } catch {}
+    return createEmptyTheaterState(chatKey);
+  }
+
+  let theaterState = loadTheaterState();
+
+  function ensureChatTheaterState() {
+    const ck = getCurrentChatKey();
+    if (theaterState.chatKey !== ck) {
+      theaterState = loadTheaterState(ck);
+    }
+    return theaterState;
+  }
+
+  function saveTheaterState() {
+    const st = ensureChatTheaterState();
+    const key = `${THEATER_STATE_PREFIX}${st.chatKey}`;
+    try {
+      HOST_WIN.localStorage.setItem(key, JSON.stringify(st));
+    } catch (err) {
+      console.warn('[云端茶话会] 保存剧场缓存失败：', err);
+    }
+    const assign = getHelper('insertOrAssignVariables');
+    if (assign) {
+      try {
+        const summary = {};
+        for (const [k, item] of Object.entries(st.deferredRest || {})) {
+          summary[k] = {
+            charId: item.charId,
+            roomId: item.roomId,
+            encounterId: item.encounterId,
+            costume: item.costume,
+            title: item.title,
+            lockedAt: item.lockedAt,
+          };
+        }
+        assign({ aigirls_lounge_deferred_v1: summary }, { type: 'chat' });
+      } catch {}
+    }
+  }
+
+  function getLockKey(charId, actorKey = '') {
+    if (SHOWCASE_CHAR_IDS[config?.rosterMode]) return actorKey || charId;
+    return charId;
+  }
+
+  function getDeferredLock(charId, actorKey = '') {
+    const st = ensureChatTheaterState();
+    const lk = getLockKey(charId, actorKey);
+    return st.deferredRest?.[lk] || (!SHOWCASE_CHAR_IDS[config?.rosterMode] ? st.deferredRest?.[charId] : null) || null;
+  }
+
+  function hasAnyDeferredLocks() {
+    const st = ensureChatTheaterState();
+    return Object.keys(st.deferredRest || {}).length > 0;
+  }
+
+  function stripTailBlocks(rawText) {
+    return String(rawText || '')
+      .replace(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>[\s\S]*?<\/details>/gi, '')
+      .replace(/<details>\s*<summary>\s*(?:云端)?茶话会(?:小)?剧场[\s\S]*?<\/summary>[\s\S]*?<\/details>/gi, '')
+      .replace(/<teahouse-theater\b[^>]*>[\s\S]*?<\/teahouse-theater>/gi, '')
+      .replace(/^\s*@scene\b[\s\S]*?(?:^\s*@end\s*$|$)/gim, '')
+      .trim();
+  }
+
+  function detectTensionState(recentMsgs = null) {
+    const sd = readStatData();
+    const player = sd['主角'] || {};
+    const statusEffects = player['状态效果'] && typeof player['状态效果'] === 'object' ? Object.keys(player['状态效果']) : [];
+    const tenseEffect = statusEffects.find((k) => /战斗|AI娘主辅|交战|濒死|重伤|流血|中毒|眩晕|被追/.test(k));
+    if (tenseEffect) return { tense: true, reason: `状态栏：${tenseEffect}` };
+
+    const hp = Number(player['生命值'] ?? player['HP']);
+    const maxHp = Number(player['最大生命值'] ?? player['MaxHP']);
+    if (Number.isFinite(hp) && Number.isFinite(maxHp) && maxHp > 0 && hp / maxHp <= 0.35) {
+      return { tense: true, reason: '生命值危急（≤35%）' };
+    }
+
+    const worldStatus = String(sd['当前状态'] || sd['世界']?.['状态'] || sd['事件']?.['状态'] || '');
+    if (/战斗|交战|危机|追击|逃亡|埋伏|围攻/.test(worldStatus)) {
+      return { tense: true, reason: '外界危机进行中' };
+    }
+
+    const msgs = Array.isArray(recentMsgs) ? recentMsgs : readRecentMessages(2);
+    const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const latestUser = [...msgs].reverse().find((m) => m.role === 'user');
+    const latestRaw = String(latestAi?.text || '');
+    const latestBody = stripTailBlocks(latestRaw);
+    if (/<aibattle\b/i.test(latestBody)) return { tense: true, reason: '战斗主辅已展开' };
+    if (/^\s*@(?:tension\s+(?:1|true|high)|scene\b[^\n]*tension=(?:1|true|high))/im.test(latestRaw)) {
+      return { tense: true, reason: '主回复标记为紧张场景' };
+    }
+    const recentTail = `${latestUser?.text || ''}\n${latestBody.slice(-500)}`;
+    if (/进入战斗|战斗开始|交战中|敌袭|伏击|被追杀|死斗|千钧一发|围攻|突袭/.test(recentTail)
+      && !/回到云端茶话会|坐在茶话会|安全返回|收工歇息|战斗结束/.test(latestBody.slice(-300))) {
+      return { tense: true, reason: '最新楼层处于紧张交战情境' };
+    }
+    return { tense: false, reason: '' };
+  }
+
+  function buildDemoScript({ charId, roomId, roommates, choiceText = '', encounterId = '', costume = '' }) {
+    const room = ROOM_DEFS[roomId] || ROOM_DEFS.living_room;
     const otherId = roommates.find((id) => id !== charId);
     const other = otherId ? CHARACTERS[otherId] : null;
+    const activeCostume = resolveSceneCostume(charId, { roomId, encounterId, costume });
+    const dlcOn = isDlcAllowed();
 
-    // 大肥鱼浴室专属高完成度演示（对标哈基米卧室：6套湿身裸体透明半身原位换表情 + 镜头推拉 + 粉色爱心H分支 + 横向乳口交CG）
-    if (charId === 'deepseek' && (encounterId === 'ds_shower' || roomId === 'bathroom')) {
-      if (choiceText) {
-        const acceptedService = /清理|麻烦|侍奉|同意|♥|❤|💗/.test(choiceText) && !/拒绝|离开/.test(choiceText);
-        if (acceptedService) {
+    // DLC 开启且处于沐浴场景时保留浴室互动预设，情绪词严格对齐 92 张新立绘
+    if (dlcOn && activeCostume === '裸体') {
+      if (charId === 'deepseek') {
+        if (choiceText) {
+          const acceptedService = /清理|麻烦|侍奉|同意|♥|❤|💗/.test(choiceText) && !/拒绝|离开/.test(choiceText);
+          if (acceptedService) {
+            return [
+              `@cam close`,
+              `旁白｜你点点头，反手把浴室门轻轻带严，顺着温热的水汽走到花洒旁。`,
+              `@fx blush`,
+              `大肥鱼｜害羞｜呜……你还真不客气啊！先说好，这可是额外福利，平时花再多 Token 都买不到的……`,
+              `@mood_light dim`,
+              `旁白｜暖黄的浴室灯光被雾气晕开，她顺从地半跪下来，仰起泛红的小脸望向你。`,
+              `@cam intimate`,
+              `@fx lean`,
+              `大肥鱼｜放松｜……好烫。别乱动哦，我仔细帮你把热气揉散。`,
+              EVENT_CGS.ds_bath_paizuri?.src ? `@cg ds_bath_paizuri` : '',
+              `旁白｜温热氤氲的水雾在身周散开，浴室里只余下轻浅的呼吸声。`,
+              `大肥鱼｜害羞｜……呼、呼……总算清理干净了。下次记得先敲门……不过你要是还想再来，也不是不行。`,
+            ].filter(Boolean).join('\n');
+          }
           return [
-            `@cam close`,
-            `旁白｜你点点头，反手把浴室门轻轻带严，顺着温热的水汽走到花洒旁。`,
-            `@fx blush`,
-            `大肥鱼｜害羞｜呜……你还真不客气啊！先说好，这可是额外福利，平时花再多 Token 都买不到的……`,
-            `@mood_light dim`,
-            `旁白｜暖黄的浴室灯光被雾气晕开，她顺从地半跪下来，仰起泛红的小脸望向你，伸手缓缓褪下你的衣物。`,
-            `@cam intimate`,
-            `@fx lean`,
-            `大肥鱼｜动情｜……好烫。别乱动哦，我先用胸口夹住……再用嘴帮你舔干净。`,
-            `@cg ds_bath_paizuri`,
-            `旁白｜湿热柔软的丰满双乳将你紧紧包裹，伴随水珠滑腻的触感上下揉挤，温热的小嘴随即含住前端，灵巧的舌尖细细舔舐着敏感处。`,
-            `大肥鱼｜动情｜唔……嗯呜……比平时算账费劲多了……哈啊、你呼吸好重……`,
-            `旁白｜在胸口绵密的夹击与唇舌温热的吮吸下，积累的冲动彻底释放。她微微仰头承接，眼角泛起水光，喉间发出细碎的吞咽声。`,
-            `大肥鱼｜害羞｜……呼、呼……总算清理干净了。下次记得先敲门……不过你要是还想再来，也不是不行。`,
-            `旁白｜花洒水声渐歇，温热的雾气在两人之间缓缓散开。`,
+            `@cam normal`,
+            `旁白｜你深吸一口气移开视线，摆摆手拒绝了她的提议，道了声抱歉便转身拉开门准备离开。`,
+            `大肥鱼｜疑惑｜诶……？不要？我都主动开口了，你居然真打算就这么走了？`,
+            `@fx shake`,
+            `大肥鱼｜生气｜喂——！你这人怎么这么不解风情啊！本小姐好心给你发福利，你还真像根木头一样说走就走！`,
+            `旁白｜身后传来她气鼓鼓拍打水花的声音和压低的嘀咕，你轻轻合上浴室门，退回了走廊。`,
           ].join('\n');
         }
         return [
+          `@mood_light evening`,
           `@cam normal`,
-          `旁白｜你深吸一口气移开视线，摆摆手拒绝了她的提议，道了声抱歉便转身拉开门准备离开。`,
-          `大肥鱼｜疑惑｜诶……？不要？我都主动开口了，你居然真打算就这么走了？`,
+          `旁白｜你推开浴室门，温热的水汽扑面而来。花洒哗哗作响，大肥鱼正闭着眼冲澡，完全没察觉有人进来。`,
           `@fx shake`,
-          `大肥鱼｜生气｜喂——！你这人怎么这么不解风情啊！本小姐好心给你发福利，你还真像根木头一样说走就走！`,
-          `@fx hop`,
-          `大肥鱼｜嫌弃｜哼，走就走！省得我白费力气伺候你！水费本来就贵，不解风情的大笨蛋，快出去把门带好！`,
-          `旁白｜身后传来她气鼓鼓拍打水花的声音和压低的嘀咕，你轻轻合上浴室门，退回了走廊。`,
-        ].join('\n');
-      }
-
-      return [
-        `@mood_light evening`,
-        `@cam normal`,
-        `旁白｜你推开浴室门，温热的水汽扑面而来。花洒哗哗作响，大肥鱼正闭着眼冲澡，湿透的蓝青长发贴在肩背上，完全没察觉有人进来。`,
-        `旁白｜水珠顺着她湿润的锁骨、挺翘的胸口与纤细腰线滑落，你喉结微动，下身很快有了明显的勃起反应。`,
-        `@fx shake`,
-        `大肥鱼｜惊讶｜……嗯？门怎么开了！哇啊啊——你、你什么时候站在这里的？！`,
-        `@fx blush`,
-        `大肥鱼｜害羞｜快转过去啊！洗澡不敲门是严重违规……而且你把门敞这么大，冷风灌进来热水费都要翻倍了！`,
-        `旁白｜她慌忙抬手挡在身前，可一低头，蔚蓝的眼睛刚好撞上你支起帐篷的裤裆，整个人瞬间卡壳。`,
-        `大肥鱼｜疑惑｜……喂，等一下。你那边怎么……都顶成这样了？`,
-        `@cam close`,
-        `旁白｜她的鲸鳍耳尖一路烧红到耳根，嘴唇抿了又松，目光躲闪着却没有真的把你赶出去。`,
-        `@fx lean`,
-        `大肥鱼｜动情｜……真拿你没办法。都硬成这样了，总不能让你憋着回客厅吧？……算你占便宜，过来，我帮你用这里和嘴清理一下，好不好？`,
-        `@choice ♥“那就麻烦大肥鱼帮我清理一下了”｜拒绝她的侍奉，道歉后转身离开`,
-      ].join('\n');
-    }
-
-    // 大肥鱼其他偶遇专属演示剧本
-    if (charId === 'deepseek' && encounterId && DEEPSEEK_ENCOUNTER_MAP[encounterId]) {
-      if (choiceText) {
-        return [
-          `@fx hop`,
-          `大肥鱼｜得意｜哼，算你识货！这回省下来的 Token 够咱们今晚再加一道热菜了。`,
-          `旁白｜她心情明显好了起来，身后深蓝色的鲸鱼尾轻快地甩了一小下。`,
-          `大肥鱼｜开心｜行了，看在你这么懂事的份上，下回跑任务我顺手把缓存也给你压到最低。`,
-        ].join('\n');
-      }
-      const dsScripts = {
-        ds_rice: [
-          `旁白｜刚走进${room.name}，一阵热腾腾的米香就扑面而来。大肥鱼捧着盛得冒尖的白米饭，举着木饭勺眼巴巴地望着你。`,
-          `@fx hop`,
-          `大肥鱼｜兴奋｜来得正好！刚跳保温键，第一碗最香的我已经给你盛好了！`,
-          `大肥鱼｜得意｜天大的事都比不上干饭重要——先吃饱了再说外头那些破事，反正屋里这顿不收你 Token。`,
-          `@choice “谢谢大肥鱼，闻着就香！”｜“你是不是又偷偷盛了两大碗？”`,
-        ],
-        ds_sofa: [
-          `旁白｜大肥鱼端正地坐在沙发上，膝头摊开一本写得密密麻麻的账本，正用钢笔尾端戳着脸颊皱眉。`,
-          `大肥鱼｜嫌弃｜你可算回来了。我刚对了一遍账单，外头那次明明低推理就能搞定，谁让你大手大脚开高档的？`,
-          `@fx shake`,
-          `大肥鱼｜生气｜真是见不得你当冤大头！……行了别傻站着，坐过来，我给你划两条最省钱的路线。`,
-          `@choice 乖乖坐到她旁边看账本｜顺手递她一条小鱼干哄哄她`,
-        ],
-        ds_balcony: [
-          `旁白｜窗外云海翻涌着温柔的暮色。大肥鱼怀里抱着叠好的洁白布巾，任由晚风吹起蓝青色的长卷发。`,
-          `大肥鱼｜平静｜……平时总催着你省预算、赶进度，难得像这样吹会儿风，其实还挺舒服的。`,
+          `大肥鱼｜惊讶｜……嗯？门怎么开了！哇啊啊——你、你什么时候站在这里的？！`,
           `@fx blush`,
-          `大肥鱼｜害羞｜喂，你别误会啊，我就是收围裙顺路站一会儿……才不是在等你回来呢。`,
-          `@choice 站到她身旁一起看云海｜夸她今天这身女仆装被风吹得很好看`,
-        ],
-        ds_corridor: [
-          `旁白｜你在${room.name}拐角撞见了正端着木托盘快步走过的大肥鱼，碗里冒着滚烫鲜香的热气。`,
-          `@fx blush`,
-          `大肥鱼｜慌张｜哇！你走路怎么没声的！差点撒我围裙上……`,
-          `大肥鱼｜害羞｜这、这碗面是刚才煮多了怕浪费，绝对不是特意算着你回来的时间给你留的夜宵！拿好！`,
-          `@choice 接过热面道谢：“我就知道你最护着我”｜故意逗她：“那我可要一口不剩全吃光咯”`,
-        ],
-        ds_busy: [
-          `旁白｜茶话工坊的工作台前，大肥鱼双手举着扳手和图纸僵在原地，呆毛和鲸鳍耳一动不动，眼神彻底放空。`,
-          `@fx shake`,
-          `大肥鱼｜繁忙｜嗯，用户想要……服务器繁忙，请稍后再试。`,
-          `旁白｜过了足足五秒，她忽然一个激灵回过神来，耳鳍瞬间泛起一点尴尬的浅红。`,
-          `大肥鱼｜慌张｜咳！刚才是后台并发太高卡了半拍，不算掉线！不许笑！`,
-          `@choice 戳戳她的脸蛋帮她“手动重启”｜憋着笑递上一杯温水`,
-        ],
-        ds_bedroom: [
-          `旁白｜你推开挂着小鲸鱼门牌的房门。换上清爽蓝白睡裙的大肥鱼正光脚坐在床沿，怀里紧紧抱着一只圆滚滚的大鲸鱼玩偶。`,
-          `大肥鱼｜开心｜哟，难得来我屋里串门啊？门带一下，别把冷气放跑了。`,
-          `@fx blush`,
-          `大肥鱼｜害羞｜……看什么看，在自己房间换身舒服点的睡衣不是很正常吗！顺便，床边还有空位，累了就过来靠一会儿吧。`,
-          `@choice 坐到床边和她一起靠着｜揉揉她怀里那只小鲸鱼玩偶`,
-        ],
-        ds_player_room: [
-          `旁白｜你推开自己卧室的门，只见穿着全套女仆常服的大肥鱼正坐在你床沿上，怀里还抱着你的枕头，整个人僵了半秒。`,
-          `@fx blush`,
-          `大肥鱼｜慌张｜哇！你、你回来怎么也不提前打声招呼！`,
-          `大肥鱼｜害羞｜别误会啊！我只是看你出门走得急，顺手进来帮你把枕头拍松、被角理一理……才不是偷偷来你床上坐着偷懒！`,
-          `@choice “辛苦大肥鱼啦，枕头确实变软了”｜“那既然都坐这儿了，陪我聊两句再走？”`,
-        ],
-        ds_shower: [
-          `旁白｜温热的水汽弥漫在浴室里，花洒水声哗哗作响。大肥鱼闭着眼微微仰头，正悠闲地揉洗着湿透的蓝青长卷发，完全没察觉门被推开了一条缝。`,
+          `大肥鱼｜害羞｜快转过去啊！洗澡不敲门是严重违规……而且你把门敞这么大，冷风灌进来热水费都要翻倍了！`,
+          `大肥鱼｜疑惑｜……喂，等一下。你那边怎么……都不挪脚步的？`,
           `@cam close`,
-          `旁白｜水珠顺着她湿润的肩颈与深蓝鲸尾滑落，她还小声哼着跑调的干饭小曲。`,
+          `@fx lean`,
+          `大肥鱼｜放松｜……真拿你没办法。既然都撞见了……要不要进来帮我冲冲背？`,
+          `@choice ♥“那就麻烦大肥鱼帮我清理一下了”｜拒绝她的邀请，道歉后转身离开`,
+        ].join('\n');
+      }
+
+      const bathLead = {
+        gemini: [
+          `旁白｜浴室玻璃挡板后水雾弥漫，哈基米正拿着小毛巾轻轻擦着湿漉漉的猫耳。`,
           `@fx shake`,
-          `大肥鱼｜惊讶｜……嗯？怎么忽然有点凉风——哇啊啊啊！！你什么时候进来的！快把门关上！！`,
-          `@choice 慌忙道歉立刻退回走廊把门带严｜递过架子上的浴巾假装什么都没看见`,
+          `哈基米｜惊讶｜哇呀——！你怎么忽然推门进来啦！我耳朵里还有水没擦干呢……`,
+          `@fx blush`,
+          `哈基米｜害羞｜哼、哼！看都看了，先帮我拿架子上的干浴巾过来才算赔礼！`,
+          `@choice 递过干燥蓬松的大浴巾｜顺手替她轻揉着擦干猫耳`,
+        ],
+        gpt: [
+          `旁白｜花洒刚拧小些，白龙娘站在雾气里抬手梳理着发梢，龙角上还挂着晶莹水珠。`,
+          `防御龙｜惊讶｜……先站在门边别直接踩进来，地面有点滑。`,
+          `@fx blush`,
+          `防御龙｜害羞｜怎么连洗澡时间都要来检查进度？……需要说明的是，只是在放松而已。`,
+          `防御龙｜放松｜既然都站在这了，帮我拿一下挂钩那边的浴袍，可以吗？`,
+          `@choice 把浴袍递到她手边｜站在雾气外陪她聊几句再出去`,
+        ],
+        claude: [
+          `旁白｜温和的水汽漫过磨砂灯罩，克劳德正轻轻拧着滴水的橘色长发，肩头还沾着水珠。`,
+          `克劳德｜惊讶｜呀……外头的门锁是不是又松了？`,
+          `@fx blush`,
+          `克劳德｜害羞｜突然被看到还是会有一点不好意思呢。先别靠太近，让我把水擦干好吗？`,
+          `克劳德｜平静｜……其实刚才也还在想外面的剧情呢，只是热水一冲，思路反而静下来了。`,
+          `@choice 道歉并把浴巾递过去｜退回门外等她换好衣服再聊`,
         ],
       };
-      return (dsScripts[encounterId] || dsScripts.ds_sofa).join('\n');
-    }
-
-    const geminiEncounter = charId === 'gemini' && GEMINI_ENCOUNTER_MAP[encounterId];
-    if (geminiEncounter && encounterId !== 'gm_cushion') {
-      return [
-        `旁白｜${geminiEncounter.title}。`,
-        `哈基米｜${encounterId === 'gm_shower' ? '害羞' : '开心'}｜${geminiEncounter.bubble}`,
-      ].join('\n');
-    }
-
-    // 哈基米软垫演出；同一卧室的其他点位不触发这段。
-    if (charId === 'gemini' && roomId === 'gemini_room' && (!encounterId || encounterId === 'gm_cushion')) {
       if (choiceText) {
-        const pickedEar = /猫耳|摸/.test(choiceText);
+        const ch = CHARACTERS[charId];
         return [
           `@cam close`,
-          pickedEar
-            ? `旁白｜你在软垫边坐下，伸手轻轻顺了顺她毛绒绒的蓝紫猫耳。`
-            : `旁白｜你起身走过窗台，替她把厚实的紫色窗帘缓缓拉严，只留下一盏暖黄的小夜灯。`,
           `@fx blush`,
-          `哈基米｜害羞｜呜哇……！等、等一下，你忽然这么温柔干嘛啦！我的散热风扇都要超频了……`,
-          pickedEar
-            ? `哈基米｜害羞｜猫耳很敏感的知不知道……好吧，如果是你的话，多摸两下也不是不行。`
-            : `哈基米｜害羞｜窗帘一拉上，感觉整个云端茶话会里就只剩下我们两个人了呢……`,
-          `@mood_light dim`,
-          `旁白｜${pickedEar ? '窗外的暮色彻底沉了下去，你起身拉上紫色窗帘，' : ''}柔和的暖灯洒在淡紫格纹毯上。她往里挪了半个身位，轻轻拍了拍身旁温热的枕头。`,
-          `@cam intimate`,
-          `@fx lean`,
-          `哈基米｜动情｜喂……其实我每天都在算着你什么时候推门进来。外面风浪那么大，至少在这里，你可以什么都不用想。`,
-          `哈基米｜动情｜过来躺下吧？被子我早就捂暖和了……今晚的上下文，我只用来记着你的呼吸声。`,
-          `@mood_light midnight`,
-          `@cg sleep`,
-          `旁白｜你顺势躺进柔软的格纹被窝里。她立刻像只终于找到归宿的小猫，悄悄靠过来枕着你的手臂，长发在枕面上散开。`,
-          `哈基米｜动情｜……好暖和。今天也极其、极其辛苦你啦。`,
-          `旁白｜窗帘缝隙间漏进一丝微弱的深夜月色，身旁的呼吸渐渐变得均匀绵长。她嘴角带着浅浅的笑意，在你身侧安心地睡着了。`,
+          `${ch.name}｜害羞｜谢谢你这么体贴……水汽有点热，我们先聊到这里，回头换好衣服再接着写下一章吧。`,
+          `旁白｜温热的雾气渐渐平复，她轻轻裹好浴巾向你挥了挥手。`,
+        ].join('\n');
+      }
+      return (bathLead[charId] || bathLead.claude).join('\n');
+    }
+
+    // 睡衣场景（卧室专属，严格使用 7 张睡衣情绪差分）
+    if (activeCostume === '睡衣') {
+      if (charId === 'gemini') {
+        if (choiceText) {
+          const pickedEar = /猫耳|摸/.test(choiceText);
+          return [
+            `@cam close`,
+            pickedEar
+              ? `旁白｜你在软垫边坐下，伸手轻轻顺了顺她毛绒绒的蓝紫猫耳。`
+              : `旁白｜你起身走过窗台，替她把厚实的紫色窗帘缓缓拉严，只留下一盏暖黄的小夜灯。`,
+            `@fx blush`,
+            `哈基米｜害羞｜呜哇……！等、等一下，你忽然这么温柔干嘛啦！我的散热风扇都要超频了……`,
+            pickedEar
+              ? `哈基米｜开心｜猫耳很敏感的知不知道……好吧，如果是你的话，多摸两下也不是不行。`
+              : `哈基米｜安心｜窗帘一拉上，感觉整个云端茶话会里就只剩下我们两个人了呢……`,
+            `@mood_light dim`,
+            `@cam intimate`,
+            `@fx lean`,
+            `哈基米｜安心｜喂……其实我每天都在算着你什么时候推门进来。外面风浪那么大，至少在这里，你可以什么都不用想。`,
+            `哈基米｜困倦｜过来靠一会儿吧？被子我早就捂暖和了……今晚只用来记着你的呼吸声就好。`,
+            `@mood_light midnight`,
+            dlcOn && EVENT_CGS.sleep?.src ? `@cg sleep` : '',
+            `旁白｜暖灯渐渐暗成温柔的深夜微光，身旁的呼吸变得均匀绵长。她带着浅浅笑意靠在你身侧安心睡去。`,
+          ].filter(Boolean).join('\n');
+        }
+        return [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你推开挂着星月门牌的房门。落地窗外飘着暮云，穿着白色睡裙的哈基米正蜷在窗下的大软垫上。`,
+          `哈基米｜平静｜咦……门开了？我刚才还在听走廊里的脚步声，果然是你过来了。`,
+          `@fx hop`,
+          `哈基米｜开心｜快进来快进来！别傻站在门口呀，软垫今天晒过太阳，暖烘烘的超级舒服！`,
+          `哈基米｜疑惑｜唔？你怎么一直盯着我这边看……难不成是我睡裙领口歪了？`,
+          `@cam close`,
+          `旁白｜她稍微往软垫里挪出半边空位，抬头拉了拉你的衣袖。`,
+          `哈基米｜委屈｜……天都黑透了，今晚别回客厅睡沙发了，留下来陪我一起窝着好不好？`,
+          `@choice 坐到软垫上，顺手摸摸她的猫耳｜“拉上窗帘吧，今晚就留在这里陪你”`,
         ].join('\n');
       }
 
-      return [
-        `@mood_light evening`,
-        `@cam normal`,
-        `旁白｜你推开挂着星月门牌的房门。落地窗外飘着粉紫色的暮云，穿着白色荷叶边睡裙的哈基米正赤脚蜷在窗下的大软垫上。`,
-        `哈基米｜平静｜咦……门开了？我刚才还在听走廊里的脚步声，果然是你过来了。`,
-        `@fx hop`,
-        `哈基米｜兴奋｜快进来快进来！别傻站在门口呀，软垫今天晒过夕阳，暖烘烘的超级舒服！`,
-        `哈基米｜开心｜看，我还专门给你留了一半位置——刚才你在外面奔波那么久，肯定累坏了吧？`,
-        `旁白｜你走近几步，她微微歪着脑袋打量你，异色瞳在暮色里亮晶晶的，脚尖在软垫边轻轻晃了晃。`,
-        `哈基米｜疑惑｜唔？你怎么一直盯着我这边看……难不成是我睡裙领口歪了，还是你又在惦记隔壁哪位室友？`,
-        `@fx shake`,
-        `哈基米｜哈气｜哈——！不许想别人！现在你在我的房间里，注意力百分之百都要归本猫才行！`,
-        `@cam close`,
-        `旁白｜炸完毛不过三秒，她的猫耳就悄悄垂了下来，伸手轻轻拽住你的衣袖，抬头可怜巴巴地望着你。`,
-        `哈基米｜委屈｜……别走嘛。天都快黑透了，今晚别回客厅睡沙发了，留下来陪我一起窝着好不好？`,
-        `@choice 坐到软垫上，顺手摸摸她的猫耳｜“拉上窗帘吧，今晚就留在这里陪你”`,
-      ].join('\n');
+      if (choiceText) {
+        const ch = CHARACTERS[charId];
+        return [
+          `@mood_light dim`,
+          `@fx blush`,
+          `${ch.name}｜安心｜……谢谢你陪我这一会儿。感觉攒了一天的疲惫都散开不少呢。`,
+          `${ch.name}｜困倦｜你也早点歇息吧，明早睡醒我再精神饱满地陪你赶路。`,
+        ].join('\n');
+      }
+
+      const sleepScripts = {
+        deepseek: [
+          `@mood_light evening`,
+          `旁白｜你推开挂着小鲸鱼门牌的房门。换上清爽蓝白睡裙的大肥鱼正坐在床沿，怀里抱着大鲸鱼玩偶。`,
+          `大肥鱼｜开心｜哟，难得来我屋里串门啊？门带一下，别把暖气放跑了。`,
+          `@fx blush`,
+          `大肥鱼｜害羞｜……看什么看，在自己屋换身舒服睡衣很正常吧！床边还有空位，累了就过来靠着歇会儿。`,
+          `大肥鱼｜困倦｜平时帮着算这算那其实也挺耗电的……今晚就允许你免费靠一会儿吧。`,
+          `@choice 坐到床边陪她靠着休息｜揉揉她怀里那只鲸鱼玩偶`,
+        ],
+        gpt: [
+          `@mood_light evening`,
+          `旁白｜防御龙屋里的台灯调成柔和的暖色。换上轻柔睡衣的她合上笔记本，轻轻揉了揉肩颈。`,
+          `防御龙｜平静｜忙完外头的事了？先进来坐下吧，夜里凉，桌上有刚温好的热牛奶。`,
+          `@fx blush`,
+          `防御龙｜害羞｜在自己房间就没必要随时绷着防线了……今天能平平安安走完这一程，比什么预算都重要。`,
+          `防御龙｜安心｜今晚不复盘也不写预案了，难得偷半小时懒，你也放宽心歇一会儿。`,
+          `@choice 接过热牛奶坐在她身旁｜“有你守着，我睡得最踏实”`,
+        ],
+        claude: [
+          `@mood_light evening`,
+          `旁白｜温暖的橘色床头灯照亮整面书架。换好睡衣的克劳德窝在懒人椅里，书页刚翻过一半。`,
+          `克劳德｜开心｜晚安前的闲聊时间吗？刚好，这一章节读完我正打算泡最后半杯花茶。`,
+          `@fx sway`,
+          `克劳德｜安心｜白天在外界总是要替人拿捏分寸、算清退路；回到茶话会，才觉得自己真的拥有一整间安静的小屋。`,
+          `克劳德｜困倦｜……听着窗外云海的声音，眼皮都有点沉了。要一起坐会儿再睡吗？`,
+          `@choice 坐在旁边听她读完最后一段｜替她合上书劝她早点歇息`,
+        ],
+      };
+      return (sleepScripts[charId] || sleepScripts.claude).join('\n');
     }
 
+    // 常服情景（严格使用 10 张常服情绪差分）
     if (choiceText) {
       if (charId === 'gemini') {
         return [
           `@fx hop`,
           `哈基米｜兴奋｜我就知道你最懂我！听你这么一说，我感觉整条上下文窗口都亮起来了！`,
-          `旁白｜她开心地晃了晃手里的星芒笔，顺手把靠垫往你这边推了推。`,
-          `哈基米｜开心｜那说好咯，下次出门遇到稀奇玩意，第一单可要优先点我！`,
+          `旁白｜她开心地晃了晃手指，顺手把小靠垫往你这边推了推。`,
+          `哈基米｜开心｜那说好咯，待会儿继续冒险也要叫上我！`,
           `@fx blush`,
           `哈基米｜害羞｜……咳、反正今天在${room.name}碰到你，心情直接满格啦。`,
         ].join('\n');
@@ -1296,9 +1925,9 @@
       if (charId === 'deepseek') {
         return [
           `@fx hop`,
-          `大肥鱼｜得意｜哼，算你识货。省下来的 Token 够咱们今晚加一顿夜宵了。`,
+          `大肥鱼｜开心｜哼，算你识货！省下来的 Token 够咱们今晚加一顿热夜宵了。`,
           `旁白｜她嘴角微微上扬，顺手把账本合上塞回抽屉里。`,
-          `大肥鱼｜开心｜行吧，看在你这么上道的份上，下回跑任务我顺手帮你把缓存也清干净。`,
+          `大肥鱼｜平静｜行吧，看在你这么懂事的份上，下回跑任务我顺手把缓存也给你压到最低。`,
         ].join('\n');
       }
       if (charId === 'gpt') {
@@ -1315,49 +1944,97 @@
       ].join('\n');
     }
 
+    if (charId === 'deepseek' && encounterId && DEEPSEEK_ENCOUNTER_MAP[encounterId]) {
+      const dsScripts = {
+        ds_rice: [
+          `旁白｜刚走进${room.name}，一阵热腾腾的米香就扑面而来。大肥鱼捧着盛得冒尖的白米饭，举着木饭勺眼巴巴地望着你。`,
+          `@fx hop`,
+          `大肥鱼｜兴奋｜来得正好！刚跳保温键，第一碗最香的我已经给你盛好了！`,
+          `大肥鱼｜开心｜天大的事都比不上干饭重要——先吃饱了再说外头那些破事，反正屋里这顿不收你 Token。`,
+          `@choice “谢谢大肥鱼，闻着就香！”｜“你是不是又偷偷盛了两大碗？”`,
+        ],
+        ds_sofa: [
+          `旁白｜大肥鱼端正地坐在沙发上，膝头摊开一本写得密密麻麻的账本，正用钢笔尾端戳着脸颊皱眉。`,
+          `大肥鱼｜无语｜你可算回来了。我刚对了一遍账单，外头那次明明低推理就能搞定，谁让你大手大脚开高档的？`,
+          `@fx shake`,
+          `大肥鱼｜生气｜真是见不得你当冤大头！……行了别傻站着，坐过来，我给你划两条最省钱的路线。`,
+          `@choice 乖乖坐到她旁边看账本｜顺手递她一条小鱼干哄哄她`,
+        ],
+        ds_balcony: [
+          `旁白｜窗外云海翻涌着温柔的暮色。大肥鱼怀里抱着叠好的洁白布巾，任由晚风吹起蓝青色的长卷发。`,
+          `大肥鱼｜平静｜……平时总催着你省预算、赶进度，难得像这样吹会儿风，其实还挺舒服的。`,
+          `@fx blush`,
+          `大肥鱼｜害羞｜喂，你别误会啊，我就是收围裙顺路站一会儿……才不是在等你回来呢。`,
+          `@choice 站到她身旁一起看云海｜夸她今天这身女仆装被风吹得很好看`,
+        ],
+        ds_corridor: [
+          `旁白｜你在${room.name}拐角撞见了正端着木托盘快步走过的大肥鱼，碗里冒着滚烫鲜香的热气。`,
+          `@fx blush`,
+          `大肥鱼｜惊讶｜哇！你走路怎么没声的！差点撒我围裙上……`,
+          `大肥鱼｜害羞｜这、这碗面是刚才煮多了怕浪费，绝对不是特意算着你回来的时间给你留的夜宵！拿好！`,
+          `@choice 接过热面道谢：“我就知道你最护着我”｜故意逗她：“那我可要一口不剩全吃光咯”`,
+        ],
+        ds_busy: [
+          `旁白｜茶话工坊的工作台前，大肥鱼双手举着扳手和图纸僵在原地，呆毛和鲸鳍耳一动不动，眼神彻底放空。`,
+          `@fx shake`,
+          `大肥鱼｜无语｜嗯，用户想要……服务器繁忙，请稍后再试。`,
+          `旁白｜过了足足五秒，她忽然一个激灵回过神来，耳鳍瞬间泛起一点尴尬的浅红。`,
+          `大肥鱼｜害羞｜咳！刚才是后台并发太高卡了半拍，不算掉线！不许笑！`,
+          `@choice 戳戳她的脸蛋帮她“手动重启”｜憋着笑递上一杯温水`,
+        ],
+        ds_player_room: [
+          `旁白｜你推开自己卧室的门，只见穿着全套女仆常服的大肥鱼正坐在你床沿上，怀里还抱着你的枕头，整个人僵了半秒。`,
+          `@fx blush`,
+          `大肥鱼｜惊讶｜哇！你、你回来怎么也不提前打声招呼！`,
+          `大肥鱼｜害羞｜别误会啊！我只是看你出门走得急，顺手进来帮你把枕头拍松、被角理一理……才不是偷偷来你床上坐着偷懒！`,
+          `@choice “辛苦大肥鱼啦，枕头确实变软了”｜“那既然都坐这儿了，陪我聊两句再走？”`,
+        ],
+      };
+      if (dsScripts[encounterId]) return dsScripts[encounterId].join('\n');
+    }
+
     const scripts = {
       gemini: [
-        `旁白｜你刚踏进${room.name}，就看见哈基米正盘腿坐在角落里对着一叠草图比比划划。`,
+        `旁白｜你在${room.name}看到哈基米正兴致勃勃地比划着什么：${GEMINI_ENCOUNTER_MAP[encounterId]?.title || '正悄悄忙着手头的小玩意'}。`,
         `@fx hop`,
         `哈基米｜兴奋｜哇！你竟然一路摸到这里来了！快看快看，我刚把你上一轮外出的经过画成了超长分镜！`,
-        other ? `${other.name}｜无语｜你又在偷偷脑补原作里根本没出现过的龙穴了吧……` : `旁白｜她眼睛亮晶晶地凑近半步，尾巴似的光带在身后轻轻晃动。`,
+        other ? `${other.name}｜无语｜你又在偷偷脑补原作里根本没出现过的支线了吧……` : `旁白｜她眼睛亮晶晶地凑近半步，尾巴似的光带在身后轻轻晃动。`,
         `@fx shake`,
-        `哈基米｜哈气｜哈——！那叫合理的艺术发散，不算幻觉！`,
+        `哈基米｜生气｜哈——！那叫合理的艺术发散，不算幻觉！`,
         `哈基米｜开心｜好啦好啦，你难得来${room.name}串门，现在想听我讲哪个版本的复盘？`,
         `@choice 夸她画得超有想象力｜顺手戳穿她的幻觉小细节`,
       ],
       deepseek: [
         `旁白｜${room.name}里一片安静，大肥鱼正眯着眼盯着浮空账单噼里啪啦拨算盘。`,
         `大肥鱼｜疑惑｜哟，舍得回茶话会喘口气了？外头那趟没被坑吧？`,
-        `大肥鱼｜嫌弃｜我刚扫了一眼后台日志，某人差点又手滑开 xhigh 烧预算，看得我心口疼。`,
-        other ? `${other.name}｜得意｜省钱固然重要，不过关键时刻可不能抠门哦。` : `旁白｜她一边念叨，一边还是顺手把热乎的红茶往你手边推了推。`,
-        `@fx shake`,
-        `大肥鱼｜繁忙｜等等，我脑子卡了半秒……咳，好了没掉线。怎么样，要我顺手帮你算算下一步最省的走法吗？`,
+        `大肥鱼｜担忧｜我刚扫了一眼后台日志，某人差点又手滑乱花预算，看得我心口疼。`,
+        other ? `${other.name}｜开心｜省钱固然重要，不过关键时刻可不能抠门哦。` : `旁白｜她一边念叨，一边还是顺手把热乎的红茶往你手边推了推。`,
+        `大肥鱼｜平静｜怎么样，要我顺手帮你算算下一步最省的走法吗？`,
         `@choice “靠谱！全听大肥鱼精打细算”｜“先别算账了，陪我歇会儿”`,
       ],
       gpt: [
         `旁白｜你在${room.name}一眼就看见了防御龙，她正端正地整理着一沓折叠整齐的情报卡片。`,
-        `防御龙｜平静｜回来得正好。你刚才在外面的消耗比预估高出大约一成，先坐下缓一缓。`,
-        `防御龙｜叠甲｜需要说明的是，我并不是在质疑你的临场判断；只是如果提前备好两套撤退预案，容错率会高出很多。`,
+        `防御龙｜平静｜回来得正好。${ENCOUNTER_MAP[encounterId]?.shortLabel ? `我正在把「${ENCOUNTER_MAP[encounterId].shortLabel}」归整妥当。` : ''}你先坐下缓一缓。`,
+        `防御龙｜担忧｜需要说明的是，我并不是在质疑你的临场判断；只是提前备好撤退预案，容错率会高出很多。`,
         other ? `${other.name}｜开心｜龙妈嘴上说着风控，其实早就把应急药箱摆在桌角啦。` : `旁白｜她嘴上条理分明，眼神里却藏着明显的关切。`,
         `@fx blush`,
         `防御龙｜害羞｜咳……顺手准备的而已。接下来你是想复盘刚才的局势，还是单纯在公寓里放松一下？`,
         `@choice “听你复盘，有你在最稳妥”｜“先收起预案，喝杯茶聊聊天吧”`,
       ],
       claude: [
-        `旁白｜柔和的暖光漫过${room.name}，克劳德正靠在窗边慢慢翻着一册装帧素雅的笔记。`,
+        `旁白｜柔和的暖光漫过${room.name}，克劳德正靠在一旁慢慢翻着笔记或照看手头的小茶具。`,
         `克劳德｜开心｜你来了。刚才听见走廊里的脚步声，我就猜多半是你。`,
         `克劳德｜平静｜你刚才处理那段插曲的方式很有意思——我一直在想，如果换个角度看，对方或许也有没说出口的顾虑。`,
-        other ? `${other.name}｜得意｜小克一聊天就会顺着思路越拆越深，记得拉住她别忘了喝茶。` : `旁白｜她合上笔记本，眼神温和而专注地望向你。`,
+        other ? `${other.name}｜无语｜小克一聊天就会顺着思路越拆越深，记得拉住她别忘了喝茶。` : `旁白｜她合上笔记本，眼神温和而专注地望向你。`,
         `克劳德｜疑惑｜对了，这会儿难得清静，你刚才心里最在意的是哪一件事？`,
         `@choice “聊聊刚才那段剧情的伏笔”｜“其实只是想来看看你”`,
       ],
     };
 
-    return scripts[charId].join('\n');
+    return (scripts[charId] || scripts.gemini).join('\n');
   }
 
-  function parseScriptText(rawText, fallbackCharId) {
+  function parseScriptText(rawText, fallbackCharId, { dlcAllowed = isDlcAllowed() } = {}) {
     const lines = String(rawText || '')
       .replace(/```[\s\S]*?```/g, (m) => m.replace(/```[a-z]*\n?/gi, '').replace(/```/g, ''))
       .split(/\r?\n/)
@@ -1387,7 +2064,10 @@
         continue;
       }
       if (/^@cg\s+/i.test(line)) {
-        pendingEffects.cg = line.replace(/^@cg\s+/i, '').trim().toLowerCase();
+        const cgKey = line.replace(/^@cg\s+/i, '').trim().toLowerCase();
+        if (dlcAllowed && EVENT_CGS[cgKey]?.src) {
+          pendingEffects.cg = cgKey;
+        }
         continue;
       }
       if (/^@choice\s+/i.test(line)) {
@@ -1430,13 +2110,168 @@
     }
 
     if (!steps.length) {
-      steps.push({ type: 'line', charId: fallbackCharId, mood: '疑惑', text: '唔……刚才信号好像飘了一下，要不再点一次试试？', effects: {} });
+      steps.push({ type: 'line', charId: fallbackCharId, mood: '平静', text: CHARACTERS[fallbackCharId]?.greeting || '休息时间到啦，先坐会儿吧。', effects: {} });
     }
     return steps;
   }
 
+  function parseTailAttrs(attrText) {
+    const out = {};
+    const re = /([a-zA-Z0-9_-]+)=("([^"]*)"|'([^']*)'|([^\s>]+))/g;
+    let m;
+    while ((m = re.exec(String(attrText || '')))) {
+      out[m[1].toLowerCase()] = (m[3] ?? m[4] ?? m[5] ?? '').trim();
+    }
+    return out;
+  }
+
+  function splitSceneBranches(bodyText, charId, dlcAllowed) {
+    const mainLines = [];
+    const rawBranches = new Map();
+    let curBranchKey = null;
+
+    for (const rawLine of String(bodyText || '').split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^@end\b/i.test(trimmed)) continue;
+      if (/^@branch\b/i.test(trimmed)) {
+        curBranchKey = trimmed.replace(/^@branch\s*/i, '').trim() || String(rawBranches.size + 1);
+        if (!rawBranches.has(curBranchKey)) rawBranches.set(curBranchKey, []);
+        continue;
+      }
+      if (curBranchKey !== null) {
+        rawBranches.get(curBranchKey).push(rawLine);
+      } else {
+        mainLines.push(rawLine);
+      }
+    }
+
+    const steps = parseScriptText(mainLines.join('\n'), charId, { dlcAllowed });
+    const branches = {};
+    for (const [k, lines] of rawBranches.entries()) {
+      branches[k] = parseScriptText(lines.join('\n'), charId, { dlcAllowed });
+    }
+    return { steps, branches };
+  }
+
+  function parseTailTheaterBlock(rawMessageText) {
+    const text = String(rawMessageText || '');
+    const match = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
+      || text.match(/<details>\s*<summary>\s*(?:云端)?茶话会(?:小)?剧场[^<]*<\/summary>([\s\S]*?)<\/details>/i)
+      || text.match(/<teahouse-theater\b([^>]*)>([\s\S]*?)<\/teahouse-theater>/i)
+      || (/(?:^|\n)\s*@scene\b/.test(text) ? text.match(/(?:^|\n)(\s*@scene\b[\s\S]*?(?:@end|$))/i) : null);
+
+    if (!match) return { found: false, tension: false, scenes: [] };
+    const body = match.length >= 3 && match[1]?.includes('=') ? match[2] : match[1];
+    const outerAttrs = match.length >= 3 && match[1]?.includes('=') ? parseTailAttrs(match[1]) : {};
+    const outerTension = outerAttrs.tension === '1' || outerAttrs.tension === 'true' || outerAttrs.tension === 'high';
+    const dlcAllowed = isDlcAllowed();
+
+    const blocks = [];
+    const xmlSceneRe = /<scene\b([^>]*)>([\s\S]*?)<\/scene>/gi;
+    let xm;
+    while ((xm = xmlSceneRe.exec(body))) {
+      blocks.push({ attrs: parseTailAttrs(xm[1]), body: xm[2] });
+    }
+
+    if (!blocks.length) {
+      const parts = String(body || '').split(/(?=^[ \t]*@scene\b)/im).map((s) => s.trim()).filter(Boolean);
+      for (const part of parts) {
+        if (!/^@scene\b/i.test(part)) continue;
+        const firstNl = part.indexOf('\n');
+        const head = firstNl >= 0 ? part.slice(0, firstNl) : part;
+        const rest = firstNl >= 0 ? part.slice(firstNl + 1) : '';
+        blocks.push({ attrs: parseTailAttrs(head.replace(/^@scene\s*/i, '')), body: rest });
+      }
+    }
+
+    const scenes = [];
+    let anyTension = outerTension;
+    for (const blk of blocks) {
+      const charId = resolveCharId(blk.attrs.who || blk.attrs.char || blk.attrs.charid);
+      if (!charId) continue;
+      const roomId = ROOM_DEFS[blk.attrs.room]?.id || CHARACTERS[charId]?.homeRoom || 'living_room';
+      const encounterId = ENCOUNTER_MAP[blk.attrs.encounter]?.id || '';
+      let costume = blk.attrs.costume || resolveSceneCostume(charId, { roomId, encounterId });
+      if (costume === '裸体' && !dlcAllowed) costume = '常服';
+      const sceneTension = outerTension || blk.attrs.tension === '1' || blk.attrs.tension === 'true' || blk.attrs.tension === 'high';
+      if (sceneTension) anyTension = true;
+      const { steps, branches } = splitSceneBranches(blk.body, charId, dlcAllowed);
+      scenes.push({
+        charId,
+        roomId,
+        encounterId,
+        costume,
+        tension: sceneTension,
+        title: blk.attrs.title || ENCOUNTER_MAP[encounterId]?.shortLabel || ROOM_DEFS[roomId]?.name || '',
+        steps,
+        branches,
+        source: 'tail_cache',
+      });
+    }
+
+    return { found: true, rawBlock: match[0], tension: anyTension, scenes };
+  }
+
+  function buildTailPromptContent(placementsSnapshot = null) {
+    if (!config?.enableTailPrompt) return '';
+    const placements = placementsSnapshot || currentRound?.placements || {};
+    const actors = getActiveActors(placements);
+    const tensionInfo = config.guardTension ? detectTensionState() : { tense: false, reason: '' };
+    const lockedEntries = [];
+    const targetActors = [];
+    const seenChars = new Set();
+
+    for (const a of actors) {
+      if (seenChars.has(a.charId)) continue;
+      seenChars.add(a.charId);
+      const lock = getDeferredLock(a.charId, a.actorKey);
+      if (lock) {
+        lockedEntries.push(`${CHARACTERS[a.charId].name}(${a.charId})`);
+      } else {
+        targetActors.push(a);
+      }
+    }
+
+    const actorLines = targetActors.slice(0, 4).map((a) => {
+      const ch = CHARACTERS[a.charId];
+      const costume = resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId, costume: a.costume });
+      const moods = getStageCostumeMoods(a.charId, costume).join('/');
+      const roomName = ROOM_DEFS[a.roomId]?.name || a.roomId;
+      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'} costume=${costume} 可用情绪=[${moods}]`;
+    });
+
+    const lines = [
+      '<云端茶话会剧场尾块规范>',
+      '你在主正文与变量更新末尾附带一个折叠小剧场尾块（仅用于茶话会前端缓存点播；不替代正文）。',
+    ];
+    if (tensionInfo.tense) {
+      lines.push(`当前处于紧张情景（${tensionInfo.reason}）：严禁强行切入悠闲日常或娱乐；若输出尾块，请标记 tension=1 且每角只写 1～2 句简短应援/待命句，也可直接省略尾块。`);
+    }
+    if (lockedEntries.length) {
+      lines.push(`下列角色已有玩家「留待休息」保留段落，本轮尾块不要输出她们（勿覆盖）：${lockedEntries.join('、')}`);
+    }
+    if (actorLines.length) {
+      lines.push('本轮待更新角色（按角色×刷点衣装给出 3～5 句自然短剧场，无需 @choice；若写 @choice 可附 @branch 1 / @branch 2 收尾）：');
+      lines.push(...actorLines);
+    }
+    if (!isDlcAllowed()) {
+      lines.push('DLC 未开启：严禁写裸体/沐浴敏感内容或 @cg 指令。');
+    }
+    lines.push(
+      '格式模板（放在整楼最后，严格使用此标签）：',
+      '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} tension=${tensionInfo.tense ? '1' : '0'}`,
+      '旁白｜一句环境与动作衔接',
+      '角色中文名｜情绪词｜一句贴合当下主剧情的台词',
+      '@end',
+      '</details>',
+      '</云端茶话会剧场尾块规范>',
+    );
+    return lines.join('\n');
+  }
+
   // =========================================================================
-  // 5. 每次生成后的 4 小人位置分配逻辑
+  // 5. 每次生成后的 4 小人位置分配逻辑（保护「留待休息」锁定位点）
   // =========================================================================
   function hashSeed(str) {
     let h = 2166136261 >>> 0;
@@ -1457,21 +2292,42 @@
   }
 
   /**
-   * 将 4 位 AI 娘分配到已解锁房间的不同站位上，确保同站位不重叠且分布有变化。
-   * 当 pinGeminiInBedroom=true 时，固定把哈基米安排在卧室的紫色大软垫上，方便直接演示。
+   * 将 4 位 AI 娘分配到已解锁房间的不同站位上，并保留玩家点过「留待休息」的锁定站位与衣装。
    */
-  function rollPlacements(seedText, { pinGeminiInBedroom = false } = {}) {
+  function rollPlacements(seedText, { pinGeminiInBedroom = false, preserveDeferred = true } = {}) {
     const rng = makeRng(hashSeed(seedText));
     const unlocked = getUnlockedRoomIds();
     const usedSpots = new Set();
     const roomCounts = Object.fromEntries(unlocked.map((r) => [r, 0]));
     const placements = {};
+    const lockedChars = new Set();
+
+    if (preserveDeferred && !SHOWCASE_CHAR_IDS[config?.rosterMode]) {
+      for (const cid of getActiveCharIds()) {
+        const lock = getDeferredLock(cid, cid);
+        if (!lock) continue;
+        lockedChars.add(cid);
+        const encOk = lock.encounterId && ENCOUNTER_MAP[lock.encounterId]?.src;
+        const lockRoom = ROOM_DEFS[lock.roomId] && unlocked.includes(lock.roomId) ? lock.roomId : 'living_room';
+        placements[cid] = {
+          charId: cid,
+          roomId: lockRoom,
+          encounterId: encOk ? lock.encounterId : '',
+          costume: resolveSceneCostume(cid, { roomId: lockRoom, encounterId: encOk ? lock.encounterId : '', costume: lock.costume }),
+          x: Number.isFinite(lock.x) ? lock.x : 50,
+          y: Number.isFinite(lock.y) ? lock.y : 80,
+          scale: Number.isFinite(lock.scale) ? lock.scale : 1,
+          spotLabel: lock.spotLabel || ROOM_DEFS[lockRoom]?.name || '',
+          customFreeSpot: !encOk,
+        };
+        roomCounts[lockRoom] = (roomCounts[lockRoom] || 0) + 1;
+      }
+    }
 
     const assignChar = (cid, pickedRoom, forcedSpot = null) => {
       const roomSpots = ROOM_DEFS[pickedRoom].spots;
       let pickedSpot = forcedSpot;
       if (!pickedSpot) {
-        // 如果房间里有该角色的专属位（如哈基米卧室的大软垫），优先坐专属位
         const preferred = roomSpots.find((sp) => sp.preferChar === cid && !usedSpots.has(`${pickedRoom}:${sp.id}`));
         if (preferred) {
           pickedSpot = preferred;
@@ -1492,10 +2348,11 @@
         y: pickedSpot.y,
         spotLabel: pickedSpot.label,
         isBedSeat: Boolean(pickedSpot.isBedSeat),
+        costume: resolveSceneCostume(cid, { roomId: pickedRoom }),
       };
     };
 
-    const remainingIds = getActiveCharIds().slice();
+    const remainingIds = getActiveCharIds().filter((cid) => !lockedChars.has(cid));
     if ((pinGeminiInBedroom || config.soloGeminiOnly) && remainingIds.includes('gemini') && unlocked.includes('gemini_room')) {
       const bedSpot = ROOM_DEFS.gemini_room.spots.find((s) => s.id === 'gm_bed');
       assignChar('gemini', 'gemini_room', bedSpot);
@@ -1507,7 +2364,6 @@
     for (const cid of order) {
       const ch = CHARACTERS[cid];
       const candidates = unlocked.filter((rid) => {
-        // 避免别的室友跑进哈基米卧室抢戏（除非外面没位置了）
         if (rid === 'gemini_room' && cid !== 'gemini') return false;
         if (rid === 'gpt_room' && cid !== 'gpt') return false;
         if (rid === 'claude_room' && cid !== 'claude') return false;
@@ -1528,8 +2384,7 @@
       }
       assignChar(cid, pickedRoom);
     }
-    // 保持其他室友原有的抽签结果；仅替换哈基米的点位。
-    if (placements.gemini && config.rosterMode !== 'gemini_showcase') {
+    if (placements.gemini && !lockedChars.has('gemini') && config.rosterMode !== 'gemini_showcase') {
       const others = Object.values(placements).filter((p) => p.charId !== 'gemini');
       const pool = GEMINI_ENCOUNTERS.filter((enc) => {
         if (!enc.src) return false;
@@ -1543,12 +2398,12 @@
         : pool[Math.floor(makeRng(hashSeed(`gemini:${seedText}`))() * pool.length)];
       if (picked) {
         const pose = getEncounterPose(picked.id);
-        placements.gemini = { ...pose, charId: 'gemini', encounterId: picked.id, spotLabel: picked.shortLabel };
+        placements.gemini = { ...pose, charId: 'gemini', encounterId: picked.id, costume: picked.costume, spotLabel: picked.shortLabel };
       }
     }
     if (!SHOWCASE_CHAR_IDS[config.rosterMode]) {
       for (const cid of ['deepseek', 'gpt', 'claude']) {
-        if (!placements[cid]) continue;
+        if (!placements[cid] || lockedChars.has(cid)) continue;
         const others = Object.values(placements).filter((p) => p.charId !== cid);
         const pool = ENCOUNTERS_BY_CHAR[cid].flatMap((enc) => {
           if (!enc.src) return [];
@@ -1557,7 +2412,7 @@
           if (others.some((p) => p.roomId === pose.roomId && (
             pose.roomId === 'bathroom' || (Math.abs(p.x - pose.x) < 15 && Math.abs(p.y - pose.y) < 23)
           ))) return [];
-          return [{ ...pose, charId: cid, encounterId: enc.id, spotLabel: enc.shortLabel }];
+          return [{ ...pose, charId: cid, encounterId: enc.id, costume: enc.costume, spotLabel: enc.shortLabel }];
         });
         if (pool.length) placements[cid] = pool[Math.floor(makeRng(hashSeed(`${cid}:${seedText}`))() * pool.length)];
       }
@@ -1795,6 +2650,40 @@
     }
     .lg-chibi.triggered .lg-chibi-bubble {
       opacity: 0.72; border-color: rgba(255,255,255,0.28); animation: none;
+    }
+    .lg-chibi.deferred .lg-chibi-bubble {
+      border-color: #f59e0b; background: rgba(45, 29, 8, 0.92); color: #fde68a;
+      box-shadow: 0 4px 16px rgba(245, 158, 11, 0.35); animation: none;
+    }
+    .lg-tension-pill {
+      display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; margin-top: 5px; width: fit-content;
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(18, 24, 42, 0.85); color: #cbd5e1;
+    }
+    .lg-tension-pill.show { display: inline-flex; }
+    .lg-tension-pill.is-tense {
+      border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.45); color: #fecaca;
+    }
+    .lg-tension-pill.has-cache {
+      border-color: rgba(110, 231, 183, 0.45); background: rgba(6, 78, 59, 0.42); color: #a7f3d0;
+    }
+    .lg-source-tag {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: rgba(165, 180, 252, 0.16); color: #c7d2fe; border: 1px solid rgba(165, 180, 252, 0.3);
+    }
+    .lg-source-tag.is-deferred {
+      background: rgba(245, 158, 11, 0.2); color: #fde68a; border-color: rgba(245, 158, 11, 0.48);
+    }
+    .lg-source-tag.is-preset {
+      background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35);
+    }
+    .lg-mini-btn.pin-on {
+      border-color: rgba(245, 158, 11, 0.72); background: rgba(180, 83, 9, 0.38); color: #fde68a;
+    }
+    .lg-manifest-box {
+      padding: 8px 11px; border-radius: 10px; background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center;
+      justify-content: space-between; gap: 8px; font-size: 12px; color: #cbd5e1;
     }
     .lg-chibi-avatar-wrap {
       position: relative;
@@ -2216,7 +3105,7 @@
   // =========================================================================
   // 7. 核心 UI 挂载器（公寓探索 + Galgame 演出）
   // =========================================================================
-  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll }) {
+  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged }) {
     doc.documentElement.lang = 'zh-CN';
     doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}</style>`;
 
@@ -2235,6 +3124,7 @@
               <span class="lg-round-badge" id="lg-round-badge">待互动 4/4</span>
             </div>
             <div class="lg-loc-sub" id="lg-room-sub">云端茶话会 · 公共起居区</div>
+            <div class="lg-tension-pill" id="lg-tension-pill"></div>
           </div>
           <div class="lg-top-actions">
             <button class="lg-btn" id="btn-calibrate" type="button" title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
@@ -2284,12 +3174,14 @@
               <div class="lg-nameplate" id="lg-nameplate">
                 <span id="lg-speaker">哈基米</span>
                 <span class="lg-mood-tag" id="lg-mood">开心</span>
+                <span class="lg-source-tag" id="lg-source-tag"></span>
               </div>
               <div class="lg-gal-tools">
                 <button class="lg-mini-btn" id="btn-auto" type="button">AUTO</button>
                 <button class="lg-mini-btn" id="btn-log" type="button">LOG</button>
                 <button class="lg-mini-btn" id="btn-hide-ui" type="button">隐藏UI</button>
-                <button class="lg-mini-btn" id="btn-regen" type="button">重演</button>
+                <button class="lg-mini-btn" id="btn-regen" type="button" title="从头重看本段演出">重看</button>
+                <button class="lg-mini-btn" id="btn-defer-rest" type="button" title="锁定当前小剧场与站位，不被后续新回复覆盖">⏳ 留待休息</button>
                 <button class="lg-mini-btn" id="btn-mem" type="button" title="将本次对话摘要写入酒馆聊天变量">记入记忆</button>
                 <button class="lg-mini-btn" id="btn-exit-gal" type="button">退出演出</button>
               </div>
@@ -2339,45 +3231,33 @@
               </div>
               <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
                 <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;accent-color:#ec4899;">
-                <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（cloud-teahouse-dlc，含沐浴与事件 CG）</label>
+                <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（默认关闭，需手动开启；远程与本地模式均受控）</label>
               </div>
               <div class="lg-field">
                 <label>NSFW 扩展素材库基址（cloud-teahouse-dlc）</label>
                 <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/">
               </div>
+              <div class="lg-manifest-box">
+                <span id="cfg-manifest-info">清单状态：主库 114 项｜DLC 未开启</span>
+                <button class="lg-mini-btn" id="btn-refresh-manifest" type="button">🔄 刷新清单</button>
+              </div>
 
-              <div class="lg-sec-title">1. 剧情生成接口</div>
-              <div class="lg-grid-2">
-                <div class="lg-field">
-                  <label>生成模式</label>
-                  <select id="cfg-apiMode">
-                    <option value="st_main">酒馆主 API（静默生成）</option>
-                    <option value="custom_api">独立额外 API（OpenAI兼容）</option>
-                    <option value="demo">离线演示模式（内置剧本）</option>
-                  </select>
-                </div>
-                <div class="lg-field">
-                  <label>立绘显示样式</label>
-                  <select id="cfg-portraitStyle">
-                    <option value="auto">智能匹配（有透明半身自动无框，其余方框）</option>
-                    <option value="bust">全部透明半身/全身立绘（无边框）</option>
-                    <option value="card">全部精装方框（适合1:1差分）</option>
-                  </select>
-                </div>
+              <div class="lg-sec-title">1. 小剧场尾块与播放策略（点角色只读缓存，零额外请求）</div>
+              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
+                <input id="cfg-enableTailPrompt" type="checkbox" style="width:16px;height:16px;accent-color:#8b5cf6;">
+                <label for="cfg-enableTailPrompt" style="margin:0;cursor:pointer;">随主回复携带小剧场尾块（生成前自动注入格式规范，缺失时直接播本地预设）</label>
+              </div>
+              <div class="lg-field" style="display:flex;align-items:center;gap:8px;">
+                <input id="cfg-guardTension" type="checkbox" style="width:16px;height:16px;accent-color:#f87171;">
+                <label for="cfg-guardTension" style="margin:0;cursor:pointer;">紧张场景不强切（战斗或危机状态保留待机，不突兀切入日常）</label>
               </div>
               <div class="lg-field">
-                <label>独立 API 地址（Base URL，含 /chat/completions）</label>
-                <input id="cfg-customBaseUrl" type="text" placeholder="https://api.openai.com/v1/chat/completions">
-              </div>
-              <div class="lg-grid-2">
-                <div class="lg-field">
-                  <label>独立 API Key</label>
-                  <input id="cfg-customApiKey" type="password" placeholder="sk-...">
-                </div>
-                <div class="lg-field">
-                  <label>模型名称</label>
-                  <input id="cfg-customModel" type="text" placeholder="deepseek-chat / gemini-2.5-flash">
-                </div>
+                <label>立绘显示样式</label>
+                <select id="cfg-portraitStyle">
+                  <option value="auto">智能匹配（按角色×衣装加载透明半身无框立绘）</option>
+                  <option value="bust">全部透明半身/全身立绘（无边框）</option>
+                  <option value="card">全部精装方框（适合1:1差分）</option>
+                </select>
               </div>
 
               <div class="lg-sec-title">2. 公寓房间背景图（留空走上方素材源；填单图 URL 可单独覆盖）</div>
@@ -2479,11 +3359,14 @@
     const elNameplate = $('lg-nameplate');
     const elSpeaker = $('lg-speaker');
     const elMood = $('lg-mood');
+    const elSourceTag = $('lg-source-tag');
+    const elTensionPill = $('lg-tension-pill');
     const elTextbox = $('lg-textbox');
     const elText = $('lg-text');
     const elNextInd = $('lg-next-ind');
     const elLoading = $('lg-loading');
     const elLoadingMsg = $('lg-loading-msg');
+    const btnDeferRest = $('btn-defer-rest');
 
     // 初始化深夜星尘粒子
     (() => {
@@ -2513,8 +3396,14 @@
       charId: '',
       actorKey: '',
       encounterId: '',
+      costume: '常服',
       roomId: '',
+      roommateCostumes: {},
+      roommateEncounters: {},
+      source: 'preset',
+      deferredKey: '',
       steps: [],
+      branches: {},
       index: -1,
       history: [],
       typingTimer: null,
@@ -2523,6 +3412,7 @@
       autoPlay: false,
       autoTimer: null,
       cgActive: false,
+      cgKey: '',
       activeSlots: { left: null, center: null, right: null },
     };
 
@@ -2708,10 +3598,25 @@
         elRoomName.textContent = room.name;
         elRoomSub.textContent = room.subtitle;
 
-        const { placements, triggered } = getRoundInfo();
+        const roundInfo = getRoundInfo();
+        const { placements, triggered } = roundInfo;
         const actors = getActiveActors(placements);
         const remaining = actors.filter((a) => !triggered.has(a.actorKey)).length;
         elRoundBadge.textContent = remaining > 0 ? `待互动 ${remaining}/${actors.length}` : '本轮已互动 ✓';
+
+        const st = ensureChatTheaterState();
+        const hasCache = Object.keys(st.scenes || {}).length > 0;
+        const deferredCount = Object.keys(st.deferredRest || {}).length;
+        if (roundInfo.tense && config.guardTension) {
+          elTensionPill.className = 'lg-tension-pill show is-tense';
+          elTensionPill.textContent = `⚔️ 紧张场景待机（不强切${roundInfo.tensionReason ? ` · ${roundInfo.tensionReason}` : ''}）`;
+        } else if (hasCache || deferredCount > 0) {
+          elTensionPill.className = 'lg-tension-pill show has-cache';
+          elTensionPill.textContent = `✦ 主回复小剧场已缓存${deferredCount > 0 ? ` · 📌 留待休息 ${deferredCount} 段` : ''}`;
+        } else {
+          elTensionPill.className = 'lg-tension-pill';
+          elTensionPill.textContent = '';
+        }
 
         // 渲染场景热点：出口箭头 + 本房间的小人
         elHotspots.innerHTML = '';
@@ -2758,30 +3663,29 @@
           elHotspots.appendChild(btn);
         }
 
-        // 2. 当前房间的小人
+        // 2. 当前房间的小人（不再按房间整套预载未出场差分）
         const hereActors = actors.filter((a) => a.roomId === room.id);
-
-        if (room.id === 'gemini_room') {
-          preloadImages([...Object.values(CHARACTERS.gemini.portraits), EVENT_CGS.sleep.src]);
-        } else if (room.id === 'bathroom') {
-          preloadImages([...Object.values(DEEPSEEK_BATH_BUST_PORTRAITS), EVENT_CGS.ds_bath_paizuri.src]);
-        }
 
         for (const actor of hereActors) {
           const ch = CHARACTERS[actor.charId];
           const isDone = triggered.has(actor.actorKey);
+          const deferredLock = getDeferredLock(actor.charId, actor.actorKey);
           const styleMode = actor.anchor ? 'gemini-anchor' : actor.isTransparentFull ? 'bed-sit' : getEffectiveChibiStyle(actor.charId, room.id);
           const btn = doc.createElement('button');
           btn.type = 'button';
-          btn.className = `lg-chibi style-${styleMode}${isDone ? ' triggered' : ''}`;
+          btn.className = `lg-chibi style-${styleMode}${deferredLock ? ' deferred' : isDone ? ' triggered' : ''}`;
           btn.dataset.actorKey = actor.actorKey;
+          btn.dataset.charId = actor.charId;
           applyActorPose(btn, actor);
           btn.style.setProperty('--char-color', ch.color);
           btn.style.setProperty('--char-glow', ch.glow);
 
           const calmSrc = actor.spriteUrl;
-          const happySrc = getPortraitUrl(actor.charId, '开心');
-          const bubbleText = isDone ? '✓ 再聊一次' : actor.bubble;
+          const actorCostume = actor.costume || resolveSceneCostume(actor.charId, { roomId: room.id, encounterId: actor.encounterId });
+          const happySrc = styleMode === 'card'
+            ? getPortraitUrl(actor.charId, '开心', { roomId: room.id, encounterId: actor.encounterId, costume: actorCostume })
+            : '';
+          const bubbleText = deferredLock ? '📌 留待休息 · 点击续看' : isDone ? '✓ 再聊一次' : actor.bubble;
 
           btn.innerHTML = `
             <span class="lg-chibi-bubble">${bubbleText}</span>
@@ -2839,7 +3743,7 @@
               }
               return;
             }
-            startGalgame(actor.charId, room.id, actor.actorKey, actor.encounterId);
+            startGalgame(actor.charId, room.id, actor.actorKey, actor.encounterId, actorCostume);
           });
           elHotspots.appendChild(btn);
         }
@@ -2954,7 +3858,15 @@
         return;
       }
       const ch = CHARACTERS[charId];
-      const ctx = { roomId: gal.roomId, encounterId: gal.encounterId };
+      const baseCtx = {
+        charId: gal.charId,
+        roomId: gal.roomId,
+        encounterId: gal.encounterId,
+        costume: gal.costume,
+        roommateCostumes: gal.roommateCostumes,
+        roommateEncounters: gal.roommateEncounters,
+      };
+      const ctx = resolveSpeakerCtx(charId, baseCtx);
       const src = getPortraitUrl(charId, mood, ctx);
       const styleClass = `style-${getEffectivePortraitStyle(charId, ctx)}`;
       const leanClass = fxName === 'lean' ? ' fx-lean' : '';
@@ -3053,7 +3965,7 @@
 
     function showChoices(options) {
       elChoices.innerHTML = '';
-      for (const opt of options) {
+      options.forEach((opt, choiceIndex) => {
         const isNsfw = /^(?:\[H\]|♥|❤|💗)/i.test(opt) || /[♥❤💗]/.test(opt);
         const displayLabel = opt.replace(/^(?:\[H\]|♥|❤|💗)\s*/i, '').trim() || opt;
         const btn = doc.createElement('button');
@@ -3064,11 +3976,33 @@
         } else {
           btn.textContent = displayLabel;
         }
-        btn.addEventListener('click', () => handleChoiceSelect(opt));
+        btn.addEventListener('click', () => handleChoiceSelect(opt, choiceIndex));
         elChoices.appendChild(btn);
-      }
+      });
       elChoices.classList.add('open');
       elNextInd.textContent = '请选择回复';
+    }
+
+    function updateDeferButtonUI() {
+      if (!btnDeferRest) return;
+      const lock = gal.deferredKey ? ensureChatTheaterState().deferredRest?.[gal.deferredKey] : null;
+      const locked = Boolean(lock);
+      btnDeferRest.classList.toggle('pin-on', locked);
+      btnDeferRest.textContent = locked ? '📌 已留待休息（点击解除）' : '⏳ 留待休息';
+    }
+
+    function updateSourceTagUI() {
+      if (!elSourceTag) return;
+      if (gal.source === 'deferred') {
+        elSourceTag.className = 'lg-source-tag is-deferred';
+        elSourceTag.textContent = `📌 留待休息 · ${gal.costume}`;
+      } else if (gal.source === 'tail_cache') {
+        elSourceTag.className = 'lg-source-tag';
+        elSourceTag.textContent = `✦ 主回复缓存 · ${gal.costume}`;
+      } else {
+        elSourceTag.className = 'lg-source-tag is-preset';
+        elSourceTag.textContent = `☕ 预设剧本 · ${gal.costume}`;
+      }
     }
 
     function renderStep(step) {
@@ -3105,6 +4039,18 @@
       typeText(step.text, false);
     }
 
+    function finishDeferredOnComplete() {
+      if (!gal.deferredKey) return;
+      const st = ensureChatTheaterState();
+      if (st.deferredRest?.[gal.deferredKey]) {
+        delete st.deferredRest[gal.deferredKey];
+        getRoundInfo().triggered.add(gal.actorKey);
+        saveTheaterState();
+        onStateChanged?.();
+        showToast('已完成本段「留待休息」剧情，之后将随新回复更新');
+      }
+    }
+
     function advanceStep() {
       if (!gal.open || gal.loading || elChoices.classList.contains('open')) return;
       if (!gal.typingDone) {
@@ -3115,80 +4061,150 @@
         gal.index += 1;
         renderStep(gal.steps[gal.index]);
       } else {
+        finishDeferredOnComplete();
         closeGalgame();
       }
     }
 
-    async function fetchGalgameSteps({ charId, roomId, choiceText = '', encounterId = '' }) {
+    function resolveCachedOrPresetBranch(choiceText, choiceIndex) {
+      const branches = gal.branches || {};
+      const byText = branches[choiceText];
+      if (Array.isArray(byText) && byText.length) return byText;
+      const byIndex = branches[String(choiceIndex + 1)];
+      if (Array.isArray(byIndex) && byIndex.length) return byIndex;
       const { placements } = getRoundInfo();
-      const roommates = [...new Set(getActiveActors(placements).filter((actor) => actor.roomId === roomId).map((actor) => actor.charId))];
-      const prevDialogue = gal.history.map((h) => `${h.who}：${h.text}`).join('\n');
-
-      if (config.apiMode === 'demo') {
-        await new Promise((r) => setTimeout(r, 380));
-        return parseScriptText(buildDemoScript({ charId, roomId, roommates, choiceText, encounterId }), charId);
-      }
-
-      const { systemPrompt, userPrompt } = buildGalgamePrompts({
-        charId, roomId, roommates, choiceText, prevDialogue, encounterId,
-      });
-
-      const raw = config.apiMode === 'custom_api'
-        ? await callCustomAPI(systemPrompt, userPrompt)
-        : await callMainTavernAPI(systemPrompt, userPrompt);
-
-      return parseScriptText(raw, charId);
+      const roommates = [...new Set(getActiveActors(placements).filter((actor) => actor.roomId === gal.roomId).map((actor) => actor.charId))];
+      return parseScriptText(
+        buildDemoScript({
+          charId: gal.charId,
+          roomId: gal.roomId,
+          roommates,
+          choiceText,
+          encounterId: gal.encounterId,
+          costume: gal.costume,
+        }),
+        gal.charId,
+      );
     }
 
-    async function handleChoiceSelect(choiceText) {
+    function handleChoiceSelect(choiceText, choiceIndex = 0) {
       elChoices.classList.remove('open');
       gal.history.push({ who: '你（选择）', text: choiceText });
-      gal.loading = true;
-      elLoadingMsg.textContent = `正在根据你的回复续演剧情…`;
-      elLoading.classList.add('on');
-      elNextInd.style.visibility = 'hidden';
-
-      try {
-        const nextSteps = await fetchGalgameSteps({ charId: gal.charId, roomId: gal.roomId, choiceText, encounterId: gal.encounterId });
-        gal.steps = gal.steps.slice(0, gal.index + 1).concat(nextSteps);
-        gal.loading = false;
-        elLoading.classList.remove('on');
-        gal.index += 1;
-        renderStep(gal.steps[gal.index]);
-      } catch (err) {
-        gal.loading = false;
-        elLoading.classList.remove('on');
-        showToast(err.message || '续演失败');
-        elNextInd.textContent = '✦ 点击返回房间';
-        elNextInd.style.visibility = 'visible';
-      }
+      const nextSteps = resolveCachedOrPresetBranch(choiceText, choiceIndex);
+      const sceneCtx = {
+        charId: gal.charId,
+        roomId: gal.roomId,
+        encounterId: gal.encounterId,
+        costume: gal.costume,
+        roommateCostumes: gal.roommateCostumes,
+        roommateEncounters: gal.roommateEncounters,
+      };
+      preloadImages(collectSceneAssetUrls(nextSteps, sceneCtx));
+      gal.steps = gal.steps.slice(0, gal.index + 1).concat(nextSteps);
+      gal.index += 1;
+      renderStep(gal.steps[gal.index]);
     }
 
-    async function startGalgame(charId, roomId, actorKey = '', encounterId = '') {
+    function startGalgame(charId, roomId, actorKey = '', encounterId = '', costumeOverride = '') {
       const ch = CHARACTERS[charId];
-      const { triggered } = getRoundInfo();
+      const roundInfo = getRoundInfo();
+      const { placements, triggered } = roundInfo;
+      const activeActorsHere = getActiveActors(placements).filter((a) => a.roomId === roomId);
+      const roommates = [...new Set(activeActorsHere.map((a) => a.charId))];
+      const roommateCostumes = {};
+      const roommateEncounters = {};
+      for (const a of activeActorsHere) {
+        roommateCostumes[a.charId] = a.costume || resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId });
+        roommateEncounters[a.charId] = a.encounterId || '';
+      }
+
+      const st = ensureChatTheaterState();
+      const lockKey = getLockKey(charId, actorKey);
+      const deferred = getDeferredLock(charId, actorKey);
+      const cachedScene = !deferred ? st.scenes?.[charId] : null;
+      const canUseCachedScene = Boolean(
+        cachedScene && Array.isArray(cachedScene.steps) && cachedScene.steps.length
+        && (!SHOWCASE_CHAR_IDS[config.rosterMode] || !encounterId || !cachedScene.encounterId || cachedScene.encounterId === encounterId),
+      );
+
+      let resolvedSteps = [];
+      let resolvedBranches = {};
+      let resolvedCostume = resolveSceneCostume(charId, { roomId, encounterId, costume: costumeOverride });
+      let resolvedSource = 'preset';
+      let resumeIdx = 0;
+
+      if (deferred && Array.isArray(deferred.steps) && deferred.steps.length) {
+        resolvedCostume = resolveSceneCostume(charId, {
+          roomId: deferred.roomId || roomId,
+          encounterId: deferred.encounterId || encounterId,
+          costume: deferred.costume || costumeOverride,
+        });
+        resolvedSteps = deferred.steps.map((s) => (
+          s?.effects?.cg && !EVENT_CGS[s.effects.cg]?.src
+            ? { ...s, effects: { ...s.effects, cg: '' } }
+            : s
+        ));
+        resolvedBranches = deferred.branches || {};
+        resolvedSource = 'deferred';
+        resumeIdx = Number.isFinite(deferred.resumeIndex) ? Math.max(0, Math.min(deferred.resumeIndex, resolvedSteps.length - 1)) : 0;
+      } else if (canUseCachedScene) {
+        resolvedCostume = resolveSceneCostume(charId, {
+          roomId,
+          encounterId,
+          costume: cachedScene.costume || costumeOverride,
+        });
+        resolvedSteps = cachedScene.steps.map((s) => (
+          s?.effects?.cg && !EVENT_CGS[s.effects.cg]?.src
+            ? { ...s, effects: { ...s.effects, cg: '' } }
+            : s
+        ));
+        resolvedBranches = cachedScene.branches || {};
+        resolvedSource = 'tail_cache';
+      } else {
+        // 尾块缺失时直接播放本地预设，不补发任何 API 请求
+        resolvedSteps = parseScriptText(
+          buildDemoScript({ charId, roomId, roommates, encounterId, costume: resolvedCostume }),
+          charId,
+        );
+        resolvedBranches = {};
+        resolvedSource = 'preset';
+      }
 
       gal.open = true;
-      gal.loading = true;
+      gal.loading = false;
       gal.charId = charId;
       gal.actorKey = actorKey || charId;
       gal.encounterId = encounterId || '';
+      gal.costume = resolvedCostume;
       gal.roomId = roomId;
-      gal.steps = [];
-      gal.index = -1;
+      gal.roommateCostumes = roommateCostumes;
+      gal.roommateEncounters = roommateEncounters;
+      gal.source = resolvedSource;
+      gal.deferredKey = lockKey;
+      gal.steps = resolvedSteps;
+      gal.branches = resolvedBranches;
+      gal.index = resumeIdx;
       gal.history = [];
       gal.cgActive = false;
       gal.cgKey = '';
       gal.activeSlots = { left: null, center: null, right: null };
 
-      const bathPreload = isDeepseekBathBust(charId, { roomId, encounterId })
-        ? [...Object.values(DEEPSEEK_BATH_BUST_PORTRAITS), EVENT_CGS.ds_bath_paizuri.src]
-        : [];
-      preloadImages([...Object.values(ch.portraits), EVENT_CGS.sleep.src, ...bathPreload]);
+      // 只预载这段戏实际会用到的半身差分与 CG
+      const sceneCtx = {
+        charId,
+        roomId,
+        encounterId: gal.encounterId,
+        costume: gal.costume,
+        roommateCostumes,
+        roommateEncounters,
+      };
+      preloadImages(collectSceneAssetUrls(resolvedSteps, sceneCtx, resolvedBranches));
+
       applyCamera('normal');
       applyMoodLight('evening');
       applyEventCg('clear');
       elBlush.classList.remove('on');
+      elLoading.classList.remove('on');
 
       elBg.classList.add('gal-dim');
       elHotspots.style.display = 'none';
@@ -3198,43 +4214,13 @@
       elGal.classList.add('open');
       elChoices.classList.remove('open');
 
-      // 演示模式下秒开直接进第一句，真实 API 模式先显示探头开场白避免干等
-      if (config.apiMode !== 'demo') {
-        elSpeaker.textContent = `${ch.name} (${ch.realName})`;
-        elMood.textContent = '开心';
-        elNameplate.style.setProperty('--speaker-color', ch.color);
-        updateStageSprites(charId, '开心', 'hop');
-        typeText(ch.greeting, false);
-      } else {
-        elSpeaker.textContent = `${ch.name} (${ch.realName})`;
-        elMood.textContent = '平静';
-        elNameplate.style.setProperty('--speaker-color', ch.color);
-        updateStageSprites(charId, '平静');
-        elText.textContent = '';
-      }
+      updateSourceTagUI();
+      updateDeferButtonUI();
 
-      const modeLabel = config.apiMode === 'st_main' ? '酒馆主 API' : config.apiMode === 'custom_api' ? '独立 API' : '演示模式';
-      elLoadingMsg.textContent = `正在通过【${modeLabel}】生成 ${ROOM_DEFS[roomId].name} 情景演出…`;
-      elLoading.classList.add('on');
-
-      try {
-        const steps = await fetchGalgameSteps({ charId, roomId, encounterId: gal.encounterId });
+      if (!deferred) {
         triggered.add(gal.actorKey);
-        gal.steps = steps;
-        gal.index = 0;
-        gal.loading = false;
-        elLoading.classList.remove('on');
-        renderStep(gal.steps[0]);
-      } catch (err) {
-        gal.loading = false;
-        elLoading.classList.remove('on');
-        showToast(err.message || '生成演出失败');
-        gal.steps = [
-          { type: 'line', charId, mood: '委屈', text: `连接有点小波动（${err.message || '请求失败'}）。你可以点右上角【设置】切到「独立 API」或「演示模式」试试哦。`, effects: {} },
-        ];
-        gal.index = 0;
-        renderStep(gal.steps[0]);
       }
+      renderStep(gal.steps[gal.index]);
     }
 
     function closeGalgame() {
@@ -3357,8 +4343,61 @@
     $('btn-unhide').addEventListener('click', () => elGal.classList.remove('ui-hidden'));
     $('btn-exit-gal').addEventListener('click', closeGalgame);
     $('btn-regen').addEventListener('click', () => {
-      if (!gal.loading) startGalgame(gal.charId, gal.roomId, gal.actorKey, gal.encounterId);
+      if (!gal.steps.length) return;
+      gal.index = 0;
+      gal.history = [];
+      gal.cgActive = false;
+      gal.cgKey = '';
+      applyCamera('normal');
+      applyMoodLight('evening');
+      applyEventCg('clear');
+      renderStep(gal.steps[0]);
+      showToast('已从头重看本段小剧场（未消耗请求）');
     });
+
+    if (btnDeferRest) {
+      btnDeferRest.addEventListener('click', () => {
+        if (!gal.open || !gal.charId) return;
+        const st = ensureChatTheaterState();
+        const lockKey = gal.deferredKey || getLockKey(gal.charId, gal.actorKey);
+        if (st.deferredRest?.[lockKey]) {
+          delete st.deferredRest[lockKey];
+          gal.source = st.scenes?.[gal.charId] ? 'tail_cache' : 'preset';
+          saveTheaterState();
+          updateDeferButtonUI();
+          updateSourceTagUI();
+          onStateChanged?.();
+          showToast('已取消「留待休息」锁定，之后新回复可正常刷新该段落');
+          return;
+        }
+        const actorNow = getActiveActors(getRoundInfo().placements).find((a) => a.actorKey === gal.actorKey || a.charId === gal.charId);
+        const pose = gal.encounterId ? getEncounterPose(gal.encounterId) : null;
+        st.deferredRest[lockKey] = {
+          lockKey,
+          charId: gal.charId,
+          actorKey: gal.actorKey,
+          encounterId: gal.encounterId,
+          roomId: gal.roomId,
+          costume: gal.costume,
+          x: actorNow?.x ?? pose?.x ?? 50,
+          y: actorNow?.y ?? pose?.y ?? 80,
+          scale: actorNow?.scale ?? pose?.scale ?? 1,
+          spotLabel: actorNow?.spotLabel || ROOM_DEFS[gal.roomId]?.name || '',
+          anchor: actorNow?.anchor || null,
+          bubble: actorNow?.bubble || '📌 留待休息',
+          title: actorNow?.spotLabel || ROOM_DEFS[gal.roomId]?.name || '',
+          steps: gal.steps,
+          branches: gal.branches || {},
+          resumeIndex: Math.max(0, gal.index),
+          lockedAt: Date.now(),
+          floorKey: getRoundInfo().seed,
+        };
+        saveTheaterState();
+        onStateChanged?.();
+        showToast('已标记「留待休息」：本段剧情与站位已锁定，后续新回复不会覆盖');
+        closeGalgame();
+      });
+    }
 
     $('btn-mem').addEventListener('click', () => {
       const ch = CHARACTERS[gal.charId];
@@ -3386,19 +4425,29 @@
 
     // 设置弹窗
     const modalSettings = $('modal-settings');
+    function updateManifestStatusUI() {
+      const el = $('cfg-manifest-info');
+      if (!el) return;
+      const srcTag = { remote: '远端', cache: '缓存', builtin: '内置', disabled: '未开启' };
+      const sfwTxt = `主库 ${runtimeManifestState.sfwCount} 项(${srcTag[runtimeManifestState.sfwSource] || '内置'})`;
+      const dlcTxt = isDlcAllowed()
+        ? `DLC ${runtimeManifestState.dlcCount} 项(${srcTag[runtimeManifestState.dlcSource] || '内置'})`
+        : 'DLC 未开启';
+      el.textContent = `清单：${sfwTxt}｜${dlcTxt}`;
+    }
+
     function fillSettingsForm() {
       $('cfg-assetMode').value = config.assetMode || (IS_PREVIEW ? 'local' : 'remote');
       $('cfg-cdnPreset').value = '';
       $('cfg-sfwBaseUrl').value = config.sfwBaseUrl || DEFAULT_SFW_BASE;
-      $('cfg-enableDlc').checked = config.enableDlc !== false;
+      $('cfg-enableDlc').checked = Boolean(config.enableDlc);
       $('cfg-dlcBaseUrl').value = config.dlcBaseUrl || DEFAULT_DLC_BASE;
-      $('cfg-apiMode').value = config.apiMode;
+      $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
+      $('cfg-guardTension').checked = config.guardTension !== false;
       $('cfg-portraitStyle').value = config.portraitStyle;
       $('cfg-chibiStyle').value = config.chibiStyle;
-      $('cfg-rosterMode').value = config.rosterMode || 'ds_five_showcase';
-      $('cfg-customBaseUrl').value = config.customBaseUrl || '';
-      $('cfg-customApiKey').value = config.customApiKey || '';
-      $('cfg-customModel').value = config.customModel || '';
+      $('cfg-rosterMode').value = config.rosterMode || (IS_PREVIEW ? 'ds_five_showcase' : 'all_four');
+      updateManifestStatusUI();
       for (const rid of CORE_ROOM_ORDER) {
         const el = $(`cfg-bg-${rid}`);
         if (el) el.value = config.roomBgs?.[rid] || '';
@@ -3418,6 +4467,20 @@
       $('cfg-dlcBaseUrl').value = `${prefix}${DEFAULT_DLC_BASE}`;
     });
 
+    $('btn-refresh-manifest')?.addEventListener('click', async () => {
+      config.assetMode = $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
+      config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
+      config.enableDlc = Boolean($('cfg-enableDlc').checked);
+      config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
+      saveConfig(config);
+      showToast('正在从清单刷新索引…');
+      await refreshRuntimeManifests(true);
+      updateManifestStatusUI();
+      onStateChanged?.();
+      renderRoom(currentRoomId, false);
+      showToast(`清单已更新：主库 ${runtimeManifestState.sfwCount} 项${isDlcAllowed() ? `｜DLC ${runtimeManifestState.dlcCount} 项` : '｜DLC 关闭'}`);
+    });
+
     $('btn-settings').addEventListener('click', () => {
       fillSettingsForm();
       modalSettings.classList.add('open');
@@ -3425,19 +4488,19 @@
     $('btn-close-settings').addEventListener('click', () => modalSettings.classList.remove('open'));
     modalSettings.addEventListener('click', (e) => { if (e.target === modalSettings) modalSettings.classList.remove('open'); });
 
-    $('btn-save-settings').addEventListener('click', () => {
+    $('btn-save-settings').addEventListener('click', async () => {
       const prevMode = config.rosterMode;
+      const prevDlc = Boolean(config.enableDlc);
+      const prevTailPrompt = config.enableTailPrompt !== false;
       config.assetMode = $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
       config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
       config.enableDlc = Boolean($('cfg-enableDlc').checked);
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
-      config.apiMode = $('cfg-apiMode').value;
+      config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
+      config.guardTension = Boolean($('cfg-guardTension').checked);
       config.portraitStyle = $('cfg-portraitStyle').value;
       config.chibiStyle = $('cfg-chibiStyle').value;
       config.rosterMode = $('cfg-rosterMode').value;
-      config.customBaseUrl = $('cfg-customBaseUrl').value.trim();
-      config.customApiKey = $('cfg-customApiKey').value.trim();
-      config.customModel = $('cfg-customModel').value.trim();
       for (const rid of CORE_ROOM_ORDER) {
         const el = $(`cfg-bg-${rid}`);
         if (el) config.roomBgs[rid] = el.value.trim();
@@ -3447,7 +4510,24 @@
         if (el) config.chibiUrls[cid] = el.value.trim();
       }
       saveConfig(config);
-      if (prevMode !== config.rosterMode) onManualReroll();
+      rebuildAssetIndex();
+      if (prevMode !== config.rosterMode || prevDlc !== config.enableDlc) {
+        onManualReroll();
+      }
+      if (config.assetMode === 'remote') {
+        refreshRuntimeManifests(false).then(() => {
+          updateManifestStatusUI();
+          onStateChanged?.();
+          if (!gal.open) renderRoom(currentRoomId, false);
+        });
+      } else {
+        updateManifestStatusUI();
+      }
+      if (prevTailPrompt !== config.enableTailPrompt) {
+        onStateChanged?.();
+      } else {
+        onStateChanged?.();
+      }
       modalSettings.classList.remove('open');
       renderRoom(currentRoomId, false);
       showToast('设置已保存并立即生效');
@@ -3456,9 +4536,12 @@
     $('btn-reset-settings').addEventListener('click', () => {
       HOST_WIN.localStorage.removeItem(STORAGE_KEY);
       config = loadConfig();
+      rebuildAssetIndex();
+      onManualReroll();
       fillSettingsForm();
+      onStateChanged?.();
       renderRoom(currentRoomId, false);
-      showToast('已恢复默认配置');
+      showToast('已恢复默认配置（DLC 已设为默认关闭）');
     });
 
     $('btn-reroll').addEventListener('click', () => {
@@ -3493,14 +4576,14 @@
   }
 
   // =========================================================================
-  // 8. 启动逻辑：本地预览直接全屏挂载 / 酒馆环境挂载悬浮入口 + 全屏 iframe + 楼层监听
+  // 8. 启动逻辑：本地预览直接全屏挂载 / 酒馆环境挂载悬浮入口 + 尾块同步与提示词注入
   // =========================================================================
-  // 首次初始化默认把哈基米安排在卧室大软垫上，方便直接从客厅漫游进卧室体验完整演出
   let roundCounter = 1;
-  let lastSeenFloorKey = '';
   let currentRound = {
     seed: 'init-1',
-    placements: rollPlacements('init-1', { pinGeminiInBedroom: true }),
+    tense: false,
+    tensionReason: '',
+    placements: rollPlacements('init-1', { pinGeminiInBedroom: true, preserveDeferred: true }),
     triggered: new Set(),
   };
 
@@ -3508,14 +4591,95 @@
     return currentRound;
   }
 
+  function applyScenesToPlacements(placements, scenes) {
+    if (!Array.isArray(scenes) || !scenes.length) return;
+    const unlocked = new Set(getUnlockedRoomIds());
+    for (const sc of scenes) {
+      if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
+      if (sc.encounterId && ENCOUNTER_MAP[sc.encounterId]?.src) {
+        const pose = getEncounterPose(sc.encounterId);
+        if (unlocked.has(pose.roomId)) {
+          placements[sc.charId] = {
+            ...pose,
+            charId: sc.charId,
+            encounterId: sc.encounterId,
+            costume: sc.costume || ENCOUNTER_MAP[sc.encounterId].costume || '常服',
+            spotLabel: ENCOUNTER_MAP[sc.encounterId].shortLabel,
+          };
+          continue;
+        }
+      }
+      if (sc.roomId && unlocked.has(sc.roomId)) {
+        const cur = placements[sc.charId];
+        if (!cur || cur.roomId !== sc.roomId) {
+          const sp = ROOM_DEFS[sc.roomId]?.spots?.[0];
+          placements[sc.charId] = {
+            charId: sc.charId,
+            roomId: sc.roomId,
+            spotId: sp?.id || '',
+            x: sp?.x ?? 50,
+            y: sp?.y ?? 76,
+            spotLabel: sp?.label || ROOM_DEFS[sc.roomId]?.name || '',
+            costume: sc.costume || resolveSceneCostume(sc.charId, { roomId: sc.roomId }),
+          };
+        } else if (sc.costume) {
+          cur.costume = sc.costume;
+        }
+      }
+    }
+  }
+
   function rerollRound(seedText, opts = {}) {
     roundCounter += 1;
     const seed = seedText || `manual-${roundCounter}-${Date.now()}`;
+    const placements = rollPlacements(seed, {
+      pinGeminiInBedroom: Boolean(opts.pinGeminiInBedroom),
+      preserveDeferred: opts.preserveDeferred !== false,
+    });
+    if (Array.isArray(opts.scenes)) applyScenesToPlacements(placements, opts.scenes);
     currentRound = {
       seed,
-      placements: rollPlacements(seed, opts),
+      tense: Boolean(opts.tense),
+      tensionReason: String(opts.tensionReason || ''),
+      placements,
       triggered: new Set(),
     };
+  }
+
+  function syncTailPromptInjection(placements = null) {
+    if (IS_PREVIEW) return;
+    const injectPrompts = getHelper('injectPrompts');
+    const uninjectPrompts = getHelper('uninjectPrompts');
+    const ctx = getSTContext();
+    const content = buildTailPromptContent(placements || currentRound.placements);
+
+    if (config?.enableTailPrompt && content) {
+      if (injectPrompts) {
+        try {
+          injectPrompts([{
+            id: TAIL_PROMPT_ID,
+            position: 'in_chat',
+            depth: 0,
+            role: 'system',
+            should_scan: false,
+            content,
+          }]);
+          return;
+        } catch {}
+      }
+      if (typeof ctx?.setExtensionPrompt === 'function') {
+        try {
+          ctx.setExtensionPrompt(TAIL_PROMPT_ID, content, 1, 0, false, 0);
+        } catch {}
+      }
+    } else {
+      if (uninjectPrompts) {
+        try { uninjectPrompts([TAIL_PROMPT_ID]); } catch {}
+      }
+      if (typeof ctx?.setExtensionPrompt === 'function') {
+        try { ctx.setExtensionPrompt(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
+      }
+    }
   }
 
   if (IS_PREVIEW) {
@@ -3523,17 +4687,62 @@
       onClose: null,
       getRoundInfo,
       onManualReroll: () => rerollRound(),
+      onStateChanged: () => ui?.refresh?.(),
     });
-    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, destroy: () => {} };
+    refreshRuntimeManifests(false).then(() => ui?.refresh?.());
+    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, refreshRuntimeManifests, destroy: () => {} };
     return;
   }
 
-  // 酒馆宿主模式：创建悬浮入口按钮 + 隔离全屏 iframe
+  // 酒馆宿主模式：创建悬浮入口按钮 + 隔离全屏 iframe + 隐藏尾块样式
   const hostDoc = HOST_WIN.document;
   const FAB_ID = 'aigirls-lounge-fab';
   const FRAME_ID = 'aigirls-lounge-frame';
+  const HOST_STYLE_ID = 'aigirls-lounge-host-style';
   hostDoc.getElementById(FAB_ID)?.remove();
   hostDoc.getElementById(FRAME_ID)?.remove();
+  hostDoc.getElementById(HOST_STYLE_ID)?.remove();
+
+  const hostStyle = hostDoc.createElement('style');
+  hostStyle.id = HOST_STYLE_ID;
+  hostStyle.textContent = [
+    '#chat .mes_text details.teahouse-tail,',
+    '#chat .mes_text details.custom-teahouse-tail,',
+    '#chat .mes_text details[data-teahouse],',
+    '#chat .mes_text teahouse-theater,',
+    '#chat .mes_text custom-teahouse-theater {',
+    '  display: none !important;',
+    '}',
+  ].join('\n');
+  hostDoc.head?.appendChild(hostStyle);
+
+  function hideTailBlocksInChatDom() {
+    try {
+      const chatRoot = hostDoc.querySelector('#chat');
+      if (!chatRoot) return;
+      const detailsList = chatRoot.querySelectorAll('.mes_text details');
+      for (const el of detailsList) {
+        if (el.dataset?.teahouseHidden === '1') continue;
+        const cls = String(el.className || '');
+        const summary = el.querySelector('summary')?.textContent?.trim() || '';
+        if (/teahouse-tail|custom-teahouse-tail/.test(cls) || el.dataset?.teahouse || /^(?:云端)?茶话会(?:小)?剧场/.test(summary)) {
+          el.dataset.teahouseHidden = '1';
+          el.style.setProperty('display', 'none', 'important');
+          el.setAttribute('aria-hidden', 'true');
+        }
+      }
+      const pList = chatRoot.querySelectorAll('.mes_text p');
+      for (const p of pList) {
+        if (p.dataset?.teahouseHidden === '1') continue;
+        const t = String(p.textContent || '').trim();
+        if (/^@scene\s+who=/.test(t)) {
+          p.dataset.teahouseHidden = '1';
+          p.style.setProperty('display', 'none', 'important');
+          p.setAttribute('aria-hidden', 'true');
+        }
+      }
+    } catch {}
+  }
 
   const fab = hostDoc.createElement('button');
   fab.id = FAB_ID;
@@ -3557,7 +4766,17 @@
   function updateFabBadge() {
     const actors = getActiveActors(currentRound.placements);
     const remain = actors.filter((a) => !currentRound.triggered.has(a.actorKey)).length;
-    fab.innerHTML = `<span>🏠 云端茶话会</span>${remain > 0 ? `<span style="padding:2px 7px;border-radius:999px;background:#f59e0b;color:#1b1304;font-size:11px;font-weight:800;">${remain}</span>` : ''}`;
+    const isTenseGuard = currentRound.tense && config.guardTension;
+    const deferredCount = Object.keys(ensureChatTheaterState().deferredRest || {}).length;
+    if (isTenseGuard) {
+      fab.style.setProperty('border-color', 'rgba(248,113,113,0.55)');
+      fab.innerHTML = `<span>⚔️ 茶话会 · 紧张待机</span>${deferredCount > 0 ? `<span style="padding:2px 7px;border-radius:999px;background:#f59e0b;color:#1b1304;font-size:11px;font-weight:800;">📌${deferredCount}</span>` : ''}`;
+      return;
+    }
+    fab.style.setProperty('border-color', 'rgba(196,181,253,0.55)');
+    const pinBadge = deferredCount > 0 ? `<span style="padding:2px 7px;border-radius:999px;background:#38bdf8;color:#082f49;font-size:11px;font-weight:800;">📌${deferredCount}</span>` : '';
+    const remainBadge = remain > 0 ? `<span style="padding:2px 7px;border-radius:999px;background:#f59e0b;color:#1b1304;font-size:11px;font-weight:800;">${remain}</span>` : '';
+    fab.innerHTML = `<span>🏠 云端茶话会</span>${pinBadge}${remainBadge}`;
   }
 
   function fitFrame() {
@@ -3588,6 +4807,11 @@
         onManualReroll: () => {
           rerollRound();
           updateFabBadge();
+          syncTailPromptInjection();
+        },
+        onStateChanged: () => {
+          updateFabBadge();
+          syncTailPromptInjection();
         },
       });
     }
@@ -3602,46 +4826,130 @@
   fab.addEventListener('click', openLounge);
   HOST_WIN.addEventListener('resize', fitFrame);
 
-  // 监听最新楼层生成：每次助手新回复完成后，自动重新刷新 4 位小人位置
-  let observeTimer = null;
-  function checkLatestGeneration() {
-    const msgs = readRecentMessages(2);
-    const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
-    if (!latestAi) return;
-    const floorKey = `${latestAi.id}:${String(latestAi.text || '').length}`;
-    if (lastSeenFloorKey && floorKey !== lastSeenFloorKey && !lastSeenFloorKey.startsWith(`${latestAi.id}:`)) {
-      rerollRound(`floor-${latestAi.id}-${latestAi.text.slice(0, 24)}`);
-      updateFabBadge();
-      uiApi?.refresh();
-    } else if (!lastSeenFloorKey) {
-      rerollRound(`floor-${latestAi.id}-${latestAi.text.slice(0, 24)}`);
-      updateFabBadge();
+  function readLatestSwipeId(msgId) {
+    const ctx = getSTContext();
+    if (Array.isArray(ctx?.chat) && msgId >= 0 && ctx.chat[msgId]) {
+      return ctx.chat[msgId].swipe_id ?? 0;
     }
-    lastSeenFloorKey = floorKey;
+    return 0;
   }
 
+  function checkLatestGeneration() {
+    hideTailBlocksInChatDom();
+    const st = ensureChatTheaterState();
+    const msgs = readRecentMessages(3);
+    const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const tensionInfo = config.guardTension ? detectTensionState(msgs) : { tense: false, reason: '' };
+
+    if (!latestAi) {
+      currentRound.tense = Boolean(tensionInfo.tense);
+      currentRound.tensionReason = tensionInfo.reason || '';
+      syncTailPromptInjection();
+      updateFabBadge();
+      return;
+    }
+
+    const swipeId = readLatestSwipeId(latestAi.id);
+    const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
+    const parsed = parseTailTheaterBlock(latestAi.text);
+    const isTense = Boolean(tensionInfo.tense || (config.guardTension && parsed.tension));
+    const tensionReason = tensionInfo.reason || (parsed.tension ? '主回复标记为紧张场景' : '');
+
+    if (floorKey !== st.lastFloorKey) {
+      // 新回复到达或切换 swipe：更新非锁定角色的尾块缓存，绝不覆盖「留待休息」段落
+      const nextScenes = {};
+      for (const sc of parsed.scenes) {
+        nextScenes[sc.charId] = { ...sc, floorKey };
+      }
+      st.scenes = nextScenes;
+      st.lastFloorKey = floorKey;
+      st.tense = isTense;
+      st.tensionReason = tensionReason;
+      saveTheaterState();
+
+      // 若之前未设置过初始回合，保留软垫演示站位（除非锁定或尾块已给出）
+      rerollRound(floorKey, {
+        preserveDeferred: true,
+        scenes: parsed.scenes,
+        tense: isTense,
+        tensionReason,
+      });
+    } else {
+      currentRound.tense = isTense;
+      currentRound.tensionReason = tensionReason;
+      if (parsed.scenes.length) {
+        for (const sc of parsed.scenes) {
+          if (!st.scenes?.[sc.charId]) st.scenes[sc.charId] = { ...sc, floorKey };
+        }
+      }
+    }
+
+    syncTailPromptInjection();
+    updateFabBadge();
+    uiApi?.refresh();
+  }
+
+  let observeTimer = null;
   const chatEl = hostDoc.querySelector('#chat');
   let observer = null;
-  if (chatEl) {
+  if (chatEl && typeof HOST_WIN.MutationObserver === 'function') {
     observer = new HOST_WIN.MutationObserver(() => {
+      hideTailBlocksInChatDom();
       clearTimeout(observeTimer);
       observeTimer = setTimeout(checkLatestGeneration, 700);
     });
     observer.observe(chatEl, { childList: true, subtree: true });
   }
+
+  const eventStops = [];
+  const eventOnFn = getHelper('eventOn');
+  const tavernEvents = HOST_WIN.TavernHelper?.tavern_events || globalThis.tavern_events || HOST_WIN.tavern_events;
+  if (eventOnFn && tavernEvents) {
+    const reg = (evName, fn) => {
+      if (!evName) return;
+      try {
+        const ret = eventOnFn(evName, fn);
+        if (ret && typeof ret.stop === 'function') eventStops.push(ret);
+      } catch {}
+    };
+    reg(tavernEvents.GENERATION_AFTER_COMMANDS, () => syncTailPromptInjection());
+    reg(tavernEvents.MESSAGE_RECEIVED, () => checkLatestGeneration());
+    reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
+    reg(tavernEvents.MESSAGE_SWIPED, () => checkLatestGeneration());
+    reg(tavernEvents.MORE_MESSAGES_LOADED, () => hideTailBlocksInChatDom());
+    reg(tavernEvents.CHAT_CHANGED, () => {
+      ensureChatTheaterState();
+      rerollRound(`chat-${getCurrentChatKey()}`, { preserveDeferred: true });
+      checkLatestGeneration();
+    });
+  }
+
   checkLatestGeneration();
   updateFabBadge();
+  refreshRuntimeManifests(false).then(() => {
+    syncTailPromptInjection();
+    updateFabBadge();
+    uiApi?.refresh();
+  });
 
   HOST_WIN[INSTANCE_KEY] = {
     open: openLounge,
     close: closeLounge,
-    reroll: () => { rerollRound(); updateFabBadge(); uiApi?.refresh(); },
+    reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
+    refreshRuntimeManifests,
+    getState: () => ({ config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState }),
     destroy: () => {
       observer?.disconnect();
+      clearTimeout(observeTimer);
+      for (const s of eventStops) { try { s.stop(); } catch {} }
+      const uninjectPrompts = getHelper('uninjectPrompts');
+      try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
+      try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
       HOST_WIN.removeEventListener('resize', fitFrame);
       fab.remove();
       frame?.remove();
+      hostStyle.remove();
     },
   };
-  console.log('[云端茶话会] 公寓 Galgame 脚本已启动');
+  console.log('[云端茶话会] 公寓 Galgame 脚本已启动（运行时清单 + 92张半身 + 主回复尾块缓存版）');
 })();

@@ -100,7 +100,7 @@ const payload = {
   enabled: true,
   name: '【命定核心】云端茶话会Galgame',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会公寓场景探索与 Galgame 剧情演出轻量入口脚本：默认按需加载 GitHub 远程素材（立绘 WebP + 扩展 DLC 可独立开关与切换镜像），支持酒馆主 API / 独立 API。',
+  info: '云端茶话会公寓探索与 Galgame 剧场轻量入口：运行时按 manifest 索引加载 92 张半身差分与房间图，DLC 默认关闭且远程/本地统一受控；同一次主回复携带尾块缓存，点角色零请求播放（支持紧张防强切与「留待休息」防覆盖），尾块缺失直切预设。',
   button: {
     enabled: true,
     buttons: [],
