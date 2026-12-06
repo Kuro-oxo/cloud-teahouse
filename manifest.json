@@ -10,12 +10,16 @@
       "h": 1216
     },
     {
-      "path": "rooms/克劳德卧室.png",
+      "path": "rooms/克劳德卧室.webp",
       "source": "克劳德卧室.png",
-      "format": "png",
-      "size": 3459194,
+      "format": "webp",
+      "size": 583838,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/克劳德卧室.webp",
+      "mobileSize": 253120,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/claude/克客厅翻书.webp",
@@ -658,12 +662,16 @@
       "h": 1216
     },
     {
-      "path": "rooms/哈基米卧室.png",
+      "path": "rooms/哈基米卧室.webp",
       "source": "哈基米卧室.png",
-      "format": "png",
-      "size": 3216097,
+      "format": "webp",
+      "size": 529332,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/哈基米卧室.webp",
+      "mobileSize": 246152,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/gemini/哈基米坐姿.webp",
@@ -722,20 +730,28 @@
       "h": 1216
     },
     {
-      "path": "rooms/客厅.png",
+      "path": "rooms/客厅.webp",
       "source": "客厅.png",
-      "format": "png",
-      "size": 8252220,
+      "format": "webp",
+      "size": 1461736,
       "w": 3696,
-      "h": 1584
+      "h": 1584,
+      "mobilePath": "rooms/mobile/客厅.webp",
+      "mobileSize": 235334,
+      "mobileW": 1440,
+      "mobileH": 617
     },
     {
-      "path": "rooms/工坊.png",
+      "path": "rooms/工坊.webp",
       "source": "工坊.png",
-      "format": "png",
-      "size": 3757301,
+      "format": "webp",
+      "size": 767730,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/工坊.webp",
+      "mobileSize": 343980,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/claude/工坊克.webp",
@@ -746,20 +762,28 @@
       "h": 1216
     },
     {
-      "path": "rooms/浴室厕所.png",
+      "path": "rooms/浴室厕所.webp",
       "source": "浴室厕所.png",
-      "format": "png",
-      "size": 3405288,
+      "format": "webp",
+      "size": 487496,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/浴室厕所.webp",
+      "mobileSize": 204290,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
-      "path": "rooms/玩家卧室.png",
+      "path": "rooms/玩家卧室.webp",
       "source": "玩家卧室.png",
-      "format": "png",
-      "size": 3135589,
+      "format": "webp",
+      "size": 456362,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/玩家卧室.webp",
+      "mobileSize": 209390,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/claude/玩家房间克.webp",
@@ -770,12 +794,16 @@
       "h": 1216
     },
     {
-      "path": "rooms/肥鱼卧室.png",
+      "path": "rooms/肥鱼卧室.webp",
       "source": "肥鱼卧室.png",
-      "format": "png",
-      "size": 3065174,
+      "format": "webp",
+      "size": 413426,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/肥鱼卧室.webp",
+      "mobileSize": 194460,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/ds/肥鱼宕机.webp",
@@ -834,20 +862,28 @@
       "h": 1216
     },
     {
-      "path": "rooms/走廊前段.png",
+      "path": "rooms/走廊前段.webp",
       "source": "走廊前段.png",
-      "format": "png",
-      "size": 3070900,
+      "format": "webp",
+      "size": 453902,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/走廊前段.webp",
+      "mobileSize": 212438,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
-      "path": "rooms/走廊后段.png",
+      "path": "rooms/走廊后段.webp",
       "source": "走廊后段.png",
-      "format": "png",
-      "size": 3007730,
+      "format": "webp",
+      "size": 375470,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/走廊后段.webp",
+      "mobileSize": 173232,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/gpt/龙医疗包.webp",
@@ -858,12 +894,16 @@
       "h": 1216
     },
     {
-      "path": "rooms/龙卧室.png",
+      "path": "rooms/龙卧室.webp",
       "source": "龙卧室.png",
-      "format": "png",
-      "size": 3432730,
+      "format": "webp",
+      "size": 545850,
       "w": 2048,
-      "h": 1152
+      "h": 1152,
+      "mobilePath": "rooms/mobile/龙卧室.webp",
+      "mobileSize": 243812,
+      "mobileW": 1440,
+      "mobileH": 810
     },
     {
       "path": "sprites/encounters/gpt/龙工坊.webp",

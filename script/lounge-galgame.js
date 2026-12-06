@@ -12,22 +12,23 @@
 (function () {
   'use strict';
 
+  const IS_PREVIEW = Boolean(window.__AIGIRLS_LOUNGE_PREVIEW__);
+  const PREVIEW_OPTIONS = window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ || {};
+  const IS_DEV = IS_PREVIEW && PREVIEW_OPTIONS.developer !== false;
   const HOST_WIN = (() => {
     try {
-      return window.parent && window.parent !== window ? window.parent : window;
+      return !IS_PREVIEW && window.parent && window.parent !== window ? window.parent : window;
     } catch {
       return window;
     }
   })();
-
-  const IS_PREVIEW = Boolean(window.__AIGIRLS_LOUNGE_PREVIEW__);
   const INSTANCE_KEY = '__AIGIRLS_LOUNGE_GALGAME_V1__';
   if (HOST_WIN[INSTANCE_KEY]) {
     try { HOST_WIN[INSTANCE_KEY].destroy?.(); } catch {}
   }
 
-  const STORAGE_KEY = 'aigirls_lounge_galgame_cfg_v2';
-  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v1';
+  const STORAGE_KEY = PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2';
+  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
   const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/';
@@ -72,7 +73,7 @@
   const BUILTIN_MANIFEST_TUPLES = {
     sfw: [
       ["sprites/encounters/claude/克借阅.webp","克借阅.png"],
-      ["rooms/克劳德卧室.png","克劳德卧室.png"],
+      ["rooms/克劳德卧室.webp","克劳德卧室.png","rooms/mobile/克劳德卧室.webp"],
       ["sprites/encounters/claude/克客厅翻书.webp","克客厅翻书.png"],
       ["sprites/encounters/claude/克睡衣.webp","克睡衣.png"],
       ["sprites/encounters/claude/克赏花.webp","克赏花.png"],
@@ -153,7 +154,7 @@
       ["sprites/半身立绘/gpt/睡衣/开心.webp","半身立绘/gpt/睡衣/开心.png"],
       ["sprites/半身立绘/gpt/睡衣/疑惑.webp","半身立绘/gpt/睡衣/疑惑.png"],
       ["sprites/gemini-bust/半身通常.webp","半身通常.png"],
-      ["rooms/哈基米卧室.png","哈基米卧室.png"],
+      ["rooms/哈基米卧室.webp","哈基米卧室.png","rooms/mobile/哈基米卧室.webp"],
       ["sprites/encounters/gemini/哈基米坐姿.webp","哈基米坐姿.png"],
       ["sprites/encounters/gemini/基米招手.webp","基米招手.png"],
       ["sprites/encounters/gemini/基米拿信.webp","基米拿信.png"],
@@ -161,13 +162,13 @@
       ["sprites/encounters/gemini/基米毛线球.webp","基米毛线球.png"],
       ["sprites/encounters/gemini/基米看地图.webp","基米看地图.png"],
       ["sprites/encounters/gemini/基米研究.webp","基米研究.png"],
-      ["rooms/客厅.png","客厅.png"],
-      ["rooms/工坊.png","工坊.png"],
+      ["rooms/客厅.webp","客厅.png","rooms/mobile/客厅.webp"],
+      ["rooms/工坊.webp","工坊.png","rooms/mobile/工坊.webp"],
       ["sprites/encounters/claude/工坊克.webp","工坊克.png"],
-      ["rooms/浴室厕所.png","浴室厕所.png"],
-      ["rooms/玩家卧室.png","玩家卧室.png"],
+      ["rooms/浴室厕所.webp","浴室厕所.png","rooms/mobile/浴室厕所.webp"],
+      ["rooms/玩家卧室.webp","玩家卧室.png","rooms/mobile/玩家卧室.webp"],
       ["sprites/encounters/claude/玩家房间克.webp","玩家房间克.png"],
-      ["rooms/肥鱼卧室.png","肥鱼卧室.png"],
+      ["rooms/肥鱼卧室.webp","肥鱼卧室.png","rooms/mobile/肥鱼卧室.webp"],
       ["sprites/encounters/ds/肥鱼宕机.webp","肥鱼宕机.png"],
       ["sprites/encounters/ds/肥鱼沙发.webp","肥鱼沙发.png"],
       ["sprites/encounters/ds/肥鱼玩家卧室.webp","肥鱼玩家卧室.png"],
@@ -175,10 +176,10 @@
       ["sprites/encounters/ds/肥鱼走廊.webp","肥鱼走廊.png"],
       ["sprites/encounters/ds/肥鱼阳台.webp","肥鱼阳台.png"],
       ["sprites/encounters/ds/肥鱼饭碗.webp","肥鱼饭碗.png"],
-      ["rooms/走廊前段.png","走廊前段.png"],
-      ["rooms/走廊后段.png","走廊后段.png"],
+      ["rooms/走廊前段.webp","走廊前段.png","rooms/mobile/走廊前段.webp"],
+      ["rooms/走廊后段.webp","走廊后段.png","rooms/mobile/走廊后段.webp"],
       ["sprites/encounters/gpt/龙医疗包.webp","龙医疗包.png"],
-      ["rooms/龙卧室.png","龙卧室.png"],
+      ["rooms/龙卧室.webp","龙卧室.png","rooms/mobile/龙卧室.webp"],
       ["sprites/encounters/gpt/龙工坊.webp","龙工坊.png"],
       ["sprites/encounters/gpt/龙气泡.webp","龙气泡.png"],
       ["sprites/encounters/gpt/龙睡衣.webp","龙睡衣.png"],
@@ -353,7 +354,7 @@
       if (Array.isArray(raw)) {
         const p = String(raw[0] || '').trim();
         if (!p) continue;
-        out.push({ repo: repoKey, path: p, source: String(raw[1] || p).trim() });
+        out.push({ repo: repoKey, path: p, source: String(raw[1] || p).trim(), ...(raw[2] ? { mobilePath: String(raw[2]).trim() } : {}) });
       } else if (raw && typeof raw === 'object') {
         const p = String(raw.path || '').trim();
         if (!p) continue;
@@ -555,6 +556,16 @@
     return resolveManifestItemUrl(indexed, '');
   }
 
+  function roomBgCandidates(roomId, compact) {
+    const primary = getRoomBg(roomId);
+    if (config.roomBgs?.[roomId]?.trim() || INLINED_ROOM_BGS[roomId] || config.assetMode === 'local') return [primary];
+    const item = runtimeIndex.rooms[roomId];
+    const base = config.sfwBaseUrl || DEFAULT_SFW_BASE;
+    const legacy = ROOM_ASSET_SOURCES[roomId] ? joinAssetUrl(base, `rooms/${ROOM_ASSET_SOURCES[roomId]}`) : '';
+    const mobile = compact && item?.mobilePath ? joinAssetUrl(base, item.mobilePath) : '';
+    return [...new Set([mobile, primary, legacy].filter(Boolean))];
+  }
+
   function defineAssetMap(entries) {
     const obj = {};
     for (const [prop, key] of Object.entries(entries)) {
@@ -673,7 +684,7 @@
       costume: '常服',
       shortLabel: '肥鱼饭碗',
       title: '餐厨饭点 · 捧饭举勺',
-      bubble: '🍚 刚出锅的热白米饭！',
+      bubble: '🍚 热白米饭出锅',
       defaultPose: { roomId: 'living_room', x: 18.1, y: 86.7, scale: 0.67 },
     },
     {
@@ -682,7 +693,7 @@
       costume: '常服',
       shortLabel: '肥鱼沙发',
       title: '客厅沙发 · 记账吐槽',
-      bubble: '📒 这笔Token怎么又超标了',
+      bubble: '📒 预算又超标啦',
       defaultPose: { roomId: 'living_room', x: 82.5, y: 67.8, scale: 0.68 },
     },
     {
@@ -691,7 +702,7 @@
       costume: '常服',
       shortLabel: '肥鱼阳台',
       title: '窗边阳台 · 抱衣吹风',
-      bubble: '🌬️ 趁云海风柔，透会儿气',
+      bubble: '🌬️ 吹会儿晚风',
       defaultPose: { roomId: 'living_room', x: 65.8, y: 44.9, scale: 0.65 },
     },
     {
@@ -700,7 +711,7 @@
       costume: '常服',
       shortLabel: '肥鱼走廊',
       title: '走廊偶遇 · 端热夜宵',
-      bubble: '🍜 才不是特意给你煮的！',
+      bubble: '🍜 顺手留了夜宵',
       defaultPose: { roomId: 'corridor_front', x: 75.4, y: 83.8, scale: 1.1 },
     },
     {
@@ -709,7 +720,7 @@
       costume: '常服',
       shortLabel: '肥鱼宕机',
       title: '茶话工坊 · 服务器繁忙',
-      bubble: '⏳ 服务器繁忙，请稍后再试…',
+      bubble: '⏳ 服务器繁忙…',
       defaultPose: { roomId: 'workshop', x: 45.6, y: 90.8, scale: 1.46 },
     },
     {
@@ -718,7 +729,7 @@
       costume: '睡衣',
       shortLabel: '肥鱼睡衣',
       title: '肥鱼卧室 · 抱鲸鱼玩偶',
-      bubble: '🐋 来我屋里坐会儿？',
+      bubble: '🐋 来屋里坐会儿？',
       defaultPose: { roomId: 'deepseek_room', x: 75.1, y: 75.5, scale: 1.09 },
     },
     {
@@ -727,7 +738,7 @@
       costume: '常服',
       shortLabel: '肥鱼玩家卧室',
       title: '玩家卧室 · 整理床铺被抓包',
-      bubble: '🛏️ 顺、顺手帮你整理枕头！',
+      bubble: '🛏️ 顺手理下枕头',
       defaultPose: { roomId: 'player_room', x: 72.7, y: 69.1, scale: 1.09 },
     },
     {
@@ -736,7 +747,7 @@
       costume: '裸体',
       shortLabel: '肥鱼淋浴',
       title: '卫浴间 · 正在淋浴（未发现）',
-      bubble: '🚿 水声哗哗…（还没注意到你）',
+      bubble: '🚿 水声哗哗…',
       defaultPose: { roomId: 'bathroom', x: 38.3, y: 67.2, scale: 0.78 },
     },
   ]);
@@ -744,28 +755,28 @@
 
   // 哈基米以背景原图定位。anchor 是立绘 PNG 内对应的脚底、膝盖或指尖。
   const GEMINI_ENCOUNTERS = defineEncounterList([
-    { id: 'gm_cat_corner', charId: 'gemini', costume: '常服', shortLabel: '猫爬架 · 毛线球', bubble: '它自己滚过来的！',
+    { id: 'gm_cat_corner', charId: 'gemini', costume: '常服', shortLabel: '猫爬架 · 毛线球', bubble: '🧶 它自己滚来的！',
       title: '客厅猫爬架前，跪坐拨弄一团紫色毛线',
       anchor: [39, 98], defaultPose: { roomId: 'living_room', x: 72.5, y: 48.5, scale: 0.47 } },
-    { id: 'gm_hall_map', charId: 'gemini', costume: '常服', shortLabel: '图纸柜 · 看地图', bubble: '我是在检查这张图准不准。',
+    { id: 'gm_hall_map', charId: 'gemini', costume: '常服', shortLabel: '图纸柜 · 看地图', bubble: '🗺️ 核对一下路线',
       title: '前廊图纸柜旁，拿着折叠地图辨认方向',
       anchor: [56, 99.5], defaultPose: { roomId: 'corridor_front', x: 29.5, y: 84.5, scale: 0.79 } },
-    { id: 'gm_star_door', charId: 'gemini', costume: '常服', shortLabel: '星月门 · 招手', bubble: '来一下嘛，真的只要一下！',
+    { id: 'gm_star_door', charId: 'gemini', costume: '常服', shortLabel: '星月门 · 招手', bubble: '✨ 来一下嘛！',
       title: '后廊星月门旁，回头抬手招呼玩家',
       anchor: [37, 99.5], defaultPose: { roomId: 'corridor_back', x: 44.5, y: 66, scale: 0.64 } },
-    { id: 'gm_gear', charId: 'gemini', costume: '常服', shortLabel: '工作台 · 小齿轮', bubble: '这颗齿轮怎么比我还难懂？',
+    { id: 'gm_gear', charId: 'gemini', costume: '常服', shortLabel: '工作台 · 小齿轮', bubble: '⚙️ 这齿轮真难懂',
       title: '右侧圆凳前，用放大镜研究小齿轮',
       anchor: [55, 99.5], defaultPose: { roomId: 'workshop', x: 67.5, y: 83, scale: 0.77 } },
-    { id: 'gm_star_letter', charId: 'gemini', costume: '常服', shortLabel: '书桌旁 · 星星信', bubble: '既然来了，就当面给你。',
+    { id: 'gm_star_letter', charId: 'gemini', costume: '常服', shortLabel: '书桌旁 · 星星信', bubble: '💌 当面给你这封信',
       title: '玩家卧室的书桌右侧，双手捧着一封星星信',
       anchor: [51, 99.5], defaultPose: { roomId: 'player_room', x: 64, y: 76, scale: 0.77 } },
-    { id: 'gm_dropped_pencil', charId: 'gemini', costume: '常服', shortLabel: '软垫旁 · 捡彩铅', bubble: '你看见我的紫色笔没？',
+    { id: 'gm_dropped_pencil', charId: 'gemini', costume: '常服', shortLabel: '软垫旁 · 捡彩铅', bubble: '✏️ 紫笔掉哪了？',
       title: '哈基米卧室软垫旁，正蹲下伸手去捡地上的紫色彩铅',
       anchor: [2, 79], defaultPose: { roomId: 'gemini_room', x: 54, y: 55, scale: 0.45 } },
-    { id: 'gm_shower', charId: 'gemini', costume: '裸体', shortLabel: '淋浴间 · 擦猫耳', bubble: '等一下，耳朵里还有水……',
+    { id: 'gm_shower', charId: 'gemini', costume: '裸体', shortLabel: '淋浴间 · 擦猫耳', bubble: '🚿 耳朵里还有水…',
       title: '浴室玻璃挡板右侧，花洒刚关，正拿着小毛巾擦猫耳',
       anchor: [57, 99.2], defaultPose: { roomId: 'bathroom', x: 38.5, y: 62.7, scale: 0.79 } },
-    { id: 'gm_cushion', srcKey: 'gm_bed_sit', charId: 'gemini', costume: '睡衣', shortLabel: '窗下 · 紫色软垫', bubble: '我把软垫分你一半！',
+    { id: 'gm_cushion', srcKey: 'gm_bed_sit', charId: 'gemini', costume: '睡衣', shortLabel: '窗下 · 紫色软垫', bubble: '✨ 软垫分你一半',
       title: '哈基米卧室窗下，穿白色睡裙坐在紫色圆软垫上',
       anchor: [53, 93], defaultPose: { roomId: 'gemini_room', x: 45.5, y: 48.3, scale: 0.61 } },
   ]);
@@ -789,24 +800,24 @@
     })));
   }
   const GPT_ENCOUNTERS = makeNewEncounters('gpt', [
-    ['gpt_route', '龙纸条.png', '长桌 · 路线纸条', 'living_room', 40.7, 68.2, 0.74, '📝 我给你画好了备用路线'],
-    ['gpt_cloud', '龙气泡.png', '阳台门 · 小云团', 'living_room', 45.6, 39.2, 0.71, '☁️ 外头风刚好，站这儿吹会儿'],
-    ['gpt_first_aid', '龙医疗包.png', '前廊 · 急救包', 'corridor_front', 25, 79, 1.21, '🩹 药箱备齐了，有磕碰跟我说'],
-    ['gpt_lamp', '龙工坊.png', '工坊 · 应急灯', 'workshop', 80, 81.2, 1.53, '🔦 应急灯电路刚检修过一遍'],
-    ['gpt_invite', '龙邀请.png', '龙纹门 · 让路', 'corridor_back', 76.9, 87.1, 1.4, '🌿 需要坐会儿的话，屋里随时开着门'],
-    ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25, '🧶 怕你着凉，多搭一条毯子'],
-    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 18.3, 60.6, 1.29, '🌙 已经换上睡衣了，别嫌屋里乱'],
-    ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03, '🚿 正在冲龙角呢…稍微转过去一点'],
+    ['gpt_route', '龙纸条.png', '长桌 · 路线纸条', 'living_room', 40.7, 68.2, 0.74, '📝 备好路线纸条'],
+    ['gpt_cloud', '龙气泡.png', '阳台门 · 小云团', 'living_room', 45.6, 39.2, 0.71, '☁️ 窗边吹会儿风'],
+    ['gpt_first_aid', '龙医疗包.png', '前廊 · 急救包', 'corridor_front', 25, 79, 1.21, '🩹 急救包备齐了'],
+    ['gpt_lamp', '龙工坊.png', '工坊 · 应急灯', 'workshop', 80, 81.2, 1.53, '🔦 刚检修完应急灯'],
+    ['gpt_invite', '龙邀请.png', '龙纹门 · 让路', 'corridor_back', 76.9, 87.1, 1.4, '🌿 屋里随时开着门'],
+    ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25, '🧶 多搭条护肩毯'],
+    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 18.3, 60.6, 1.29, '🌙 换好睡衣歇着'],
+    ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03, '🚿 正在冲龙角…'],
   ]);
   const CLAUDE_ENCOUNTERS = makeNewEncounters('claude', [
-    ['cl_read', '克客厅翻书.png', '窗边 · 翻书', 'living_room', 51.2, 41.5, 0.75, '📖 刚读到一段很耐人寻味的笔记'],
-    ['cl_tea', '克递茶.png', '茶几 · 递茶', 'living_room', 77.6, 78.7, 0.9, '🍵 热红茶刚泡好，趁温喝吧'],
-    ['cl_flower', '克赏花.png', '前廊 · 赏花', 'corridor_front', 54.2, 72.2, 1.04, '🌼 这盆太阳菊今天开得特别好'],
-    ['cl_press', '工坊克.png', '工坊 · 压花', 'workshop', 47.4, 77.5, 1.43, '🔖 在给书签做新的干花标本'],
-    ['cl_lend', '克借阅.png', '书柜 · 借阅', 'corridor_back', 66.2, 44.8, 0.86, '📚 这本借你参考，慢点翻没关系'],
-    ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88, '🎀 正好来把落下的随身包整理一下'],
-    ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2, '🕯️ 换了睡衣准备看两页书就歇着'],
-    ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 等一下…门怎么没锁紧呀'],
+    ['cl_read', '克客厅翻书.png', '窗边 · 翻书', 'living_room', 51.2, 41.5, 0.75, '📖 刚读到妙处'],
+    ['cl_tea', '克递茶.png', '茶几 · 递茶', 'living_room', 77.6, 78.7, 0.9, '🍵 热茶刚泡好'],
+    ['cl_flower', '克赏花.png', '前廊 · 赏花', 'corridor_front', 54.2, 72.2, 1.04, '🌼 太阳菊开正好'],
+    ['cl_press', '工坊克.png', '工坊 · 压花', 'workshop', 47.4, 77.5, 1.43, '🔖 做干花书签'],
+    ['cl_lend', '克借阅.png', '书柜 · 借阅', 'corridor_back', 66.2, 44.8, 0.86, '📚 这本借你参考'],
+    ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88, '🎀 理一下随身包'],
+    ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2, '🕯️ 睡前看两页书'],
+    ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 门怎么没锁紧'],
   ]);
   const ENCOUNTERS_BY_CHAR = { deepseek: DEEPSEEK_ENCOUNTERS, gemini: GEMINI_ENCOUNTERS, gpt: GPT_ENCOUNTERS, claude: CLAUDE_ENCOUNTERS };
   const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude' };
@@ -1099,15 +1110,15 @@
   // =========================================================================
   function loadConfig() {
     const defaults = {
-      assetMode: IS_PREVIEW ? 'local' : 'remote', // 'remote' | 'local'
-      sfwBaseUrl: DEFAULT_SFW_BASE,
+      assetMode: PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local',
+      sfwBaseUrl: PREVIEW_OPTIONS.assetBase || DEFAULT_SFW_BASE,
       enableDlc: false,          // 默认关闭 NSFW DLC，需在设置里手动开启
       dlcBaseUrl: DEFAULT_DLC_BASE,
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       guardTension: true,        // 紧张/战斗场景不强切
       chibiStyle: 'auto',        // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
       portraitStyle: 'auto',     // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
-      rosterMode: IS_PREVIEW ? 'ds_five_showcase' : 'all_four',
+      rosterMode: IS_DEV ? 'ds_five_showcase' : 'all_four',
       soloGeminiOnly: false,
       roomBgs: {},
       chibiUrls: {},
@@ -1133,6 +1144,10 @@
       return {
         ...defaults,
         ...parsed,
+        ...(!IS_DEV ? { assetMode: 'remote' } : {}),
+        ...(PREVIEW_OPTIONS.assetBase ? { sfwBaseUrl: PREVIEW_OPTIONS.assetBase } : {}),
+        rosterMode: IS_DEV ? parsed.rosterMode || defaults.rosterMode : 'all_four',
+        soloGeminiOnly: IS_DEV && Boolean(parsed.soloGeminiOnly),
         enableDlc: Boolean(parsed.enableDlc),
         enableTailPrompt: parsed.enableTailPrompt !== false,
         guardTension: parsed.guardTension !== false,
@@ -1315,7 +1330,7 @@
       if (!p && !lock) continue;
       const refEncId = lock?.encounterId || p?.encounterId || '';
       const encounter = refEncId ? ENCOUNTER_MAP[refEncId] : null;
-      if (encounter && encounter.src && !lock?.customFreeSpot) {
+      if (encounter && encounter.charId === cid && encounter.src && !lock?.customFreeSpot) {
         out.push(makeEncounterActor(encounter));
         continue;
       }
@@ -1326,16 +1341,16 @@
       out.push({
         actorKey: lock?.actorKey || cid,
         charId: cid,
-        encounterId: refEncId,
+        encounterId: encounter?.charId === cid ? refEncId : '',
         costume,
         roomId,
         x: isBedSit ? bp.x : (lock?.x ?? p?.x ?? 50),
         y: isBedSit ? bp.y : (lock?.y ?? p?.y ?? 80),
         scale: isBedSit ? bp.scale : (lock?.scale ?? 1),
         spotLabel: lock?.spotLabel || p?.spotLabel || ROOM_DEFS[roomId]?.name || '',
-        bubble: isBedSit ? '✨ 点击触发 · 同床共枕' : '💬 点击触发剧情',
-        spriteUrl: (encounter?.src) || getChibiUrl(cid, roomId),
-        isTransparentFull: isBedSit || Boolean(encounter?.src),
+        bubble: isBedSit ? '软垫等你呢' : '过来聊会儿',
+        spriteUrl: (encounter?.charId === cid ? encounter.src : '') || getChibiUrl(cid, roomId),
+        isTransparentFull: isBedSit || Boolean(encounter?.charId === cid && encounter.src),
         poseKey: isBedSit ? 'gemini_bed' : '',
       });
     }
@@ -1606,7 +1621,15 @@
   // =========================================================================
   function getCurrentChatKey() {
     const ctx = getSTContext();
-    const raw = ctx?.chatId || ctx?.chat_metadata?.main_chat || ctx?.characterId;
+    let liveId = '';
+    try {
+      if (typeof ctx?.getCurrentChatId === 'function') liveId = ctx.getCurrentChatId();
+    } catch {}
+    const raw = liveId
+      || ctx?.chatId
+      || ctx?.chat_metadata?.main_chat
+      || (ctx?.groupId ? `group:${ctx.groupId}` : '')
+      || (ctx?.characterId !== undefined && ctx?.characterId !== null ? `char:${ctx.characterId}` : '');
     if (raw !== undefined && raw !== null && String(raw).trim()) return String(raw).trim();
     return IS_PREVIEW ? 'preview' : 'default';
   }
@@ -2082,12 +2105,16 @@
       }
       const parts = line.split(/[|｜]/).map((s) => s.trim());
       if (parts.length >= 3) {
-        const cid = resolveCharId(parts[0]) || fallbackCharId;
+        const cid = resolveCharId(parts[0]);
         const rawMood = parts[1];
         const mood = MOOD_ALIASES[rawMood] || MOOD_ALIASES[rawMood.toLowerCase()] || rawMood || '平静';
         const text = parts.slice(2).join('｜').trim();
         if (text) {
-          steps.push({ type: 'line', charId: cid, mood, text, effects: consumeEffects() });
+          if (cid) {
+            steps.push({ type: 'line', charId: cid, mood, text, effects: consumeEffects() });
+          } else {
+            steps.push({ type: 'narration', text: `${parts[0]}：${text}`, effects: consumeEffects() });
+          }
           continue;
         }
       }
@@ -2153,18 +2180,48 @@
     return { steps, branches };
   }
 
+  const BEDROOM_ROOM_IDS = new Set(['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'player_room']);
+  const VALID_COSTUMES = new Set(['常服', '睡衣', '裸体']);
+
+  function isSceneSpeakerSwapped(steps, expectedCharId) {
+    const spokenIds = (Array.isArray(steps) ? steps : [])
+      .filter((s) => s && s.type === 'line' && s.charId)
+      .map((s) => s.charId);
+    if (!spokenIds.length || spokenIds.includes(expectedCharId)) return false;
+    return new Set(spokenIds).size === 1;
+  }
+
+  function isCachedSceneCompatible(cachedScene, { chatKey, floorKey, charId, roomId, encounterId, costume }) {
+    if (!cachedScene || !Array.isArray(cachedScene.steps) || !cachedScene.steps.length) return false;
+    if (cachedScene.charId !== charId) return false;
+    if (cachedScene.chatKey && chatKey && cachedScene.chatKey !== chatKey) return false;
+    if (floorKey && cachedScene.floorKey !== floorKey) return false;
+    if (encounterId) {
+      if (cachedScene.encounterId && cachedScene.encounterId !== encounterId) return false;
+      if (cachedScene.roomId && cachedScene.roomId !== roomId) return false;
+      if (cachedScene.costume && costume && cachedScene.costume !== costume) return false;
+    } else {
+      if (cachedScene.encounterId) return false;
+      if (cachedScene.roomId && cachedScene.roomId !== roomId) return false;
+      if (cachedScene.costume && costume && cachedScene.costume !== costume) return false;
+    }
+    if (isSceneSpeakerSwapped(cachedScene.steps, charId)) return false;
+    return true;
+  }
+
   function parseTailTheaterBlock(rawMessageText) {
     const text = String(rawMessageText || '');
     const match = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
       || text.match(/<details>\s*<summary>\s*(?:云端)?茶话会(?:小)?剧场[^<]*<\/summary>([\s\S]*?)<\/details>/i)
       || text.match(/<teahouse-theater\b([^>]*)>([\s\S]*?)<\/teahouse-theater>/i)
-      || (/(?:^|\n)\s*@scene\b/.test(text) ? text.match(/(?:^|\n)(\s*@scene\b[\s\S]*?(?:@end|$))/i) : null);
+      || (/(?:^|\n)\s*@scene\b/.test(text) ? text.match(/(?:^|\n)(\s*@scene\b[\s\S]*?(?:^|\n)\s*@end\b)/i) : null);
 
     if (!match) return { found: false, tension: false, scenes: [] };
     const body = match.length >= 3 && match[1]?.includes('=') ? match[2] : match[1];
     const outerAttrs = match.length >= 3 && match[1]?.includes('=') ? parseTailAttrs(match[1]) : {};
     const outerTension = outerAttrs.tension === '1' || outerAttrs.tension === 'true' || outerAttrs.tension === 'high';
     const dlcAllowed = isDlcAllowed();
+    const chatKey = getCurrentChatKey();
 
     const blocks = [];
     const xmlSceneRe = /<scene\b([^>]*)>([\s\S]*?)<\/scene>/gi;
@@ -2189,14 +2246,45 @@
     for (const blk of blocks) {
       const charId = resolveCharId(blk.attrs.who || blk.attrs.char || blk.attrs.charid);
       if (!charId) continue;
-      const roomId = ROOM_DEFS[blk.attrs.room]?.id || CHARACTERS[charId]?.homeRoom || 'living_room';
-      const encounterId = ENCOUNTER_MAP[blk.attrs.encounter]?.id || '';
-      let costume = blk.attrs.costume || resolveSceneCostume(charId, { roomId, encounterId });
-      if (costume === '裸体' && !dlcAllowed) costume = '常服';
+
+      const rawEnc = String(blk.attrs.encounter || '').trim();
+      const rawRoom = String(blk.attrs.room || '').trim();
+      const rawCostume = String(blk.attrs.costume || '').trim();
+      let encounterId = '';
+      let roomId = '';
+      let costume = '';
+
+      if (rawEnc && rawEnc.toLowerCase() !== 'none') {
+        const enc = ENCOUNTER_MAP[rawEnc];
+        if (!enc || enc.charId !== charId || !enc.src) continue;
+        const encPose = getEncounterPose(enc.id);
+        const authRoomId = encPose.roomId;
+        const authCostume = enc.costume || '常服';
+        if (rawRoom && rawRoom !== authRoomId) continue;
+        if (rawCostume && rawCostume !== authCostume) continue;
+        encounterId = enc.id;
+        roomId = authRoomId;
+        costume = authCostume;
+      } else {
+        if (rawRoom && !ROOM_DEFS[rawRoom]) continue;
+        roomId = rawRoom || CHARACTERS[charId]?.homeRoom || 'living_room';
+        if (rawCostume) {
+          if (!VALID_COSTUMES.has(rawCostume)) continue;
+          if (rawCostume === '裸体' && (!dlcAllowed || roomId !== 'bathroom')) continue;
+          if (rawCostume === '睡衣' && !BEDROOM_ROOM_IDS.has(roomId)) continue;
+          costume = rawCostume;
+        } else {
+          costume = resolveSceneCostume(charId, { roomId, encounterId: '' });
+        }
+      }
+
+      if (costume === '裸体' && !dlcAllowed) continue;
       const sceneTension = outerTension || blk.attrs.tension === '1' || blk.attrs.tension === 'true' || blk.attrs.tension === 'high';
       if (sceneTension) anyTension = true;
       const { steps, branches } = splitSceneBranches(blk.body, charId, dlcAllowed);
+      if (!steps.length || isSceneSpeakerSwapped(steps, charId)) continue;
       scenes.push({
+        chatKey,
         charId,
         roomId,
         encounterId,
@@ -2581,7 +2669,7 @@
       left: calc(50% + (var(--exit-x) - 0.5) * max(100cqw, 100cqh * var(--exit-aspect)));
       top: calc(50% + (var(--exit-y) - 0.5) * max(100cqh, 100cqw / var(--exit-aspect)));
     }
-    @media (orientation: portrait) {
+    @container (orientation: portrait) {
       .lg-exit.exit-positioned {
         left: clamp(20%, calc(50% + (var(--exit-x) - 0.5) * max(100cqw, 100cqh * var(--exit-aspect))), 80%);
         top: clamp(12%, calc(50% + (var(--exit-y) - 0.5) * max(100cqh, 100cqw / var(--exit-aspect))), 85%);
@@ -2642,10 +2730,14 @@
     }
     .lg-chibi:hover { transform: translate(-50%, -104%) scale(1.07); z-index: 22; }
     .lg-chibi-bubble {
-      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
-      background: rgba(15, 19, 32, 0.86); border: 1.5px solid var(--char-color, #9b7bff);
-      color: #fff; white-space: nowrap;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+      width: max-content; max-width: min(26vw, 188px);
+      padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; line-height: 1.28;
+      background: rgba(15, 19, 32, 0.84); border: 1.5px solid var(--char-color, #9b7bff);
+      color: #fff; text-align: center;
+      white-space: normal; word-break: keep-all; overflow-wrap: break-word;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.42);
       animation: lg-bob 2.4s ease-in-out infinite;
     }
     .lg-chibi.triggered .lg-chibi-bubble {
@@ -2709,6 +2801,9 @@
       transform: translate(-50%, -100%) scale(var(--sit-scale, 1));
       transform-origin: center bottom;
     }
+    .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 22px; }
+    .lg-chibi.style-bed-sit[data-edge="left"] .lg-chibi-bubble { align-self: flex-start; }
+    .lg-chibi.style-bed-sit[data-edge="right"] .lg-chibi-bubble { align-self: flex-end; }
     .lg-chibi.style-bed-sit:hover {
       transform: translate(-50%, -101%) scale(calc(var(--sit-scale, 1) * 1.035));
     }
@@ -2764,12 +2859,14 @@
     .lg-chibi.style-gemini-anchor .lg-chibi-name {
       position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none;
     }
-    .lg-chibi.style-gemini-anchor .lg-chibi-bubble { bottom: calc(100% + 2px); animation: none; }
+    .lg-chibi.style-gemini-anchor .lg-chibi-bubble { bottom: calc(100% + 4px); animation: none; }
+    .lg-chibi.style-gemini-anchor[data-edge="left"] .lg-chibi-bubble { left: 0; right: auto; transform: none; }
+    .lg-chibi.style-gemini-anchor[data-edge="right"] .lg-chibi-bubble { left: auto; right: 0; transform: none; }
     .lg-chibi.style-gemini-anchor .lg-chibi-name { top: calc(100% + 2px); }
     .lg-chibi.style-gemini-anchor .lg-chibi-shadow { display: none; }
     .lg-chibi.style-gemini-anchor.calibrating { cursor: move; touch-action: none; outline: 2px dashed #c4b5fd; }
     .lg-chibi.style-gemini-anchor.cal-selected { z-index: 26; outline: 2px solid #60a5fa; }
-    @media (orientation: portrait) {
+    @container (orientation: portrait) {
       /* 竖屏的 cover 会裁掉两侧；保留可点击的小人，横屏再按原图精确对位。 */
       .lg-chibi.style-gemini-anchor {
         left: clamp(22%, calc(var(--gm-x) * 100%), 78%);
@@ -2956,53 +3053,78 @@
     /* 底部对话框 */
     .lg-dialog-wrap {
       position: relative; z-index: 45;
-      width: min(940px, calc(100vw - 28px)); margin: 0 auto 18px;
+      width: min(920px, calc(100vw - 28px)); margin: 0 auto 14px;
       transition: opacity 0.22s ease, transform 0.22s ease;
     }
     .lg-gal.ui-hidden .lg-dialog-wrap,
     .lg-gal.ui-hidden .lg-gal-tools { opacity: 0; pointer-events: none; transform: translateY(16px); }
 
     .lg-nameplate-row {
-      display: flex; align-items: center; justify-content: space-between; margin-bottom: -2px; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 4px; padding: 0 4px;
     }
     .lg-nameplate {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 7px 18px; border-radius: 14px 14px 0 0;
-      background: rgba(18, 22, 36, 0.92); border: 1.5px solid var(--speaker-color, rgba(255,255,255,0.28));
-      border-bottom: 0; font-size: 15px; font-weight: 800; letter-spacing: 0.6px;
-      color: #fff; box-shadow: 0 -4px 18px rgba(0,0,0,0.28);
+      display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+      padding: 5px 14px; border-radius: 12px;
+      background: rgba(14, 18, 32, 0.76); border: 1.5px solid var(--speaker-color, rgba(255,255,255,0.28));
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      font-size: 14.5px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap;
+      color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
     }
     .lg-mood-tag {
-      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; padding: 2px 7px; border-radius: 999px;
       background: rgba(255,255,255,0.12); color: rgba(241,245,255,0.9); font-weight: 600;
     }
     .lg-gal-tools {
-      display: flex; align-items: center; gap: 6px;
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
     }
     .lg-mini-btn {
-      padding: 5px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
-      background: rgba(15, 19, 32, 0.78); color: rgba(235,240,255,0.9);
-      font: 600 11.5px/1.2 inherit; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; min-height: 30px;
+      padding: 5px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(14, 18, 32, 0.72); color: rgba(240,244,255,0.94);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      font: 600 12px/1.2 inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0;
     }
-    .lg-mini-btn:hover { background: rgba(45, 56, 88, 0.9); color: #fff; }
+    .lg-mini-btn:hover { background: rgba(45, 56, 88, 0.88); color: #fff; }
     .lg-mini-btn.on { background: rgba(109, 82, 245, 0.85); border-color: #c4b5fd; color: #fff; }
+    .lg-more-wrap { position: relative; display: inline-flex; align-items: center; }
+    .lg-more-btn { min-width: 34px; padding: 5px 9px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+    .lg-gal-menu {
+      position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 60;
+      min-width: 118px; padding: 5px; border-radius: 12px;
+      background: rgba(14, 18, 32, 0.94); border: 1px solid rgba(196, 181, 253, 0.32);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 28px rgba(0,0,0,0.52);
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .lg-menu-item {
+      width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; border: 0;
+      background: transparent; color: #eef2ff; font: 600 12.5px/1.25 inherit;
+      cursor: pointer; white-space: nowrap;
+    }
+    .lg-menu-item:hover, .lg-menu-item:active { background: rgba(139, 92, 246, 0.28); }
+    .lg-menu-item.on { background: rgba(109, 82, 245, 0.45); color: #fff; }
 
     .lg-textbox {
-      position: relative; min-height: 138px; padding: 20px 26px 24px;
-      border-radius: 18px; border: 1.5px solid rgba(255,255,255,0.24);
-      background: linear-gradient(180deg, rgba(16, 20, 34, 0.88) 0%, rgba(10, 13, 24, 0.94) 100%);
-      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      box-shadow: 0 18px 46px rgba(0,0,0,0.62);
-      cursor: pointer;
+      position: relative; min-height: 0; padding: 13px 20px 14px;
+      border-radius: 16px; border: 1px solid rgba(255,255,255,0.22);
+      background: linear-gradient(180deg, rgba(13, 17, 30, 0.64) 0%, rgba(10, 13, 24, 0.76) 100%);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.38);
+      cursor: pointer; display: flex; flex-direction: column;
     }
     .lg-text {
-      font-size: 17px; line-height: 1.75; color: #f4f7ff;
-      white-space: pre-wrap; word-break: break-word; min-height: 62px;
+      font-size: 16.5px; line-height: 1.65; color: #f8faff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
+      white-space: pre-wrap; word-break: break-word;
+      height: auto; min-height: 1.65em; max-height: 24vh; overflow-y: auto;
+      scrollbar-width: thin; overscroll-behavior: contain;
     }
-    .lg-text.narration { color: #cbd5f5; font-style: italic; }
+    .lg-text.narration { color: #dbe7ff; font-style: italic; }
     .lg-next-ind {
-      position: absolute; right: 20px; bottom: 14px;
-      font-size: 13px; color: #a5b4fc; font-weight: 700;
+      position: static; align-self: flex-end; margin-top: 4px;
+      font-size: 12px; line-height: 1.15; color: #c7d2fe; font-weight: 700;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.75);
       animation: lg-pulse-next 1.1s ease-in-out infinite;
     }
     @keyframes lg-pulse-next { 0%,100% { opacity: 0.35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(3px); } }
@@ -3082,23 +3204,165 @@
     }
     .lg-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    @media (max-width: 760px) {
-      .lg-topbar { top: 10px; left: 10px; right: 10px; }
-      .lg-loc-card { padding: 8px 12px; }
-      .lg-loc-title { font-size: 14px; }
-      .lg-btn { padding: 7px 10px; font-size: 12px; }
-      .lg-chibi.style-card .lg-chibi-img { width: 84px; height: 84px; border-radius: 18px; }
-      .lg-chibi.style-sprite .lg-chibi-img { height: 130px; }
-      .lg-exit { padding: 9px 11px; border-radius: 14px; }
-      .lg-exit-arrow { font-size: 18px; }
-      .lg-exit-label { font-size: 11.5px; }
-      .lg-textbox { min-height: 126px; padding: 15px 16px 22px; }
-      .lg-text { font-size: 15px; line-height: 1.65; }
-      .lg-grid-2 { grid-template-columns: 1fr; }
-      .lg-sprites { bottom: 0; gap: 12px; padding: 0 10px; }
-      .lg-sprite-slot.style-bust img { height: min(74vh, 560px); max-width: 96vw; }
-      .lg-sprite-slot.style-card img { width: min(210px, 52vw); height: min(210px, 52vw); margin-bottom: 170px; }
-      .lg-chibi.style-bed-sit .lg-chibi-img { height: min(36vh, 260px); }
+    @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px),
+           (orientation: landscape) and (max-width: 1100px) and (max-height: 540px) {
+      .lg-app {
+        --lg-room-ratio: 16 / 9;
+        --lg-gutter: 8px;
+        --lg-safe-top: max(var(--lg-gutter), env(safe-area-inset-top, 0px));
+        --lg-safe-right: max(var(--lg-gutter), env(safe-area-inset-right, 0px));
+        --lg-safe-bottom: max(var(--lg-gutter), env(safe-area-inset-bottom, 0px));
+        --lg-safe-left: max(var(--lg-gutter), env(safe-area-inset-left, 0px));
+        display: grid; grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(124px, 1fr) auto auto auto;
+        grid-template-areas: 'toolbar' 'scene' 'calibration' 'choices' 'bottom';
+        padding: var(--lg-safe-top) var(--lg-safe-right) var(--lg-safe-bottom) var(--lg-safe-left);
+        overflow: auto; overscroll-behavior: contain;
+      }
+      .lg-app:has(> .lg-stage[data-room="living_room"]) { --lg-room-ratio: 7 / 3; }
+
+      /* 舞台和拖拽坐标采用同一宽高比：缩放完整场景而不裁边。 */
+      .lg-stage, .lg-light-overlay, .lg-blush-overlay, .lg-stars, .lg-sprites, .lg-cg-layer {
+        position: relative; inset: auto; grid-area: scene; place-self: center;
+        contain: size; contain-intrinsic-size: 2048px 0;
+        width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0;
+        margin: auto; aspect-ratio: var(--lg-room-ratio);
+      }
+      .lg-stage .lg-bg { background-size: contain; transform: none; }
+      .lg-stage .lg-bg > img { object-fit: contain; }
+
+      .lg-topbar {
+        grid-area: toolbar; position: relative; inset: auto;
+        align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: var(--lg-gutter);
+      }
+      .lg-loc-card { min-width: 0; max-width: 100%; padding: 6px 10px; }
+      .lg-loc-title { font-size: 14px; flex-wrap: wrap; gap: 4px 6px; }
+      .lg-top-actions { min-width: 0; justify-content: flex-start; gap: 4px; }
+      .lg-btn {
+        min-height: 36px; max-width: 100%; padding: 5px 8px;
+        font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.3;
+        white-space: nowrap;
+      }
+      .lg-mini-btn {
+        min-height: 32px; padding: 4px 9px;
+        font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.2;
+        white-space: nowrap; overflow-wrap: normal;
+      }
+      .lg-minimap, .lg-cal-bar {
+        position: relative; inset: auto; transform: none; max-width: 100%;
+        margin-top: var(--lg-gutter);
+      }
+      .lg-minimap {
+        grid-area: bottom; justify-self: center; min-width: 0; justify-content: flex-start;
+        gap: 4px; padding: 3px 6px; overflow: auto hidden; scrollbar-width: thin;
+      }
+      .lg-mm-node, .lg-mm-sep { flex: 0 0 auto; }
+      .lg-mm-node { min-height: 36px; padding: 4px 8px; }
+      .lg-cal-bar { grid-area: calibration; justify-self: center; gap: 4px 6px; padding: 5px 8px; }
+
+      .lg-exit, .lg-exit[data-dir="door"] {
+        min-width: 38px; max-width: min(24cqw, 120px); min-height: 38px;
+        padding: 3px 5px; gap: 2px; border-radius: 10px;
+      }
+      .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 15px; }
+      .lg-exit-label { font-size: 10px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+      .lg-chibi-bubble {
+        width: max-content; max-width: min(36cqw, 152px); padding: 3px 7px; border-radius: 10px;
+        font-size: 10.5px; line-height: 1.24; text-align: center;
+        white-space: normal; word-break: keep-all; overflow-wrap: break-word;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+        overflow: hidden; text-overflow: ellipsis;
+      }
+      .lg-chibi-name {
+        width: max-content; max-width: min(34cqw, 140px); padding: 2px 6px;
+        font-size: 10px; line-height: 1.2; text-align: center; white-space: nowrap;
+      }
+      .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 16px; }
+      .lg-chibi.style-card .lg-chibi-img { width: min(31cqh, 84px); height: min(31cqh, 84px); border-radius: 12px; }
+      .lg-chibi.style-sprite .lg-chibi-img { height: min(42cqh, 130px); max-width: 26cqw; }
+      .lg-chibi.style-bed-sit .lg-chibi-img { height: min(44cqh, 260px); max-width: 48cqw; }
+      .lg-chibi-shadow, .lg-chibi.style-bed-sit .lg-chibi-shadow { width: min(18cqw, 82px); }
+
+      /* 演出特效与立绘共用舞台格；选项与对话在独立行。 */
+      .lg-gal.open { display: contents; }
+      .lg-app:has(.lg-gal.open) .lg-stage { width: 100%; height: 100%; max-width: none; aspect-ratio: auto; }
+      .lg-app:has(.lg-gal.open) .lg-stage .lg-bg > img { object-fit: cover; }
+      .lg-app:has(.lg-gal.open) .lg-stage .lg-bg { opacity: .7; }
+      .lg-cg-img { display: block; object-fit: contain; }
+      .lg-cg-layer.open .lg-cg-img { animation: none; }
+      .lg-cg-badge {
+        position: relative; inset: auto; grid-area: scene; place-self: start;
+        max-width: calc(100% - 12px); margin: 6px; padding: 4px 8px; font-size: 11px;
+      }
+      .lg-sprites {
+        display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+        gap: 4px; padding: 0 4px; overflow: hidden;
+      }
+      .lg-sprites.cam-close, .lg-sprites.cam-intimate { transform: none; }
+      @media (orientation: portrait) {
+        .lg-sprites { width: 100%; height: 100%; max-width: none; max-height: none; aspect-ratio: auto; }
+      }
+      .lg-sprite-slot { height: 100%; min-width: 0; min-height: 0; }
+      .lg-sprite-slot:not(.visible) { display: none; }
+      .lg-sprite-slot.style-bust img { height: 100%; max-width: 100%; }
+      .lg-sprite-slot.style-card img {
+        width: auto; height: 84%; max-width: 100%; aspect-ratio: 1; object-fit: contain;
+        margin: 0; border-radius: 14px;
+      }
+      .lg-choices {
+        grid-area: choices; position: relative; inset: auto; transform: none;
+        width: min(100%, 680px); max-height: clamp(80px, 26vh, 200px); justify-self: center;
+        gap: 4px; margin-top: var(--lg-gutter); overflow: auto; overscroll-behavior: contain;
+      }
+      .lg-choice-btn {
+        flex: 0 0 auto; min-height: 38px; padding: 6px 10px;
+        font-family: inherit; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere;
+      }
+      .lg-dialog-wrap {
+        grid-area: bottom; width: min(920px, 100%); min-width: 0;
+        justify-self: center; margin: 6px 0 0;
+      }
+      .lg-nameplate-row { flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 6px; margin: 0 0 4px; padding: 0; }
+      .lg-nameplate {
+        min-width: 0; max-width: 48%; gap: 4px;
+        padding: 4px 10px; border-radius: 10px; font-size: 13.5px; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+      }
+      .lg-gal-tools { flex-wrap: nowrap; min-width: 0; gap: 4px; }
+      .lg-textbox { min-height: 0; padding: 9px 12px 8px; border-radius: 12px; }
+      .lg-text {
+        height: auto; min-height: 1.55em; max-height: min(22vh, 148px); overflow-y: auto; scrollbar-width: thin;
+        overscroll-behavior: contain; font-size: 15px; line-height: 1.55; overflow-wrap: break-word;
+      }
+      .lg-next-ind { position: static; margin-top: 3px; text-align: right; font-size: 11.5px; }
+      @media (orientation: landscape) and (max-height: 540px) {
+        .lg-app { --lg-gutter: 4px; }
+        .lg-dialog-wrap { margin-top: 3px; }
+        .lg-nameplate-row { margin-bottom: 3px; }
+        .lg-nameplate { padding: 3px 10px; font-size: 13px; border-radius: 9px; }
+        .lg-gal-tools .lg-mini-btn { min-height: 28px; padding: 3px 8px; font-size: 11.5px; border-radius: 8px; }
+        .lg-more-btn { min-width: 30px; padding: 3px 7px; font-size: 14px; }
+        .lg-textbox {
+          padding: 6px 11px 5px; border-radius: 10px;
+          max-height: 25vh;
+        }
+        .lg-text {
+          min-height: 1.45em; max-height: calc(25vh - 30px);
+          font-size: 14px; line-height: 1.45;
+        }
+        .lg-next-ind { margin-top: 2px; font-size: 11px; line-height: 1.1; }
+        .lg-choices { max-height: 28vh; margin-top: 4px; }
+        .lg-choice-btn { min-height: 32px; padding: 5px 10px; font-size: 13px; }
+      }
+      .lg-gal.ui-hidden .lg-dialog-wrap, .lg-gal.ui-hidden .lg-choices { display: none; }
+      .lg-unhide-hint {
+        grid-area: scene; place-self: end; position: relative; inset: auto;
+        min-height: 36px; max-width: 100%; align-items: center; margin: 4px;
+      }
+      .lg-modal-mask { padding: var(--lg-safe-top) var(--lg-safe-right) var(--lg-safe-bottom) var(--lg-safe-left); }
+      .lg-modal { max-height: min(100%, 720px); }
+      .lg-grid-2 { grid-template-columns: minmax(0, 1fr); }
+      .lg-field input, .lg-field select { min-width: 0; }
     }
   `;
 
@@ -3107,12 +3371,12 @@
   // =========================================================================
   function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged }) {
     doc.documentElement.lang = 'zh-CN';
-    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}</style>`;
+    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; }\n    </style>`;
 
     doc.body.innerHTML = `
       <div class="lg-app" id="lg-app">
         <div class="lg-stage" id="lg-stage">
-          <div class="lg-bg" id="lg-bg"></div>
+          <div class="lg-bg" id="lg-bg"><img id="lg-bg-img" alt="" fetchpriority="high" decoding="async" hidden></div>
           <div class="lg-vignette"></div>
           <div class="lg-hotspots" id="lg-hotspots"></div>
         </div>
@@ -3127,14 +3391,14 @@
             <div class="lg-tension-pill" id="lg-tension-pill"></div>
           </div>
           <div class="lg-top-actions">
-            <button class="lg-btn" id="btn-calibrate" type="button" title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
-            <button class="lg-btn" id="btn-reroll" type="button" title="重置本轮互动或随机刷新站位">🎲 刷新位置</button>
-            <button class="lg-btn" id="btn-settings" type="button">⚙ 设置 / 素材</button>
-            ${onClose ? '<button class="lg-btn danger" id="btn-close" type="button">✕ 返回酒馆</button>' : ''}
+            <button class="lg-btn" id="btn-calibrate" type="button" ${IS_DEV ? '' : 'hidden'} title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
+            <button class="lg-btn" id="btn-reroll" type="button" ${IS_DEV ? '' : 'hidden'} title="重置本轮互动或随机刷新站位">🎲 刷新位置</button>
+            <button class="lg-btn" id="btn-settings" type="button">⚙ 设置</button>
+            ${onClose ? `<button class="lg-btn danger" id="btn-close" type="button">${IS_PREVIEW ? '↩ 回客厅' : '✕ 返回酒馆'}</button>` : ''}
           </div>
         </header>
 
-        <div class="lg-cal-bar" id="lg-cal-bar">
+        <div class="lg-cal-bar" id="lg-cal-bar" ${IS_DEV ? '' : 'hidden'}>
           <span class="lg-cal-tag" id="cal-target">当前：未选中</span>
           <label id="cal-room-wrap" style="display:inline-flex;align-items:center;gap:5px;">
             房间
@@ -3172,18 +3436,22 @@
           <div class="lg-dialog-wrap">
             <div class="lg-nameplate-row">
               <div class="lg-nameplate" id="lg-nameplate">
-                <span id="lg-speaker">哈基米</span>
-                <span class="lg-mood-tag" id="lg-mood">开心</span>
-                <span class="lg-source-tag" id="lg-source-tag"></span>
+                <span id="lg-speaker"></span>
+                ${IS_DEV ? '<span class="lg-mood-tag" id="lg-mood"></span><span class="lg-source-tag" id="lg-source-tag"></span>' : ''}
               </div>
               <div class="lg-gal-tools">
-                <button class="lg-mini-btn" id="btn-auto" type="button">AUTO</button>
-                <button class="lg-mini-btn" id="btn-log" type="button">LOG</button>
-                <button class="lg-mini-btn" id="btn-hide-ui" type="button">隐藏UI</button>
-                <button class="lg-mini-btn" id="btn-regen" type="button" title="从头重看本段演出">重看</button>
-                <button class="lg-mini-btn" id="btn-defer-rest" type="button" title="锁定当前小剧场与站位，不被后续新回复覆盖">⏳ 留待休息</button>
-                <button class="lg-mini-btn" id="btn-mem" type="button" title="将本次对话摘要写入酒馆聊天变量">记入记忆</button>
-                <button class="lg-mini-btn" id="btn-exit-gal" type="button">退出演出</button>
+                <button class="lg-mini-btn" id="btn-defer-rest" type="button" title="锁定当前小剧场与站位，不被后续新回复覆盖">留待休息</button>
+                <div class="lg-more-wrap" id="lg-more-wrap">
+                  <button class="lg-mini-btn lg-more-btn" id="btn-gal-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作" title="更多操作">⋯</button>
+                  <div class="lg-gal-menu" id="lg-gal-menu" role="menu" hidden>
+                    <button class="lg-menu-item" id="btn-auto" type="button" role="menuitem">自动推进</button>
+                    <button class="lg-menu-item" id="btn-log" type="button" role="menuitem">对话记录</button>
+                    <button class="lg-menu-item" id="btn-hide-ui" type="button" role="menuitem">隐藏界面</button>
+                    <button class="lg-menu-item" id="btn-regen" type="button" role="menuitem">从头重看</button>
+                    <button class="lg-menu-item" id="btn-mem" type="button" role="menuitem">记入记忆</button>
+                  </div>
+                </div>
+                <button class="lg-mini-btn" id="btn-exit-gal" type="button">退出</button>
               </div>
             </div>
             <div class="lg-textbox" id="lg-textbox">
@@ -3202,13 +3470,13 @@
         <div class="lg-modal-mask" id="modal-settings">
           <div class="lg-modal">
             <div class="lg-modal-hd">
-              <span>云端茶话会 · API 与素材设置</span>
+              <span>云端茶话会 · 设置</span>
               <button class="lg-mini-btn" id="btn-close-settings" type="button">✕</button>
             </div>
             <div class="lg-modal-bd">
               <div class="lg-sec-title">0. 轻量远程素材源（无需下载素材包，立绘为 WebP）</div>
               <div class="lg-grid-2">
-                <div class="lg-field">
+                <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                   <label>素材加载方式</label>
                   <select id="cfg-assetMode">
                     <option value="remote">云端仓库直连（酒馆轻量模式推荐）</option>
@@ -3260,6 +3528,7 @@
                 </select>
               </div>
 
+              <div ${IS_DEV ? '' : 'hidden'}>
               <div class="lg-sec-title">2. 公寓房间背景图（留空走上方素材源；填单图 URL 可单独覆盖）</div>
               <div class="lg-field"><label>客厅（living_room）</label><input id="cfg-bg-living_room" type="text" placeholder="留空自动从素材源加载 客厅.png"></div>
               <div class="lg-field"><label>走廊前段（corridor_front）</label><input id="cfg-bg-corridor_front" type="text" placeholder="留空自动从素材源加载 走廊前段.png"></div>
@@ -3300,6 +3569,7 @@
                 <div class="lg-field"><label>防御龙小人图 URL</label><input id="cfg-chibi-gpt" type="text" placeholder="留空使用默认差分"></div>
                 <div class="lg-field"><label>克劳德小人图 URL</label><input id="cfg-chibi-claude" type="text" placeholder="留空使用默认差分"></div>
               </div>
+              </div>
             </div>
             <div class="lg-modal-ft">
               <button class="lg-btn" id="btn-reset-settings" type="button">恢复默认</button>
@@ -3327,6 +3597,27 @@
     const $ = (id) => doc.getElementById(id);
     const elStage = $('lg-stage');
     const elBg = $('lg-bg');
+    const elBgImg = $('lg-bg-img');
+    const view = doc.defaultView || window;
+    const compactView = view.matchMedia('(max-width: 640px), (orientation: landscape) and (max-height: 540px) and (max-width: 1000px)');
+    let bgKey = '';
+    function paintRoomBackground(room) {
+      const urls = roomBgCandidates(room.id, compactView.matches);
+      const key = JSON.stringify([room.id, ...urls]);
+      if (key === bgKey) return;
+      bgKey = key;
+      elBg.style.backgroundImage = room.fallbackGradient;
+      elBgImg.hidden = true;
+      let cursor = 0;
+      const next = () => {
+        const url = urls[cursor++];
+        if (url) elBgImg.src = url;
+        else elBgImg.removeAttribute('src');
+      };
+      elBgImg.onload = () => { elBgImg.hidden = false; };
+      elBgImg.onerror = next;
+      next();
+    }
     const elFade = $('lg-fade');
     const elHotspots = $('lg-hotspots');
     const elMinimap = $('lg-minimap');
@@ -3367,6 +3658,10 @@
     const elLoading = $('lg-loading');
     const elLoadingMsg = $('lg-loading-msg');
     const btnDeferRest = $('btn-defer-rest');
+    const elMoreWrap = $('lg-more-wrap');
+    const btnGalMore = $('btn-gal-more');
+    const elGalMenu = $('lg-gal-menu');
+    const btnAuto = $('btn-auto');
 
     // 初始化深夜星尘粒子
     (() => {
@@ -3391,6 +3686,7 @@
 
     // Galgame 运行态
     const gal = {
+      sessionId: 0,
       open: false,
       loading: false,
       charId: '',
@@ -3414,7 +3710,15 @@
       cgActive: false,
       cgKey: '',
       activeSlots: { left: null, center: null, right: null },
+      lastPlayback: null,
     };
+
+    function setGalMenuOpen(open) {
+      if (!elGalMenu || !btnGalMore) return;
+      const next = Boolean(open);
+      elGalMenu.hidden = !next;
+      btnGalMore.setAttribute('aria-expanded', next ? 'true' : 'false');
+    }
 
     function showToast(msg) {
       elToast.textContent = msg;
@@ -3550,10 +3854,13 @@
         btn.style.top = `${pose.y}%`;
       }
       if (actor.anchor || actor.isTransparentFull) btn.style.setProperty('--sit-scale', String(pose.scale || 1));
+      if (Number.isFinite(pose.x) && pose.x <= 26) btn.dataset.edge = 'left';
+      else if (Number.isFinite(pose.x) && pose.x >= 74) btn.dataset.edge = 'right';
+      else delete btn.dataset.edge;
     }
 
     function setCalibrating(on) {
-      calibrating = on && calHandles.size > 0;
+      calibrating = IS_DEV && on && calHandles.size > 0;
       elCalBar.classList.toggle('open', calibrating);
       btnCalibrate.classList.toggle('primary', calibrating);
       for (const h of calHandles.values()) {
@@ -3586,8 +3893,8 @@
       const room = ROOM_DEFS[roomId] || ROOM_DEFS.living_room;
       const applyRender = () => {
         currentRoomId = room.id;
-        const bgUrl = getRoomBg(room.id);
-        elBg.style.backgroundImage = bgUrl ? `url("${bgUrl}")` : room.fallbackGradient;
+        elStage.dataset.room = room.id;
+        paintRoomBackground(room);
         elBg.classList.remove('zooming');
         void elBg.offsetWidth;
         if (withTransition) {
@@ -3685,7 +3992,9 @@
           const happySrc = styleMode === 'card'
             ? getPortraitUrl(actor.charId, '开心', { roomId: room.id, encounterId: actor.encounterId, costume: actorCostume })
             : '';
-          const bubbleText = deferredLock ? '📌 留待休息 · 点击续看' : isDone ? '✓ 再聊一次' : actor.bubble;
+          const bubbleText = deferredLock ? '📌 留待休息' : isDone ? '✓ 再聊一次' : actor.bubble;
+          const statusAria = deferredLock ? '已留待休息，点击续看' : isDone ? '本轮已互动，点击再聊一次' : '点击互动';
+          btn.setAttribute('aria-label', `${ch.name}，${actor.spotLabel}，${statusAria}`);
 
           btn.innerHTML = `
             <span class="lg-chibi-bubble">${bubbleText}</span>
@@ -3693,7 +4002,7 @@
               <img class="lg-chibi-img" src="${calmSrc}" alt="${ch.name}" draggable="false" />
             </div>
             <div class="lg-chibi-shadow"></div>
-            <span class="lg-chibi-name">${ch.name} · ${actor.spotLabel}</span>
+            ${IS_DEV ? `<span class="lg-chibi-name">${ch.name} · ${actor.spotLabel}</span>` : ''}
           `;
 
           const imgEl = btn.querySelector('.lg-chibi-img');
@@ -3935,8 +4244,36 @@
       gal.autoTimer = null;
     }
 
+    function resetGalgameStage() {
+      gal.sessionId += 1;
+      stopTyping();
+      setGalMenuOpen(false);
+      gal.activeSlots = { left: null, center: null, right: null };
+      renderSpriteSlot(elSlotLeft, null);
+      renderSpriteSlot(elSlotCenter, null);
+      renderSpriteSlot(elSlotRight, null);
+      gal.cgActive = false;
+      gal.cgKey = '';
+      applyCamera('normal');
+      applyMoodLight('evening');
+      applyEventCg('clear');
+      elBlush.classList.remove('on');
+      elChoices.innerHTML = '';
+      elChoices.classList.remove('open');
+      elLoading.classList.remove('on');
+      elSpeaker.textContent = '';
+      if (elMood) elMood.textContent = '';
+      if (elSourceTag) elSourceTag.textContent = '';
+      elText.textContent = '';
+      elText.className = 'lg-text';
+      elNextInd.textContent = '▼ 点击继续';
+      elNextInd.style.visibility = 'hidden';
+      return gal.sessionId;
+    }
+
     function typeText(fullText, isNarration = false) {
       stopTyping();
+      const sid = gal.sessionId;
       gal.typingFull = fullText;
       gal.typingDone = false;
       elText.className = `lg-text${isNarration ? ' narration' : ''}`;
@@ -3945,6 +4282,10 @@
 
       let idx = 0;
       gal.typingTimer = setInterval(() => {
+        if (gal.sessionId !== sid || !gal.open) {
+          stopTyping();
+          return;
+        }
         idx += 1;
         elText.textContent = fullText.slice(0, idx);
         if (idx >= fullText.length) {
@@ -3954,12 +4295,15 @@
     }
 
     function finishTyping() {
+      const sid = gal.sessionId;
       stopTyping();
       elText.textContent = gal.typingFull;
       gal.typingDone = true;
       elNextInd.style.visibility = 'visible';
       if (gal.autoPlay && gal.open && !gal.loading && !elChoices.classList.contains('open')) {
-        gal.autoTimer = setTimeout(() => advanceStep(), 1500);
+        gal.autoTimer = setTimeout(() => {
+          if (gal.sessionId === sid && gal.open) advanceStep();
+        }, 1500);
       }
     }
 
@@ -3981,6 +4325,7 @@
       });
       elChoices.classList.add('open');
       elNextInd.textContent = '请选择回复';
+      elNextInd.style.visibility = 'visible';
     }
 
     function updateDeferButtonUI() {
@@ -3988,7 +4333,8 @@
       const lock = gal.deferredKey ? ensureChatTheaterState().deferredRest?.[gal.deferredKey] : null;
       const locked = Boolean(lock);
       btnDeferRest.classList.toggle('pin-on', locked);
-      btnDeferRest.textContent = locked ? '📌 已留待休息（点击解除）' : '⏳ 留待休息';
+      btnDeferRest.textContent = locked ? '已留待休息' : '留待休息';
+      btnDeferRest.title = locked ? '已锁定本段小剧场与站位，点击解除锁定' : '锁定当前小剧场与站位，不被后续新回复覆盖';
     }
 
     function updateSourceTagUI() {
@@ -4009,19 +4355,29 @@
       elChoices.classList.remove('open');
       if (!step) {
         elNextInd.textContent = '✦ 演出结束 · 点击返回房间';
+        elNextInd.style.visibility = 'visible';
         return;
       }
       const fx = step.effects || {};
       applyStepEffects(fx);
 
       if (step.type === 'choice') {
+        if (!gal.activeSlots.center && !gal.activeSlots.left && !gal.activeSlots.right && gal.charId && !gal.cgActive) {
+          const chMain = CHARACTERS[gal.charId];
+          if (chMain) {
+            elSpeaker.textContent = chMain.name;
+            if (elMood) elMood.textContent = '平静';
+            elNameplate.style.setProperty('--speaker-color', chMain.color);
+            updateStageSprites(chMain.id, '平静', '');
+          }
+        }
         showChoices(step.options);
         return;
       }
       const isLastLine = gal.index === gal.steps.length - 1;
       if (step.type === 'narration') {
         elSpeaker.textContent = '旁白';
-        elMood.textContent = gal.cgActive ? (EVENT_CGS[gal.cgKey]?.title || '事件CG') : (ROOM_DEFS[gal.roomId]?.name || '云端茶话会');
+        if (elMood) elMood.textContent = gal.cgActive ? (EVENT_CGS[gal.cgKey]?.title || '事件CG') : (ROOM_DEFS[gal.roomId]?.name || '云端茶话会');
         elNameplate.style.setProperty('--speaker-color', 'rgba(180,195,235,0.45)');
         if (!gal.cgActive) updateStageSprites('', '');
         gal.history.push({ who: '旁白', text: step.text });
@@ -4030,8 +4386,8 @@
         return;
       }
       const ch = CHARACTERS[step.charId] || CHARACTERS[gal.charId];
-      elSpeaker.textContent = `${ch.name} (${ch.realName})`;
-      elMood.textContent = step.mood || '平静';
+      elSpeaker.textContent = ch.name;
+      if (elMood) elMood.textContent = step.mood || '平静';
       elNameplate.style.setProperty('--speaker-color', ch.color);
       if (!gal.cgActive) updateStageSprites(ch.id, step.mood || '平静', fx.fx || '');
       gal.history.push({ who: `${ch.name} [${step.mood || '平静'}]`, text: step.text });
@@ -4107,6 +4463,8 @@
 
     function startGalgame(charId, roomId, actorKey = '', encounterId = '', costumeOverride = '') {
       const ch = CHARACTERS[charId];
+      if (!ch) return;
+      resetGalgameStage();
       const roundInfo = getRoundInfo();
       const { placements, triggered } = roundInfo;
       const activeActorsHere = getActiveActors(placements).filter((a) => a.roomId === roomId);
@@ -4121,19 +4479,24 @@
       const st = ensureChatTheaterState();
       const lockKey = getLockKey(charId, actorKey);
       const deferred = getDeferredLock(charId, actorKey);
+      const expectedCostume = resolveSceneCostume(charId, { roomId, encounterId, costume: costumeOverride });
       const cachedScene = !deferred ? st.scenes?.[charId] : null;
-      const canUseCachedScene = Boolean(
-        cachedScene && Array.isArray(cachedScene.steps) && cachedScene.steps.length
-        && (!SHOWCASE_CHAR_IDS[config.rosterMode] || !encounterId || !cachedScene.encounterId || cachedScene.encounterId === encounterId),
-      );
+      const canUseCachedScene = isCachedSceneCompatible(cachedScene, {
+        chatKey: st.chatKey,
+        floorKey: st.lastFloorKey,
+        charId,
+        roomId,
+        encounterId,
+        costume: expectedCostume,
+      });
 
       let resolvedSteps = [];
       let resolvedBranches = {};
-      let resolvedCostume = resolveSceneCostume(charId, { roomId, encounterId, costume: costumeOverride });
+      let resolvedCostume = expectedCostume;
       let resolvedSource = 'preset';
       let resumeIdx = 0;
 
-      if (deferred && Array.isArray(deferred.steps) && deferred.steps.length) {
+      if (deferred && Array.isArray(deferred.steps) && deferred.steps.length && deferred.charId === charId) {
         resolvedCostume = resolveSceneCostume(charId, {
           roomId: deferred.roomId || roomId,
           encounterId: deferred.encounterId || encounterId,
@@ -4151,7 +4514,7 @@
         resolvedCostume = resolveSceneCostume(charId, {
           roomId,
           encounterId,
-          costume: cachedScene.costume || costumeOverride,
+          costume: cachedScene.costume || expectedCostume,
         });
         resolvedSteps = cachedScene.steps.map((s) => (
           s?.effects?.cg && !EVENT_CGS[s.effects.cg]?.src
@@ -4161,7 +4524,7 @@
         resolvedBranches = cachedScene.branches || {};
         resolvedSource = 'tail_cache';
       } else {
-        // 尾块缺失时直接播放本地预设，不补发任何 API 请求
+        // 尾块缺失或与当前刷点/衣装/楼层不匹配时直接播放当前点位本地预设，不补发任何 API 请求
         resolvedSteps = parseScriptText(
           buildDemoScript({ charId, roomId, roommates, encounterId, costume: resolvedCostume }),
           charId,
@@ -4185,9 +4548,20 @@
       gal.branches = resolvedBranches;
       gal.index = resumeIdx;
       gal.history = [];
-      gal.cgActive = false;
-      gal.cgKey = '';
-      gal.activeSlots = { left: null, center: null, right: null };
+      const firstStep = resolvedSteps[resumeIdx] || null;
+      gal.lastPlayback = {
+        chatKey: st.chatKey,
+        floorKey: st.lastFloorKey || roundInfo.seed || '',
+        charId,
+        actorKey: gal.actorKey,
+        roomId,
+        encounterId: gal.encounterId,
+        costume: gal.costume,
+        source: resolvedSource,
+        stepCount: resolvedSteps.length,
+        firstStepType: firstStep?.type || '',
+        firstSpeaker: firstStep?.type === 'line' ? firstStep.charId : (firstStep?.type === 'narration' ? 'narration' : ''),
+      };
 
       // 只预载这段戏实际会用到的半身差分与 CG
       const sceneCtx = {
@@ -4200,19 +4574,12 @@
       };
       preloadImages(collectSceneAssetUrls(resolvedSteps, sceneCtx, resolvedBranches));
 
-      applyCamera('normal');
-      applyMoodLight('evening');
-      applyEventCg('clear');
-      elBlush.classList.remove('on');
-      elLoading.classList.remove('on');
-
       elBg.classList.add('gal-dim');
       elHotspots.style.display = 'none';
       elMinimap.style.display = 'none';
       $('lg-topbar').style.display = 'none';
       elGal.classList.remove('ui-hidden');
       elGal.classList.add('open');
-      elChoices.classList.remove('open');
 
       updateSourceTagUI();
       updateDeferButtonUI();
@@ -4224,17 +4591,10 @@
     }
 
     function closeGalgame() {
-      stopTyping();
       gal.open = false;
       gal.loading = false;
-      gal.cgActive = false;
-      applyCamera('normal');
-      applyMoodLight('evening');
-      applyEventCg('clear');
-      elBlush.classList.remove('on');
+      resetGalgameStage();
       elGal.classList.remove('open', 'ui-hidden');
-      elChoices.classList.remove('open');
-      elLoading.classList.remove('on');
       elBg.classList.remove('gal-dim');
       elHotspots.style.display = '';
       elMinimap.style.display = '';
@@ -4243,17 +4603,34 @@
     }
 
     // 绑定演出交互事件
-    elTextbox.addEventListener('click', advanceStep);
+    elTextbox.addEventListener('click', () => {
+      setGalMenuOpen(false);
+      advanceStep();
+    });
+    if (btnGalMore && elGalMenu) {
+      btnGalMore.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setGalMenuOpen(elGalMenu.hidden);
+      });
+      doc.addEventListener('click', (e) => {
+        if (!elGalMenu.hidden && elMoreWrap && !elMoreWrap.contains(e.target)) {
+          setGalMenuOpen(false);
+        }
+      });
+    }
     doc.addEventListener('keydown', (e) => {
       if (!gal.open) return;
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
+        setGalMenuOpen(false);
         advanceStep();
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
+        setGalMenuOpen(false);
         elGal.classList.toggle('ui-hidden');
       } else if (e.key === 'Escape') {
-        if (elGal.classList.contains('ui-hidden')) elGal.classList.remove('ui-hidden');
+        if (elGalMenu && !elGalMenu.hidden) setGalMenuOpen(false);
+        else if (elGal.classList.contains('ui-hidden')) elGal.classList.remove('ui-hidden');
         else closeGalgame();
       }
     });
@@ -4332,25 +4709,28 @@
       showToast('已保存并锁定按钮和小人的位置');
     });
 
-    $('btn-auto').addEventListener('click', () => {
+    btnAuto.addEventListener('click', () => {
       gal.autoPlay = !gal.autoPlay;
-      $('btn-auto').classList.toggle('on', gal.autoPlay);
-      showToast(gal.autoPlay ? '已开启自动推进（AUTO）' : '已关闭自动推进');
+      btnAuto.classList.toggle('on', gal.autoPlay);
+      btnAuto.textContent = gal.autoPlay ? '自动推进 · 开' : '自动推进';
+      setGalMenuOpen(false);
+      showToast(gal.autoPlay ? '已开启自动推进' : '已关闭自动推进');
       if (gal.autoPlay && gal.typingDone) advanceStep();
     });
 
-    $('btn-hide-ui').addEventListener('click', () => elGal.classList.add('ui-hidden'));
+    $('btn-hide-ui').addEventListener('click', () => {
+      setGalMenuOpen(false);
+      elGal.classList.add('ui-hidden');
+    });
     $('btn-unhide').addEventListener('click', () => elGal.classList.remove('ui-hidden'));
     $('btn-exit-gal').addEventListener('click', closeGalgame);
     $('btn-regen').addEventListener('click', () => {
       if (!gal.steps.length) return;
+      resetGalgameStage();
       gal.index = 0;
       gal.history = [];
-      gal.cgActive = false;
-      gal.cgKey = '';
-      applyCamera('normal');
-      applyMoodLight('evening');
-      applyEventCg('clear');
+      updateSourceTagUI();
+      updateDeferButtonUI();
       renderStep(gal.steps[0]);
       showToast('已从头重看本段小剧场（未消耗请求）');
     });
@@ -4400,6 +4780,7 @@
     }
 
     $('btn-mem').addEventListener('click', () => {
+      setGalMenuOpen(false);
       const ch = CHARACTERS[gal.charId];
       const room = ROOM_DEFS[gal.roomId];
       const tail = gal.history.slice(-2).map((h) => `${h.who}:${h.text}`).join(' / ').slice(0, 140);
@@ -4414,6 +4795,7 @@
     // LOG 弹窗
     const modalLog = $('modal-log');
     $('btn-log').addEventListener('click', () => {
+      setGalMenuOpen(false);
       const list = $('log-list');
       list.innerHTML = gal.history.length
         ? gal.history.map((h) => `<div class="lg-log-item"><div class="lg-log-who">${h.who}</div><div class="lg-log-text">${h.text}</div></div>`).join('')
@@ -4468,7 +4850,7 @@
     });
 
     $('btn-refresh-manifest')?.addEventListener('click', async () => {
-      config.assetMode = $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
+      config.assetMode = IS_DEV && $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
       config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
       config.enableDlc = Boolean($('cfg-enableDlc').checked);
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
@@ -4492,7 +4874,7 @@
       const prevMode = config.rosterMode;
       const prevDlc = Boolean(config.enableDlc);
       const prevTailPrompt = config.enableTailPrompt !== false;
-      config.assetMode = $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
+      config.assetMode = IS_DEV && $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
       config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
       config.enableDlc = Boolean($('cfg-enableDlc').checked);
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
@@ -4500,7 +4882,7 @@
       config.guardTension = Boolean($('cfg-guardTension').checked);
       config.portraitStyle = $('cfg-portraitStyle').value;
       config.chibiStyle = $('cfg-chibiStyle').value;
-      config.rosterMode = $('cfg-rosterMode').value;
+      config.rosterMode = IS_DEV ? $('cfg-rosterMode').value : 'all_four';
       for (const rid of CORE_ROOM_ORDER) {
         const el = $(`cfg-bg-${rid}`);
         if (el) config.roomBgs[rid] = el.value.trim();
@@ -4562,6 +4944,10 @@
       $('btn-close').addEventListener('click', onClose);
     }
 
+    const repaintOnViewportChange = () => paintRoomBackground(ROOM_DEFS[currentRoomId]);
+    if (compactView.addEventListener) compactView.addEventListener('change', repaintOnViewportChange);
+    else compactView.addListener?.(repaintOnViewportChange);
+
     // 首次默认打开客厅
     renderRoom('living_room', false);
 
@@ -4571,6 +4957,20 @@
       },
       goToRoom: (rid) => {
         if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) renderRoom(rid, true);
+      },
+      getDiagnostics: () => {
+        const vv = view.visualViewport;
+        const tbRect = elTextbox?.getBoundingClientRect?.();
+        return {
+          innerWidth: view.innerWidth,
+          innerHeight: view.innerHeight,
+          devicePixelRatio: view.devicePixelRatio || 1,
+          orientation: view.innerWidth >= view.innerHeight ? 'landscape' : 'portrait',
+          visualViewport: vv ? { width: Math.round(vv.width), height: Math.round(vv.height), offsetTop: Math.round(vv.offsetTop), offsetLeft: Math.round(vv.offsetLeft) } : null,
+          galOpen: gal.open,
+          textboxHeight: tbRect ? Math.round(tbRect.height) : 0,
+          lastPlayback: gal.lastPlayback,
+        };
       },
     };
   }
@@ -4596,22 +4996,24 @@
     const unlocked = new Set(getUnlockedRoomIds());
     for (const sc of scenes) {
       if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
-      if (sc.encounterId && ENCOUNTER_MAP[sc.encounterId]?.src) {
+      if (sc.encounterId) {
+        const enc = ENCOUNTER_MAP[sc.encounterId];
+        if (!enc || enc.charId !== sc.charId || !enc.src) continue;
         const pose = getEncounterPose(sc.encounterId);
         if (unlocked.has(pose.roomId)) {
           placements[sc.charId] = {
             ...pose,
             charId: sc.charId,
             encounterId: sc.encounterId,
-            costume: sc.costume || ENCOUNTER_MAP[sc.encounterId].costume || '常服',
-            spotLabel: ENCOUNTER_MAP[sc.encounterId].shortLabel,
+            costume: enc.costume || '常服',
+            spotLabel: enc.shortLabel,
           };
           continue;
         }
       }
       if (sc.roomId && unlocked.has(sc.roomId)) {
         const cur = placements[sc.charId];
-        if (!cur || cur.roomId !== sc.roomId) {
+        if (!cur || cur.roomId !== sc.roomId || cur.encounterId) {
           const sp = ROOM_DEFS[sc.roomId]?.spots?.[0];
           placements[sc.charId] = {
             charId: sc.charId,
@@ -4684,13 +5086,13 @@
 
   if (IS_PREVIEW) {
     const ui = mountLoungeUI(document, {
-      onClose: null,
+      onClose: PREVIEW_OPTIONS.frame ? () => ui.goToRoom('living_room') : null,
       getRoundInfo,
       onManualReroll: () => rerollRound(),
       onStateChanged: () => ui?.refresh?.(),
     });
     refreshRuntimeManifests(false).then(() => ui?.refresh?.());
-    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, refreshRuntimeManifests, destroy: () => {} };
+    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, refreshRuntimeManifests, getDiagnostics: () => ui?.getDiagnostics?.() || null, destroy: () => {} };
     return;
   }
 
@@ -4781,8 +5183,15 @@
 
   function fitFrame() {
     if (!frame || !visible) return;
-    frame.style.setProperty('width', `${HOST_WIN.innerWidth || window.innerWidth}px`, 'important');
-    frame.style.setProperty('height', `${HOST_WIN.innerHeight || window.innerHeight}px`, 'important');
+    const vv = HOST_WIN.visualViewport;
+    const w = Math.round(vv?.width || HOST_WIN.innerWidth || window.innerWidth);
+    const h = Math.round(vv?.height || HOST_WIN.innerHeight || window.innerHeight);
+    const top = Math.round(vv?.offsetTop || 0);
+    const left = Math.round(vv?.offsetLeft || 0);
+    frame.style.setProperty('top', `${top}px`, 'important');
+    frame.style.setProperty('left', `${left}px`, 'important');
+    frame.style.setProperty('width', `${w}px`, 'important');
+    frame.style.setProperty('height', `${h}px`, 'important');
   }
 
   function closeLounge() {
@@ -4825,6 +5234,7 @@
 
   fab.addEventListener('click', openLounge);
   HOST_WIN.addEventListener('resize', fitFrame);
+  HOST_WIN.visualViewport?.addEventListener?.('resize', fitFrame);
 
   function readLatestSwipeId(msgId) {
     const ctx = getSTContext();
@@ -4834,18 +5244,42 @@
     return 0;
   }
 
+  let isGenerating = false;
+
+  function isHostStreaming() {
+    if (isGenerating) return true;
+    const ctx = getSTContext();
+    const sp = ctx?.streamingProcessor;
+    return Boolean(sp && !sp.isFinished && !sp.isStopped);
+  }
+
   function checkLatestGeneration() {
     hideTailBlocksInChatDom();
+    if (isHostStreaming()) return;
     const st = ensureChatTheaterState();
     const msgs = readRecentMessages(3);
     const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
     const tensionInfo = config.guardTension ? detectTensionState(msgs) : { tense: false, reason: '' };
 
     if (!latestAi) {
-      currentRound.tense = Boolean(tensionInfo.tense);
-      currentRound.tensionReason = tensionInfo.reason || '';
+      if (st.lastFloorKey || Object.keys(st.scenes || {}).length > 0) {
+        st.scenes = {};
+        st.lastFloorKey = '';
+        st.tense = Boolean(tensionInfo.tense);
+        st.tensionReason = tensionInfo.reason || '';
+        saveTheaterState();
+        rerollRound(`empty-${st.chatKey}`, {
+          preserveDeferred: true,
+          tense: st.tense,
+          tensionReason: st.tensionReason,
+        });
+      } else {
+        currentRound.tense = Boolean(tensionInfo.tense);
+        currentRound.tensionReason = tensionInfo.reason || '';
+      }
       syncTailPromptInjection();
       updateFabBadge();
+      uiApi?.refresh();
       return;
     }
 
@@ -4859,7 +5293,7 @@
       // 新回复到达或切换 swipe：更新非锁定角色的尾块缓存，绝不覆盖「留待休息」段落
       const nextScenes = {};
       for (const sc of parsed.scenes) {
-        nextScenes[sc.charId] = { ...sc, floorKey };
+        nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
       }
       st.scenes = nextScenes;
       st.lastFloorKey = floorKey;
@@ -4867,10 +5301,9 @@
       st.tensionReason = tensionReason;
       saveTheaterState();
 
-      // 若之前未设置过初始回合，保留软垫演示站位（除非锁定或尾块已给出）
       rerollRound(floorKey, {
         preserveDeferred: true,
-        scenes: parsed.scenes,
+        scenes: Object.values(nextScenes),
         tense: isTense,
         tensionReason,
       });
@@ -4878,9 +5311,22 @@
       currentRound.tense = isTense;
       currentRound.tensionReason = tensionReason;
       if (parsed.scenes.length) {
+        let changed = false;
         for (const sc of parsed.scenes) {
-          if (!st.scenes?.[sc.charId]) st.scenes[sc.charId] = { ...sc, floorKey };
+          if (!st.scenes?.[sc.charId]) {
+            st.scenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+            changed = true;
+          }
         }
+        if (changed) saveTheaterState();
+      }
+      if (currentRound.seed !== floorKey) {
+        rerollRound(floorKey, {
+          preserveDeferred: true,
+          scenes: Object.values(st.scenes || {}),
+          tense: isTense,
+          tensionReason,
+        });
       }
     }
 
@@ -4895,6 +5341,7 @@
   if (chatEl && typeof HOST_WIN.MutationObserver === 'function') {
     observer = new HOST_WIN.MutationObserver(() => {
       hideTailBlocksInChatDom();
+      if (isHostStreaming()) return;
       clearTimeout(observeTimer);
       observeTimer = setTimeout(checkLatestGeneration, 700);
     });
@@ -4912,12 +5359,17 @@
         if (ret && typeof ret.stop === 'function') eventStops.push(ret);
       } catch {}
     };
+    reg(tavernEvents.GENERATION_STARTED, () => { isGenerating = true; });
     reg(tavernEvents.GENERATION_AFTER_COMMANDS, () => syncTailPromptInjection());
-    reg(tavernEvents.MESSAGE_RECEIVED, () => checkLatestGeneration());
+    reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; checkLatestGeneration(); });
+    reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; checkLatestGeneration(); });
     reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
     reg(tavernEvents.MESSAGE_SWIPED, () => checkLatestGeneration());
+    reg(tavernEvents.MESSAGE_DELETED, () => checkLatestGeneration());
     reg(tavernEvents.MORE_MESSAGES_LOADED, () => hideTailBlocksInChatDom());
     reg(tavernEvents.CHAT_CHANGED, () => {
+      isGenerating = false;
       ensureChatTheaterState();
       rerollRound(`chat-${getCurrentChatKey()}`, { preserveDeferred: true });
       checkLatestGeneration();
@@ -4938,6 +5390,14 @@
     reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
     refreshRuntimeManifests,
     getState: () => ({ config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState }),
+    getDiagnostics: () => ({
+      hostInnerWidth: HOST_WIN.innerWidth,
+      hostInnerHeight: HOST_WIN.innerHeight,
+      hostVisualViewport: HOST_WIN.visualViewport
+        ? { width: Math.round(HOST_WIN.visualViewport.width), height: Math.round(HOST_WIN.visualViewport.height) }
+        : null,
+      iframe: uiApi?.getDiagnostics?.() || null,
+    }),
     destroy: () => {
       observer?.disconnect();
       clearTimeout(observeTimer);
@@ -4946,6 +5406,7 @@
       try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
       try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
       HOST_WIN.removeEventListener('resize', fitFrame);
+      HOST_WIN.visualViewport?.removeEventListener?.('resize', fitFrame);
       fab.remove();
       frame?.remove();
       hostStyle.remove();

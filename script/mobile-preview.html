@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>云端茶话会 · 手机比例测试</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #eef0ff; background: #151625; font: 15px/1.5 system-ui, sans-serif; }
+  header { padding: 12px max(12px, env(safe-area-inset-left)); background: #22243b; border-bottom: 1px solid #444766; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  button, select, a { color: inherit; font: inherit; }
+  button, select { border: 1px solid #63688f; border-radius: 7px; background: #303454; padding: 6px 9px; min-height: 36px; }
+  a { color:#ddd2ff; }
+  p { margin: 8px 0 0; font-size: 13px; color:#c5c6db; }
+  main { display: flex; min-width: 0; justify-content: center; overflow: auto; padding: 12px; }
+  #device { position:relative; flex: 0 0 auto; border-radius: 14px; overflow: hidden; background: #10111d; outline: 1px solid #666a91; }
+  iframe { display: block; border: 0; transform-origin: top left; }
+  .standalone { width:100%; height:100%; overflow:hidden; }
+</style>
+</head>
+<body>
+<script>
+  const query = new URLSearchParams(location.search);
+  if (query.has('frame')) {
+    document.body.className = 'standalone';
+    window.__AIGIRLS_LOUNGE_PREVIEW__ = true;
+    window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ = { developer: query.has('dev'), frame: true, assetBase: '../' };
+    const script = document.createElement('script');
+    script.src = './lounge-galgame.js';
+    document.body.append(script);
+  } else {
+    document.body.innerHTML = `
+      <header>
+        <h1>云端茶话会 · 手机比例测试</h1>
+        <div class="controls">
+          <label>屏幕 <select id="size">
+            <option value="375x667">375 × 667 · 小屏</option>
+            <option value="390x844" selected>390 × 844 · 常见竖屏</option>
+            <option value="400x890">400 × 890 · 窄长屏（横屏 890×400）</option>
+            <option value="430x932">430 × 932 · 大屏</option>
+          </select></label>
+          <button id="rotate" type="button" aria-pressed="false">切换横屏</button>
+          <label><input id="dev" type="checkbox"> 开发工具</label>
+          <a href="?frame=1" target="_blank" rel="noopener">按本机尺寸打开 ↗</a>
+          <output id="scale"></output>
+        </div>
+        <p>用同一份演出脚本与本地 WebP 测试；不连接模型、不进入酒馆聊天。桌面预览在空间不足时等比缩小，不改变内框的 CSS 视口。</p>
+      </header>
+      <main><div id="device"><iframe id="app" title="茶话会手机画面" src="?frame=1"></iframe></div></main>`;
+    const $ = (id) => document.getElementById(id);
+    const size = $('size'), rotate = $('rotate'), dev = $('dev'), device = $('device'), app = $('app');
+    let landscape = false;
+    function fit() {
+      let [w, h] = size.value.split('x').map(Number);
+      if (landscape) [w, h] = [h, w];
+      const availableW = Math.max(1, document.documentElement.clientWidth - 24);
+      const availableH = Math.max(240, innerHeight - document.querySelector('header').offsetHeight - 24);
+      const scale = Math.min(1, availableW / w, availableH / h);
+      app.style.cssText = `width:${w}px;height:${h}px;transform:scale(${scale})`;
+      device.style.cssText = `width:${Math.ceil(w * scale)}px;height:${Math.ceil(h * scale)}px`;
+      $('scale').value = `${w} × ${h} · ${Math.round(scale * 100)}%`;
+    }
+    size.addEventListener('change', fit);
+    rotate.addEventListener('click', () => {
+      landscape = !landscape;
+      rotate.textContent = landscape ? '切换竖屏' : '切换横屏';
+      rotate.setAttribute('aria-pressed', String(landscape));
+      fit();
+    });
+    dev.addEventListener('change', () => { app.src = dev.checked ? '?frame=1&dev=1' : '?frame=1'; });
+    addEventListener('resize', fit);
+    fit();
+  }
+</script>
+</body>
+</html>
