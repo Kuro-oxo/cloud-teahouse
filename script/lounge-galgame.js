@@ -2456,7 +2456,7 @@
             dir: ex.dir,
             x: Number(ex.x),
             y: Number(ex.y),
-            ...(ex.basis === 'bg' ? { basis: 'bg' } : {}),
+            ...(ex.basis === 'bg' || ex.basis === 'viewport' ? { basis: ex.basis } : {}),
             ...(typeof ex.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(ex.accent) ? { accent: ex.accent } : {}),
           });
         }
@@ -2480,7 +2480,7 @@
             dir: rex.dir,
             x: Number(rex.x),
             y: Number(rex.y),
-            ...(rex.basis === 'bg' ? { basis: 'bg' } : {}),
+            ...(rex.basis === 'bg' || rex.basis === 'viewport' ? { basis: rex.basis } : {}),
             ...(typeof rex.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(rex.accent) ? { accent: rex.accent } : {}),
           });
         }
@@ -2589,8 +2589,9 @@
     if (!Array.isArray(rawEncounters) || rawEncounters.length > PACK_LIMITS.maxEncounters) {
       return fail('BAD_ENCOUNTERS', 'encounters 必须为数组且不超过数量上限');
     }
+    const existingEncMap = existingEncounters || BUILTIN_ENCOUNTER_MAP;
     const mergedEncMeta = new Map(
-      Object.values(existingEncounters || BUILTIN_ENCOUNTER_MAP).map((e) => [e.id, { charId: e.charId, roomId: e.defaultPose?.roomId || '', costume: e.costume || '常服' }]),
+      Object.values(existingEncMap).map((e) => [e.id, { charId: e.charId, roomId: e.defaultPose?.roomId || '', costume: e.costume || '常服' }]),
     );
     const seenEnc = new Set();
     const encounters = [];
@@ -2598,13 +2599,22 @@
       if (!isPlainObject(e) || !isSafePackId(e.id) || seenEnc.has(e.id)) {
         return fail('BAD_ENCOUNTER_ID', `刷点 ID 无效或重复：${String(e?.id || '')}`);
       }
-      if (!allCharIds.has(e.charId)) return fail('BAD_ENCOUNTER_CHAR', `刷点(${e.id}) 角色不存在：${String(e.charId || '')}`);
-      if (!allRoomIds.has(e.roomId)) return fail('BAD_ENCOUNTER_ROOM', `刷点(${e.id}) 房间不存在：${String(e.roomId || '')}`);
-      const costume = String(e.costume || '常服').trim();
+      const prevEnc = existingEncMap[e.id] || null;
+      const charId = e.charId || prevEnc?.charId || '';
+      const roomId = e.roomId || prevEnc?.defaultPose?.roomId || '';
+      if (!allCharIds.has(charId)) return fail('BAD_ENCOUNTER_CHAR', `刷点(${e.id}) 角色不存在：${String(charId)}`);
+      if (!allRoomIds.has(roomId)) return fail('BAD_ENCOUNTER_ROOM', `刷点(${e.id}) 房间不存在：${String(roomId)}`);
+      const costume = String(e.costume || prevEnc?.costume || '常服').trim();
       if (!COSTUME_LIST.includes(costume)) return fail('BAD_ENCOUNTER_COSTUME', `刷点(${e.id}) 衣装无效：${costume}`);
       if (isSfw && costume === '裸体') return fail('SFW_DLC_LEAK', `主库刷点(${e.id}) 禁止使用裸体衣装`);
-      const spr = assetMap.get(e.spriteAssetId);
-      if (!spr || spr.kind !== 'sprite') return fail('BAD_ENCOUNTER_SPRITE', `刷点(${e.id}) spriteAssetId 不存在或非 sprite`);
+      let spriteAssetId = '';
+      if (e.spriteAssetId !== undefined && e.spriteAssetId !== '') {
+        const spr = assetMap.get(e.spriteAssetId);
+        if (!spr || spr.kind !== 'sprite') return fail('BAD_ENCOUNTER_SPRITE', `刷点(${e.id}) spriteAssetId 不存在或非 sprite`);
+        spriteAssetId = e.spriteAssetId;
+      } else if (!prevEnc) {
+        return fail('BAD_ENCOUNTER_SPRITE', `新刷点(${e.id}) 缺少有效的 spriteAssetId`);
+      }
       if (!Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(e.scale) || e.x < 0 || e.x > 100 || e.y < 0 || e.y > 110 || e.scale < 0.2 || e.scale > 2.5) {
         return fail('BAD_ENCOUNTER_POSE', `刷点(${e.id}) 坐标或缩放越界`);
       }
@@ -2616,16 +2626,16 @@
         anchor = [Number(e.anchor[0]), Number(e.anchor[1])];
       }
       seenEnc.add(e.id);
-      mergedEncMeta.set(e.id, { charId: e.charId, roomId: e.roomId, costume });
+      mergedEncMeta.set(e.id, { charId, roomId, costume });
       encounters.push({
         id: e.id,
-        charId: e.charId,
-        roomId: e.roomId,
+        charId,
+        roomId,
         costume,
-        spriteAssetId: e.spriteAssetId,
-        shortLabel: typeof e.shortLabel === 'string' && e.shortLabel.trim() ? e.shortLabel.trim().slice(0, 48) : e.id,
-        title: typeof e.title === 'string' ? e.title.trim().slice(0, 120) : '',
-        bubble: typeof e.bubble === 'string' && e.bubble.trim() ? e.bubble.trim().slice(0, 40) : '💬 点击互动',
+        ...(spriteAssetId ? { spriteAssetId } : {}),
+        ...(typeof e.shortLabel === 'string' && e.shortLabel.trim() ? { shortLabel: e.shortLabel.trim().slice(0, 48) } : prevEnc ? {} : { shortLabel: e.id }),
+        ...(typeof e.title === 'string' ? { title: e.title.trim().slice(0, 120) } : prevEnc ? {} : { title: '' }),
+        ...(typeof e.bubble === 'string' && e.bubble.trim() ? { bubble: e.bubble.trim().slice(0, 40) } : prevEnc ? {} : { bubble: '💬 点击互动' }),
         x: Number(e.x),
         y: Number(e.y),
         scale: Number(e.scale),
@@ -2894,7 +2904,20 @@
           if (r.name) rooms[r.id].name = r.name;
           if (r.subtitle) rooms[r.id].subtitle = r.subtitle;
           if (r.desc) rooms[r.id].desc = r.desc;
-          if (r.exits?.length) rooms[r.id].exits = rooms[r.id].exits.concat(r.exits.map((ex) => ({ ...ex })));
+          if (r.exits?.length) {
+            for (const ex of r.exits) {
+              const idx = rooms[r.id].exits.findIndex((cur) => cur.to === ex.to);
+              if (idx >= 0) {
+                const merged = { ...rooms[r.id].exits[idx], ...ex };
+                if (ex.basis === 'bg') delete merged.basis;
+                rooms[r.id].exits[idx] = merged;
+              } else {
+                const next = { ...ex };
+                if (next.basis === 'bg') delete next.basis;
+                rooms[r.id].exits.push(next);
+              }
+            }
+          }
           if (r.spots?.length) rooms[r.id].spots = rooms[r.id].spots.concat(r.spots.map((sp) => ({ ...sp })));
         } else {
           const newRoom = {
@@ -2919,16 +2942,22 @@
         for (const rex of r.returnExits || []) {
           const fromRoom = rooms[rex.fromRoomId];
           if (!fromRoom) continue;
-          if (!fromRoom.exits.some((ex) => ex.to === r.id)) {
-            fromRoom.exits.push({
-              to: r.id,
-              label: rex.label,
-              dir: rex.dir,
-              x: rex.x,
-              y: rex.y,
-              ...(rex.basis ? { basis: rex.basis } : {}),
-              ...(rex.accent ? { accent: rex.accent } : {}),
-            });
+          const nextExit = {
+            to: r.id,
+            label: rex.label,
+            dir: rex.dir,
+            x: rex.x,
+            y: rex.y,
+            ...(rex.basis === 'viewport' ? { basis: 'viewport' } : {}),
+            ...(rex.accent ? { accent: rex.accent } : {}),
+          };
+          const existingIdx = fromRoom.exits.findIndex((ex) => ex.to === r.id);
+          if (existingIdx >= 0) {
+            const merged = { ...fromRoom.exits[existingIdx], ...nextExit };
+            if (rex.basis === 'bg') delete merged.basis;
+            fromRoom.exits[existingIdx] = merged;
+          } else {
+            fromRoom.exits.push(nextExit);
           }
         }
       }
@@ -3003,24 +3032,34 @@
         }
       }
 
-      // 4. Encounters
+      // 4. Encounters（支持新增刷点，也支持仅凭 id 热更新现有刷点的坐标/缩放/房间/气泡而不必重复上传立绘）
       for (const e of pack.encounters || []) {
-        const sprItem = assetById.get(e.spriteAssetId);
-        if (!sprItem) continue;
+        const prevEnc = encounterMap[e.id] || null;
+        const sprItem = e.spriteAssetId ? assetById.get(e.spriteAssetId) : null;
+        if (!sprItem && !prevEnc) continue;
+        const resolvedAnchor = e.anchor
+          ? [...e.anchor]
+          : (prevEnc ? (prevEnc.anchor ? [...prevEnc.anchor] : null) : [50, 99]);
         const encObj = {
           id: e.id,
           charId: e.charId,
-          costume: e.costume || '常服',
-          shortLabel: e.shortLabel,
-          title: e.title || e.shortLabel,
-          bubble: e.bubble,
-          ...(e.anchor ? { anchor: [...e.anchor] } : { anchor: [50, 99] }),
+          costume: e.costume || prevEnc?.costume || '常服',
+          shortLabel: e.shortLabel || prevEnc?.shortLabel || e.id,
+          title: e.title !== undefined ? e.title : (prevEnc?.title || e.shortLabel || e.id),
+          bubble: e.bubble || prevEnc?.bubble || '💬 点击互动',
+          ...(resolvedAnchor ? { anchor: resolvedAnchor } : {}),
           defaultPose: { roomId: e.roomId, x: e.x, y: e.y, scale: e.scale },
         };
-        Object.defineProperty(encObj, 'src', {
-          enumerable: true,
-          get() { return resolveManifestItemUrl(sprItem, ''); },
-        });
+        if (sprItem) {
+          Object.defineProperty(encObj, 'src', {
+            enumerable: true,
+            get() { return resolveManifestItemUrl(sprItem, ''); },
+          });
+        } else {
+          const prevDesc = Object.getOwnPropertyDescriptor(prevEnc, 'src');
+          if (prevDesc) Object.defineProperty(encObj, 'src', prevDesc);
+          else encObj.src = prevEnc.src;
+        }
         if (!encountersByChar[e.charId]) encountersByChar[e.charId] = [];
         const existingIdx = encountersByChar[e.charId].findIndex((x) => x.id === e.id);
         if (existingIdx >= 0) encountersByChar[e.charId][existingIdx] = encObj;
@@ -4375,6 +4414,7 @@
       pendingTailTarget: null,
       lastRefreshAiCount: 0,
       lastRefreshMsgId: -1,
+      lastRefreshSwipeId: -1,
       tense: false,
       tensionReason: '',
       scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, tension, title, steps, branches, source, floorKey } }
@@ -4398,6 +4438,7 @@
           pendingTailTarget: parsed?.pendingTailTarget && typeof parsed.pendingTailTarget === 'object' && parsed.pendingTailTarget.placements ? parsed.pendingTailTarget : null,
           lastRefreshAiCount: Number.isFinite(parsed?.lastRefreshAiCount) ? Math.max(0, Math.round(parsed.lastRefreshAiCount)) : 0,
           lastRefreshMsgId: Number.isFinite(parsed?.lastRefreshMsgId) ? Math.round(parsed.lastRefreshMsgId) : -1,
+          lastRefreshSwipeId: Number.isFinite(parsed?.lastRefreshSwipeId) ? Math.round(parsed.lastRefreshSwipeId) : -1,
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
           metaScene: parsed?.metaScene && typeof parsed.metaScene === 'object' && Array.isArray(parsed.metaScene.steps) ? parsed.metaScene : null,
           deferredRest: parsed?.deferredRest && typeof parsed.deferredRest === 'object' ? parsed.deferredRest : {},
@@ -6423,17 +6464,17 @@
       position: relative;
       display: flex; align-items: center; justify-content: center;
     }
-    /* 默认立牌/圆形模式（适配当前1:1差分） */
+    /* 默认立牌/圆形模式（适配当前1:1差分，随画布缩放同步放大） */
     .lg-chibi.style-card .lg-chibi-img {
-      width: 112px; height: 112px; object-fit: cover; border-radius: 24px;
+      width: max(84px, 14cqh); height: max(84px, 14cqh); object-fit: cover; border-radius: 24px;
       border: 3px solid var(--char-color, #fff);
       box-shadow: 0 12px 28px rgba(0,0,0,0.52), 0 0 22px var(--char-glow, rgba(255,255,255,0.25));
       background: #141824;
       animation: lg-breathe 3.2s ease-in-out infinite;
     }
-    /* 透明底 Q 版小人模式 */
+    /* 透明底 Q 版小人模式（随画布缩放同步放大） */
     .lg-chibi.style-sprite .lg-chibi-img {
-      width: auto; height: 170px; max-width: 170px; object-fit: contain;
+      width: auto; height: max(120px, 24cqh); max-width: 30cqw; object-fit: contain;
       filter: drop-shadow(0 12px 16px rgba(0,0,0,0.58));
       animation: lg-breathe 3.2s ease-in-out infinite;
     }
@@ -6450,7 +6491,7 @@
       transform: translate(-50%, -101%) scale(calc(var(--sit-scale, 1) * 1.035));
     }
     .lg-chibi.style-bed-sit .lg-chibi-img {
-      width: auto; height: min(44cqh, 360px); max-width: 48cqw; object-fit: contain;
+      width: auto; height: 40cqh; max-width: 48cqw; object-fit: contain;
       filter: drop-shadow(0 12px 20px rgba(24, 12, 44, 0.48));
       animation: lg-sit-breathe 3.8s ease-in-out infinite;
       transition: filter 0.25s ease;
@@ -6459,7 +6500,7 @@
       filter: drop-shadow(0 14px 24px rgba(155, 123, 255, 0.55));
     }
     .lg-chibi.style-bed-sit .lg-chibi-shadow {
-      width: 150px; height: 22px; margin-top: -20px;
+      width: 16cqh; height: 2.4cqh; margin-top: -2.2cqh;
       background: radial-gradient(ellipse at center, rgba(22, 12, 42, 0.46) 0%, rgba(22, 12, 42, 0) 74%);
     }
     .lg-chibi.style-bed-sit .lg-chibi-bubble {
@@ -7001,7 +7042,7 @@
       outline: 2px solid #fde68a; background: rgba(253, 230, 138, 0.14);
     }
     .lg-chibi.is-meta-egg .lg-chibi-img {
-      width: auto; height: min(42cqh, 340px); max-width: 44cqw; object-fit: contain;
+      width: auto; height: 38cqh; max-width: 44cqw; object-fit: contain;
       filter: blur(0.9px) drop-shadow(-3px 0 8px rgba(56, 189, 248, 0.55)) drop-shadow(3px 0 10px rgba(244, 114, 182, 0.58));
       animation: lg-meta-float 2.2s ease-in-out infinite;
     }
@@ -7453,13 +7494,13 @@
   // =========================================================================
   function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged, onLayoutConfigChanged }) {
     doc.documentElement.lang = 'zh-CN';
-    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; }\n    </style><style id="lg-custom-user-css"></style>`;
+    doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg { pointer-events: none; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }\n    </style><style id="lg-custom-user-css"></style>`;
 
     doc.body.innerHTML = `
       <div class="lg-app" id="lg-app" data-toolbar="compact">
         <div class="lg-stage" id="lg-stage">
           <div class="lg-stage-canvas" id="lg-stage-canvas">
-            <div class="lg-bg" id="lg-bg"><img id="lg-bg-img" alt="" fetchpriority="high" decoding="async" hidden></div>
+            <div class="lg-bg" id="lg-bg"><img id="lg-bg-img" alt="" fetchpriority="high" decoding="async" draggable="false" hidden></div>
             <div class="lg-vignette"></div>
             <div class="lg-hotspots" id="lg-hotspots"></div>
           </div>
@@ -9797,6 +9838,10 @@
       let singleDrag = null;
       let pinchStart = null;
 
+      elStage.addEventListener('dragstart', (ev) => {
+        ev.preventDefault();
+      });
+
       elStage.addEventListener('click', (ev) => {
         if (Date.now() < panState.suppressClickUntil) {
           ev.stopPropagation();
@@ -9807,6 +9852,9 @@
       elStage.addEventListener('pointerdown', (ev) => {
         if (gal.open || calibrating) return;
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        if (ev.pointerType === 'mouse' && !ev.target?.closest?.('button, a, input, select, textarea')) {
+          ev.preventDefault();
+        }
         pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
         if (pointers.size === 1) {
           singleDrag = {
@@ -9829,7 +9877,7 @@
         }
       });
 
-      elStage.addEventListener('pointermove', (ev) => {
+      const onPointerMove = (ev) => {
         if (!pointers.has(ev.pointerId) || gal.open || calibrating) return;
         pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
@@ -9845,7 +9893,7 @@
         if (singleDrag && singleDrag.id === ev.pointerId) {
           const rawDx = ev.clientX - singleDrag.startX;
           const rawDy = ev.clientY - singleDrag.startY;
-          if (!singleDrag.moved && Math.hypot(rawDx, rawDy) < 8) return;
+          if (!singleDrag.moved && Math.hypot(rawDx, rawDy) < 6) return;
           if (!singleDrag.moved) {
             singleDrag.moved = true;
             elStage.classList.add('panning');
@@ -9859,7 +9907,7 @@
           panState.y = singleDrag.origPanY + dy;
           applyPanTransform();
         }
-      });
+      };
 
       const endPointer = (ev) => {
         if (!pointers.has(ev.pointerId)) return;
@@ -9875,8 +9923,19 @@
           elStage.classList.remove('panning');
         }
       };
+      const resetAllPointers = () => {
+        pointers.clear();
+        singleDrag = null;
+        pinchStart = null;
+        elStage.classList.remove('panning');
+      };
+      elStage.addEventListener('pointermove', onPointerMove);
       elStage.addEventListener('pointerup', endPointer);
       elStage.addEventListener('pointercancel', endPointer);
+      view.addEventListener?.('pointermove', onPointerMove);
+      view.addEventListener?.('pointerup', endPointer);
+      view.addEventListener?.('pointercancel', endPointer);
+      view.addEventListener?.('blur', resetAllPointers);
       elStage.addEventListener('wheel', (ev) => {
         if (gal.open || calibrating) return;
         ev.preventDefault();
@@ -10880,8 +10939,23 @@
   function applyScenesToPlacements(placements, scenes) {
     if (!Array.isArray(scenes) || !scenes.length) return;
     const unlocked = new Set(getUnlockedRoomIds());
+    const resolveTargetRoomId = (sc) => {
+      if (sc?.encounterId) {
+        const enc = ENCOUNTER_MAP[sc.encounterId];
+        if (enc && enc.charId === sc.charId && enc.src) {
+          return getEncounterPose(sc.encounterId).roomId;
+        }
+      }
+      return sc?.roomId || '';
+    };
+    // 先处理离开/非浴室的站位，再处理浴室，避免同轮换人进浴室时被尚未移走的旧站位误判占用
+    const orderedScenes = [...scenes].sort((a, b) => {
+      const aBath = resolveTargetRoomId(a) === 'bathroom' ? 1 : 0;
+      const bBath = resolveTargetRoomId(b) === 'bathroom' ? 1 : 0;
+      return aBath - bBath;
+    });
     const bathroomBusyFor = (charId) => Object.values(placements).some((p) => p && p.charId !== charId && p.roomId === 'bathroom');
-    for (const sc of scenes) {
+    for (const sc of orderedScenes) {
       if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
       if (sc.encounterId) {
         const enc = ENCOUNTER_MAP[sc.encounterId];
@@ -10953,15 +11027,36 @@
     });
   }
 
+  function isParsedScenesStaleCopy(scenes, prevPlacements, expectedPlacements) {
+    if (!Array.isArray(scenes) || !scenes.length || !prevPlacements || !expectedPlacements) return false;
+    let checked = 0;
+    let sameAsPrev = 0;
+    let diffFromExpected = 0;
+    for (const sc of scenes) {
+      if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
+      const prev = prevPlacements[sc.charId];
+      const exp = expectedPlacements[sc.charId];
+      if (!prev || !exp) continue;
+      checked += 1;
+      const scEnc = sc.encounterId || '';
+      const prevMatch = prev.roomId === sc.roomId && (prev.encounterId || '') === scEnc;
+      const expMatch = exp.roomId === sc.roomId && (exp.encounterId || '') === scEnc;
+      if (prevMatch) sameAsPrev += 1;
+      if (!expMatch) diffFromExpected += 1;
+    }
+    return checked > 0 && sameAsPrev === checked && diffFromExpected > 0;
+  }
+
   function getOrBuildNextTailTarget(opts = {}) {
     const st = ensureChatTheaterState();
     const genType = String(opts?.generationType || '').toLowerCase();
     const isSwipe = genType === 'swipe' || genType === 'regenerate';
     const { aiCount, latestAiId } = getChatAiTurnStats();
+    const latestSwipeId = latestAiId >= 0 ? readLatestSwipeId(latestAiId) : 0;
     const deferredSig = Object.keys(st.deferredRest || {}).sort().join(',');
     const slotKey = isSwipe
       ? `swipe:${st.chatKey}:${latestAiId}:${roundCounter}:${Date.now()}`
-      : `next:${st.chatKey}:${st.lastFloorKey || 'init'}:ai-${aiCount + 1}`;
+      : `next:${st.chatKey}:msg-${latestAiId}-s${latestSwipeId}:ai-${aiCount + 1}`;
     const existing = st.pendingTailTarget;
     if (!isSwipe && existing && existing.slotKey === slotKey && existing.deferredSig === deferredSig && existing.placements) {
       return existing.placements;
@@ -10976,6 +11071,9 @@
       slotKey,
       seed: nextSeed,
       deferredSig,
+      isSwipe,
+      targetAiCount: isSwipe ? aiCount : (aiCount + 1),
+      targetMsgId: isSwipe ? latestAiId : -1,
       placements: targetPlacements,
     };
     saveTheaterState();
@@ -11557,6 +11655,7 @@
         st.pendingTailTarget = null;
         st.lastRefreshAiCount = 0;
         st.lastRefreshMsgId = -1;
+        st.lastRefreshSwipeId = -1;
         st.tense = false;
         st.tensionReason = '';
         saveTheaterState();
@@ -11584,60 +11683,107 @@
     const { aiCount } = getChatAiTurnStats(latestAi);
     const lastCount = Number.isFinite(st.lastRefreshAiCount) ? st.lastRefreshAiCount : 0;
     const lastMsgId = Number.isFinite(st.lastRefreshMsgId) ? st.lastRefreshMsgId : -1;
+    const lastSwipeId = Number.isFinite(st.lastRefreshSwipeId) ? st.lastRefreshSwipeId : -1;
+    const isSameMsg = lastMsgId >= 0 && latestAi.id === lastMsgId;
+    const hasPendingSameMsgRegen = Boolean(st.pendingTailTarget?.isSwipe && st.pendingTailTarget.targetMsgId === latestAi.id);
+    const isSameSwipeEdit = isSameMsg && lastSwipeId >= 0 && swipeId === lastSwipeId && !hasPendingSameMsgRegen;
+    const isSwipeSwitch = isSameMsg && !isSameSwipeEdit;
     let didRefresh = false;
 
     if (floorKey !== st.lastFloorKey) {
-      const shouldRefresh = interval <= 1
-        || !st.lastFloorKey
-        || lastCount <= 0
-        || aiCount < lastCount
-        || (lastMsgId >= 0 && latestAi.id < lastMsgId)
-        || latestAi.id === lastMsgId
-        || (aiCount - lastCount) >= interval;
-
-      if (shouldRefresh) {
-        didRefresh = true;
-        // 新回复到达设定刷新楼层或切换当前刷新楼层的 swipe：优先采用为本轮预先下发给模型的预期站位，避免旧站位 @scene 把 4 人拖回原地；无预期目标时（如首次加载旧存档）兼容使用尾块站位
-        const expectedTarget = st.pendingTailTarget && st.pendingTailTarget.seed ? st.pendingTailTarget : null;
-        const rollSeed = expectedTarget ? expectedTarget.seed : floorKey;
-        const usedExpected = Boolean(expectedTarget);
-        const nextScenes = {};
-        for (const sc of parsed.scenes) {
-          nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
-        }
-        st.scenes = nextScenes;
-        st.metaScene = parsed.metaScene ? { ...parsed.metaScene, chatKey: st.chatKey, floorKey } : null;
+      if (isSameSwipeEdit) {
+        // 同一条 AI 消息、同一个 swipe 的二次改写（如 MVU/自动化脚本写回变量块或流式收尾补全）：
+        // 绝不能偷消费下一轮的 pendingTailTarget，也不要重摇站位；仅刷新 floorKey 并同步尾块缓存与站位。
         st.lastFloorKey = floorKey;
-        st.lastPlacementSeed = rollSeed;
-        st.usedExpectedTarget = usedExpected;
-        st.pendingTailTarget = null;
-        st.lastRefreshAiCount = aiCount;
-        st.lastRefreshMsgId = latestAi.id;
         st.tense = isTense;
         st.tensionReason = tensionReason;
-        saveTheaterState();
-
-        rerollRound(floorKey, {
-          rollSeed,
-          skipScenePlacementOverride: usedExpected,
-          preserveDeferred: true,
-          scenes: Object.values(nextScenes),
-          tense: isTense,
-          tensionReason,
-        });
-      } else {
-        // 处于刷新间隔中间楼层：保留当前轮次站位、缓存小剧场与已互动标记，仅同步紧张态
+        if (parsed.scenes.length) {
+          const nextScenes = {};
+          for (const sc of parsed.scenes) {
+            nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+          }
+          st.scenes = nextScenes;
+          if (!st.usedExpectedTarget) {
+            applyScenesToPlacements(currentRound.placements, parsed.scenes);
+          }
+        } else if (st.scenes && typeof st.scenes === 'object') {
+          for (const sc of Object.values(st.scenes)) {
+            if (sc && typeof sc === 'object') sc.floorKey = floorKey;
+          }
+        }
+        if (parsed.metaScene) {
+          st.metaScene = { ...parsed.metaScene, chatKey: st.chatKey, floorKey };
+        } else if (st.metaScene && typeof st.metaScene === 'object') {
+          st.metaScene.floorKey = floorKey;
+        }
+        if (!String(currentRound.seed || '').startsWith('manual-')) {
+          currentRound.seed = floorKey;
+        }
         currentRound.tense = isTense;
         currentRound.tensionReason = tensionReason;
-        if (st.lastFloorKey && currentRound.seed !== st.lastFloorKey && !String(currentRound.seed || '').startsWith('manual-')) {
-          rerollRound(st.lastFloorKey, {
-            rollSeed: st.lastPlacementSeed || st.lastFloorKey,
-            skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+        saveTheaterState();
+      } else {
+        const shouldRefresh = interval <= 1
+          || !st.lastFloorKey
+          || lastCount <= 0
+          || aiCount < lastCount
+          || (lastMsgId >= 0 && latestAi.id < lastMsgId)
+          || isSwipeSwitch
+          || (aiCount - lastCount) >= interval;
+
+        if (shouldRefresh) {
+          didRefresh = true;
+          // 仅当 pendingTailTarget 确实属于本轮（或当前楼层 swipe/重生成）时才消费，防止错用下一轮目标
+          const rawTarget = st.pendingTailTarget && st.pendingTailTarget.seed ? st.pendingTailTarget : null;
+          const targetMatchesThisTurn = Boolean(rawTarget && (
+            isSwipeSwitch
+              ? (rawTarget.isSwipe && rawTarget.targetMsgId === latestAi.id)
+              : (!rawTarget.isSwipe && (!Number.isFinite(rawTarget.targetAiCount) || rawTarget.targetAiCount === aiCount))
+          ));
+          const expectedTarget = targetMatchesThisTurn ? rawTarget : null;
+          const prevPlacements = currentRound?.placements || null;
+          const staleCopy = Boolean(expectedTarget && isParsedScenesStaleCopy(parsed.scenes, prevPlacements, expectedTarget.placements));
+          const usedExpected = Boolean(expectedTarget && (staleCopy || parsed.scenes.length === 0));
+          const rollSeed = expectedTarget ? expectedTarget.seed : floorKey;
+          const nextScenes = {};
+          for (const sc of parsed.scenes) {
+            nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+          }
+          st.scenes = nextScenes;
+          st.metaScene = parsed.metaScene ? { ...parsed.metaScene, chatKey: st.chatKey, floorKey } : null;
+          st.lastFloorKey = floorKey;
+          st.lastPlacementSeed = rollSeed;
+          st.usedExpectedTarget = usedExpected;
+          st.pendingTailTarget = targetMatchesThisTurn ? null : st.pendingTailTarget;
+          st.lastRefreshAiCount = aiCount;
+          st.lastRefreshMsgId = latestAi.id;
+          st.lastRefreshSwipeId = swipeId;
+          st.tense = isTense;
+          st.tensionReason = tensionReason;
+          saveTheaterState();
+
+          rerollRound(floorKey, {
+            rollSeed,
+            skipScenePlacementOverride: usedExpected,
             preserveDeferred: true,
-            scenes: Object.values(st.scenes || {}),
+            scenes: Object.values(nextScenes),
             tense: isTense,
             tensionReason,
           });
+        } else {
+          // 处于刷新间隔中间楼层：保留当前轮次站位、缓存小剧场与已互动标记，仅同步紧张态
+          currentRound.tense = isTense;
+          currentRound.tensionReason = tensionReason;
+          if (st.lastFloorKey && currentRound.seed !== st.lastFloorKey && !String(currentRound.seed || '').startsWith('manual-')) {
+            rerollRound(st.lastFloorKey, {
+              rollSeed: st.lastPlacementSeed || st.lastFloorKey,
+              skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+              preserveDeferred: true,
+              scenes: Object.values(st.scenes || {}),
+              tense: isTense,
+              tensionReason,
+            });
+          }
         }
       }
     } else {
@@ -11649,15 +11795,25 @@
         st.lastRefreshMsgId = latestAi.id;
         changed = true;
       }
+      const needsLegacySelfHeal = lastSwipeId < 0 && parsed.scenes.length > 0;
+      if (lastSwipeId < 0) {
+        st.lastRefreshSwipeId = swipeId;
+        changed = true;
+      }
       if (parsed.scenes.length) {
         for (const sc of parsed.scenes) {
-          if (!st.scenes?.[sc.charId]) {
+          const curSc = st.scenes?.[sc.charId];
+          if (!curSc || needsLegacySelfHeal || curSc.floorKey !== floorKey) {
             st.scenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
             changed = true;
           }
         }
+        if (needsLegacySelfHeal && st.usedExpectedTarget) {
+          st.usedExpectedTarget = false;
+          changed = true;
+        }
       }
-      if (parsed.metaScene && !st.metaScene) {
+      if (parsed.metaScene && (!st.metaScene || st.metaScene.floorKey !== floorKey)) {
         st.metaScene = { ...parsed.metaScene, chatKey: st.chatKey, floorKey };
         changed = true;
       }
@@ -11671,6 +11827,8 @@
           tense: isTense,
           tensionReason,
         });
+      } else if (!st.usedExpectedTarget && parsed.scenes.length && !String(currentRound.seed || '').startsWith('manual-')) {
+        applyScenesToPlacements(currentRound.placements, Object.values(st.scenes || {}));
       }
     }
 

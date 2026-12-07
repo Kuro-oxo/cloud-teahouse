@@ -206,13 +206,20 @@ async function verifyPackFile(packRelPath, expectedRevision = '') {
   const seenEncs = new Set();
   for (const e of pack.encounters || []) {
     assert(isPlainObject(e) && isSafeId(e.id) && !seenEncs.has(e.id), `${packRelPath}: bad/duplicate encounter ${e?.id}`);
-    assert(allChars.has(e.charId) && allRooms.has(e.roomId), `${packRelPath}: encounter ${e.id} unknown char/room`);
-    assert(VALID_COSTUMES.has(e.costume), `${packRelPath}: encounter ${e.id} bad costume`);
-    if (isSfw) assert.notEqual(e.costume, '裸体', `${packRelPath}: SFW encounter cannot use 裸体`);
-    const a = assetMap.get(e.spriteAssetId);
-    assert(a && a.kind === 'sprite', `${packRelPath}: encounter ${e.id} invalid spriteAssetId`);
+    const prevEnc = encMap.get(e.id) || null;
+    const charId = e.charId || prevEnc?.charId || '';
+    const costume = e.costume || prevEnc?.costume || '常服';
+    assert(allChars.has(charId) && allRooms.has(e.roomId), `${packRelPath}: encounter ${e.id} unknown char/room`);
+    assert(VALID_COSTUMES.has(costume), `${packRelPath}: encounter ${e.id} bad costume`);
+    if (isSfw) assert.notEqual(costume, '裸体', `${packRelPath}: SFW encounter cannot use 裸体`);
+    if (e.spriteAssetId !== undefined && e.spriteAssetId !== '') {
+      const a = assetMap.get(e.spriteAssetId);
+      assert(a && a.kind === 'sprite', `${packRelPath}: encounter ${e.id} invalid spriteAssetId`);
+    } else {
+      assert(prevEnc, `${packRelPath}: new encounter ${e.id} missing spriteAssetId`);
+    }
     seenEncs.add(e.id);
-    encMap.set(e.id, { charId: e.charId, costume: e.costume });
+    encMap.set(e.id, { charId, costume });
   }
 
   for (const p of pack.portraits || []) {
