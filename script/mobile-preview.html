@@ -26,9 +26,9 @@
   if (query.has('frame')) {
     document.body.className = 'standalone';
     window.__AIGIRLS_LOUNGE_PREVIEW__ = true;
-    window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ = { developer: query.has('dev'), frame: true, assetBase: '../' };
+    window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ = { developer: query.has('dev'), frame: true, assetBase: '../', dlcAssetBase: '../../cloud-teahouse-dlc/' };
     const script = document.createElement('script');
-    script.src = './lounge-galgame.js';
+    script.src = './lounge-galgame.js?v=' + Date.now();
     document.body.append(script);
   } else {
     document.body.innerHTML = `

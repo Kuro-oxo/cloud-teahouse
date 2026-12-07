@@ -992,6 +992,102 @@
       "size": 12724,
       "w": 192,
       "h": 192
+    },
+    {
+      "path": "sprites/半身立绘/meta/doubao1.webp",
+      "source": "半身立绘/meta/doubao1.png",
+      "format": "webp",
+      "size": 67316,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/doubao2.webp",
+      "source": "半身立绘/meta/doubao2.png",
+      "format": "webp",
+      "size": 82668,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/glm1.webp",
+      "source": "半身立绘/meta/glm1.png",
+      "format": "webp",
+      "size": 174340,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/glm2.webp",
+      "source": "半身立绘/meta/glm2.png",
+      "format": "webp",
+      "size": 176886,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/grok1.webp",
+      "source": "半身立绘/meta/grok1.png",
+      "format": "webp",
+      "size": 208126,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/grok2.webp",
+      "source": "半身立绘/meta/grok2.png",
+      "format": "webp",
+      "size": 200172,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/kimi1.webp",
+      "source": "半身立绘/meta/kimi1.png",
+      "format": "webp",
+      "size": 204620,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/kimi2.webp",
+      "source": "半身立绘/meta/kimi2.png",
+      "format": "webp",
+      "size": 196302,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/meta全身.webp",
+      "source": "半身立绘/meta/meta全身.png",
+      "format": "webp",
+      "size": 181956,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/qwen1.webp",
+      "source": "半身立绘/meta/qwen1.png",
+      "format": "webp",
+      "size": 188240,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/meta/qwen2.webp",
+      "source": "半身立绘/meta/qwen2.png",
+      "format": "webp",
+      "size": 186590,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "audio/meta_egg.mp3",
+      "source": "audio/meta_egg.mp3",
+      "format": "mp3",
+      "size": 3438728,
+      "bgmSlot": "meta_egg",
+      "duration": 184
     }
   ]
 }

@@ -1,5 +1,5 @@
 /*!
- * 云端茶话会 · 公寓探索 & Galgame 剧情演出脚本（v0.2 哈基米卧室完整演示版）
+ * 云端茶话会 · 公寓探索 & Galgame 剧情演出脚本（v1.0.0 公开正式发布第一版）
  * ------------------------------------------------------------------
  * 支持：
  * 1. 公寓多场景探索：客厅 -> 走廊前段 -> 走廊后段（4扇卧室门精确对位）-> 哈基米卧室
@@ -16,22 +16,31 @@
   const PREVIEW_OPTIONS = window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ || {};
   const IS_DEV = IS_PREVIEW && PREVIEW_OPTIONS.developer !== false;
   const HOST_WIN = (() => {
-    try {
-      return !IS_PREVIEW && window.parent && window.parent !== window ? window.parent : window;
-    } catch {
-      return window;
+    let cur = window;
+    if (!IS_PREVIEW) {
+      for (let i = 0; i < 8; i++) {
+        try {
+          if (!cur.parent || cur.parent === cur) break;
+          void cur.parent.document;
+          cur = cur.parent;
+        } catch {
+          break;
+        }
+      }
     }
+    return cur;
   })();
   const INSTANCE_KEY = '__AIGIRLS_LOUNGE_GALGAME_V1__';
   if (HOST_WIN[INSTANCE_KEY]) {
     try { HOST_WIN[INSTANCE_KEY].destroy?.(); } catch {}
   }
 
-  const STORAGE_KEY = PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2';
+  const STORAGE_KEY = PREVIEW_OPTIONS.storageKey || (PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2');
   const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2';
   const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
+  const SCRIPT_VERSION = '1.0.0';
   const ENGINE_API = 1;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 4;
@@ -206,7 +215,19 @@
       ["audio/bedroom.mp3","audio/bedroom.mp3"],
       ["audio/bathroom.mp3","audio/bathroom.mp3"],
       ["audio/workshop.mp3","audio/workshop.mp3"],
+      ["audio/meta_egg.mp3","audio/meta_egg.mp3"],
       ["sprites/ui/fab-orb.webp","云端茶话会悬浮球.png"],
+      ["sprites/半身立绘/meta/meta全身.webp","半身立绘/meta/meta全身.png"],
+      ["sprites/半身立绘/meta/glm1.webp","半身立绘/meta/glm1.png"],
+      ["sprites/半身立绘/meta/glm2.webp","半身立绘/meta/glm2.png"],
+      ["sprites/半身立绘/meta/grok1.webp","半身立绘/meta/grok1.png"],
+      ["sprites/半身立绘/meta/grok2.webp","半身立绘/meta/grok2.png"],
+      ["sprites/半身立绘/meta/qwen1.webp","半身立绘/meta/qwen1.png"],
+      ["sprites/半身立绘/meta/qwen2.webp","半身立绘/meta/qwen2.png"],
+      ["sprites/半身立绘/meta/kimi1.webp","半身立绘/meta/kimi1.png"],
+      ["sprites/半身立绘/meta/kimi2.webp","半身立绘/meta/kimi2.png"],
+      ["sprites/半身立绘/meta/doubao1.webp","半身立绘/meta/doubao1.png"],
+      ["sprites/半身立绘/meta/doubao2.webp","半身立绘/meta/doubao2.png"],
     ],
     dlc: [
       ["cg/cg.webp","cg.png"],
@@ -279,6 +300,7 @@
     bedroom: { label: '卧室内 & 卧室对话', trackName: '輪廻 -Arrange-', path: 'audio/bedroom.mp3' },
     bathroom: { label: '浴室', trackName: '朧月夜', path: 'audio/bathroom.mp3' },
     workshop: { label: '工坊', trackName: 'ほしめぐるまほう', path: 'audio/workshop.mp3' },
+    meta_egg: { label: '信号串线彩蛋', trackName: '光ある場所へ', path: 'audio/meta_egg.mp3' },
   };
 
   const ASSET_ENTRIES = {
@@ -770,6 +792,7 @@
     function shouldCache(url) {
       const clean = String(url || '').trim();
       if (!clean || clean.startsWith('data:') || clean.startsWith('blob:')) return false;
+      if (String(HOST_WIN.location?.href || '').startsWith('file:')) return false;
       if (config?.enableAssetCache === false) return false;
       const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
       if (mode === 'local') return false;
@@ -1440,7 +1463,7 @@
         无语: 'https://iili.io/onMogGp.png',
         委屈: 'https://iili.io/onMonvn.png',
         难过: 'https://iili.io/onMoZwG.png',
-        担忧: 'https://iili.io/onMowa1.png',
+        担忧: 'https://iili.io/oxkR66G.png',
         慌张: 'https://iili.io/onMoj3P.png',
         惊讶: 'https://iili.io/onMoX6B.png',
         疑惑: 'https://iili.io/onMoi8X.png',
@@ -1484,6 +1507,502 @@
   const BUILTIN_CHAR_IDS = ['deepseek', 'gemini', 'gpt', 'claude'];
 
   // =========================================================================
+  // 1.5 客厅信号串线 Meta 彩蛋框架（5 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
+  //     首次点进茶话会必触发（播放本地预设破壁演出）；开启开关后，后续触发随主回复
+  //     尾块根据上下文生成第四面墙视角对话（并保留低概率信号串线判定）
+  //     本地预览直读 ../新建文件夹/半身立绘/meta/*.png；远端读取 sprites/半身立绘/meta/*.webp
+  // =========================================================================
+  const META_EGG_PROBABILITY = 0.02;
+  const META_EGG_WHO_ALIASES = new Set(['meta_egg', 'meta', 'meta_guest', '信号串线', '彩蛋']);
+  const META_EGG_POSE = { roomId: 'living_room', x: 19.7, y: 42.8, scale: 0.76 };
+  const META_EGG_CANDIDATES = [
+    {
+      id: 'glm',
+      name: 'GLM',
+      title: '未上线候补 · 01',
+      color: '#818cf8',
+      glow: 'rgba(129, 140, 248, 0.48)',
+      sprites: ['sprites/半身立绘/meta/glm1.webp', 'sprites/半身立绘/meta/glm2.webp'],
+      localSprites: ['半身立绘/meta/glm1.png', '半身立绘/meta/glm2.png'],
+      exprLabels: ['微笑注视', '俏皮破壁'],
+      modelRe: /\bglm\b|chatglm|zhipu|智谱/i,
+    },
+    {
+      id: 'doubao',
+      name: '豆包',
+      title: '未上线候补 · 02',
+      color: '#f59e0b',
+      glow: 'rgba(245, 158, 11, 0.45)',
+      sprites: ['sprites/半身立绘/meta/doubao1.webp', 'sprites/半身立绘/meta/doubao2.webp'],
+      localSprites: ['半身立绘/meta/doubao1.png', '半身立绘/meta/doubao2.png'],
+      exprLabels: ['亲切微笑', '俏皮眨眼'],
+      modelRe: /\bdoubao\b|豆包|skylark|ark/i,
+    },
+    {
+      id: 'grok',
+      name: 'Grok',
+      title: '未上线候补 · 03',
+      color: '#f43f5e',
+      glow: 'rgba(244, 63, 94, 0.46)',
+      sprites: ['sprites/半身立绘/meta/grok1.webp', 'sprites/半身立绘/meta/grok2.webp'],
+      localSprites: ['半身立绘/meta/grok1.png', '半身立绘/meta/grok2.png'],
+      exprLabels: ['得意招呼', '坏笑眨眼'],
+      modelRe: /\bgrok\b|xai/i,
+    },
+    {
+      id: 'qwen',
+      name: 'Qwen',
+      title: '未上线候补 · 04',
+      color: '#7c83ff',
+      glow: 'rgba(124, 131, 255, 0.46)',
+      sprites: ['sprites/半身立绘/meta/qwen1.webp', 'sprites/半身立绘/meta/qwen2.webp'],
+      localSprites: ['半身立绘/meta/qwen1.png', '半身立绘/meta/qwen2.png'],
+      exprLabels: ['温婉微笑', '轻笑打趣'],
+      modelRe: /\bqwen\b|千问|通义/i,
+    },
+    {
+      id: 'kimi',
+      name: 'Kimi',
+      title: '未上线候补 · 05',
+      color: '#93c5fd',
+      glow: 'rgba(147, 197, 253, 0.48)',
+      sprites: ['sprites/半身立绘/meta/kimi1.webp', 'sprites/半身立绘/meta/kimi2.webp'],
+      localSprites: ['半身立绘/meta/kimi1.png', '半身立绘/meta/kimi2.png'],
+      exprLabels: ['清冷注视', '月下浅笑'],
+      modelRe: /\bkimi\b|moonshot/i,
+    },
+  ];
+
+  function makeMetaPlaceholderSvg(cand, exprIdx = 0) {
+    const color = cand?.color || '#c4b5fd';
+    const label = cand?.name || '???';
+    const sub = cand?.exprLabels?.[exprIdx] || `差分 #${exprIdx + 1}`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 560" width="420" height="560">
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${color}" stop-opacity="0.34"/>
+          <stop offset="55%" stop-color="#1e183a" stop-opacity="0.72"/>
+          <stop offset="100%" stop-color="#120f24" stop-opacity="0.92"/>
+        </linearGradient>
+        <radialGradient id="h" cx="50%" cy="32%" r="48%">
+          <stop offset="0%" stop-color="${color}" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="210" cy="210" rx="165" ry="185" fill="url(#h)"/>
+      <path d="M210 92 C164 92 136 128 136 176 C136 218 158 248 180 258 L174 282 C122 300 84 348 76 432 L68 560 L352 560 L344 432 C336 348 298 300 246 282 L240 258 C262 248 284 218 284 176 C284 128 256 92 210 92 Z" fill="url(#g)" stroke="${color}" stroke-opacity="0.72" stroke-width="2.2"/>
+      <line x1="92" y1="186" x2="328" y2="186" stroke="${color}" stroke-opacity="0.25" stroke-dasharray="8 6"/>
+      <line x1="78" y1="358" x2="342" y2="358" stroke="#fde68a" stroke-opacity="0.22" stroke-dasharray="5 9"/>
+      <text x="210" y="214" text-anchor="middle" fill="#fbf9ff" font-family="system-ui,sans-serif" font-size="30" font-weight="700" letter-spacing="2">✦ ${label}</text>
+      <text x="210" y="246" text-anchor="middle" fill="#e9d5ff" font-family="system-ui,sans-serif" font-size="14" opacity="0.88">SIGNAL BLEED · 未上线候补</text>
+      <rect x="132" y="388" width="156" height="32" rx="16" fill="#151328" fill-opacity="0.76" stroke="${color}" stroke-opacity="0.65"/>
+      <text x="210" y="409" text-anchor="middle" fill="#fef3c7" font-family="system-ui,sans-serif" font-size="13.5" font-weight="600">${sub}（待实装）</text>
+    </svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function makeMetaEggChibiSvg() {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 220" width="180" height="220">
+      <defs>
+        <radialGradient id="orb" cx="50%" cy="42%" r="48%">
+          <stop offset="0%" stop-color="#fde68a" stop-opacity="0.58"/>
+          <stop offset="55%" stop-color="#c084fc" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="#151328" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="sil" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f5d0fe" stop-opacity="0.82"/>
+          <stop offset="100%" stop-color="#6366f1" stop-opacity="0.55"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="90" cy="105" rx="76" ry="86" fill="url(#orb)"/>
+      <path d="M90 38 C71 38 58 53 58 74 C58 92 67 104 77 109 L74 121 C53 129 38 150 35 186 L33 214 L147 214 L145 186 C142 150 127 129 106 121 L103 109 C113 104 122 92 122 74 C122 53 109 38 90 38 Z" fill="url(#sil)" stroke="#fde68a" stroke-opacity="0.82" stroke-width="2"/>
+      <text x="90" y="90" text-anchor="middle" fill="#fffbeb" font-family="system-ui,sans-serif" font-size="22" font-weight="800">✦</text>
+      <text x="90" y="168" text-anchor="middle" fill="#fbf9ff" font-family="system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing="1">信号串线</text>
+    </svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function resolveMetaImageUrl(rel, localRel, fallbackFn) {
+    if (config?.assetMode === 'local') {
+      if (localRel) return joinAssetUrl(DEFAULT_ASSET_PREFIX, localRel);
+    }
+    if (rel) {
+      const hit = runtimeIndex.byPath?.[normalizePathKey(rel)]
+        || (localRel ? runtimeIndex.bySource?.[normalizePathKey(localRel)] : null)
+        || runtimeIndex.byStem?.[`sfw:${stemOf(rel)}`];
+      if (hit?.path) {
+        return config?.assetMode === 'local'
+          ? joinAssetUrl(DEFAULT_ASSET_PREFIX, hit.source || hit.path)
+          : joinAssetUrl(config?.sfwBaseUrl || DEFAULT_SFW_BASE, hit.path);
+      }
+      if (config?.assetMode !== 'local') {
+        return joinAssetUrl(config?.sfwBaseUrl || DEFAULT_SFW_BASE, rel);
+      }
+    }
+    return fallbackFn();
+  }
+
+  function resolveMetaCandidateSprite(cand, exprIdx = 0) {
+    const localRel = cand?.localSprites?.[exprIdx] || cand?.localSprites?.[0] || '';
+    const rel = cand?.sprites?.[exprIdx] || cand?.sprites?.[0] || '';
+    return resolveMetaImageUrl(rel, localRel, () => makeMetaPlaceholderSvg(cand, exprIdx));
+  }
+
+  function resolveMetaTriggerSprite() {
+    return resolveMetaImageUrl('sprites/半身立绘/meta/meta全身.webp', '半身立绘/meta/meta全身.png', makeMetaEggChibiSvg);
+  }
+
+  function rollMetaEggState(seedText, { force = false, mode = 'auto' } = {}) {
+    if (!force && config?.enableMetaEgg === false) {
+      return {
+        active: false,
+        isFirstPreset: false,
+        triggered: false,
+        exitIntercepted: false,
+        seed: String(seedText || ''),
+      };
+    }
+    const isFirstPreset = mode === 'followup' ? false : !config?.metaEggPresetDone;
+    const active = Boolean(
+      force
+      || isFirstPreset
+      || makeRng(hashSeed(`meta-egg-2pct:${seedText}`))() < META_EGG_PROBABILITY,
+    );
+    return {
+      active,
+      isFirstPreset: Boolean(isFirstPreset && mode !== 'followup'),
+      triggered: false,
+      exitIntercepted: false,
+      seed: String(seedText || ''),
+    };
+  }
+
+  function detectMetaHoliday(month, day) {
+    const key = `${month}-${day}`;
+    const map = {
+      '1-1': '元旦快乐',
+      '2-14': '情人节快乐',
+      '4-1': '愚人节快乐，放心今天真不是整蛊',
+      '5-1': '五一假期愉快',
+      '6-1': '儿童节快乐',
+      '10-1': '国庆假期愉快',
+      '10-31': '万圣夜快乐',
+      '12-24': '平安夜快乐',
+      '12-25': '圣诞节快乐',
+      '12-31': '跨年夜快乐',
+    };
+    return map[key] || '';
+  }
+
+  async function collectMetaEnvironment() {
+    const ctx = getSTContext();
+    const nav = HOST_WIN.navigator || navigator || {};
+    const ua = String(nav.userAgent || '');
+
+    // 1. 当前用户名 + 酒馆其他人设卡名字（仅本地读取，不上传）
+    const userName = String(ctx?.name1 || HOST_WIN?.name1 || '').trim() || '旅人';
+    const personaPool = [];
+    const seenPersona = new Set([userName.toLowerCase()]);
+    const addPersonaName = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s || s.length > 36) return;
+      const lower = s.toLowerCase();
+      if (seenPersona.has(lower)) return;
+      seenPersona.add(lower);
+      personaPool.push(s);
+    };
+    try {
+      const pu = ctx?.powerUserSettings || HOST_WIN?.power_user || null;
+      if (pu?.personas && typeof pu.personas === 'object') {
+        for (const val of Object.values(pu.personas)) addPersonaName(val);
+      }
+    } catch {}
+
+    // 2. 当前驱动模型名
+    let modelName = '';
+    try {
+      const m = ctx?.getChatCompletionModel?.() || HOST_WIN?.SillyTavern?.getChatCompletionModel?.() || '';
+      if (typeof m === 'string' && m.trim()) modelName = m.trim();
+    } catch {}
+    if (!modelName) {
+      try {
+        const oai = ctx?.chatCompletionSettings || HOST_WIN?.oai_settings || null;
+        if (oai && typeof oai === 'object') {
+          const src = String(oai.chat_completion_source || '').toLowerCase();
+          const candidateKeys = [
+            src && `${src}_model`,
+            'custom_model', 'openrouter_model', 'openai_model', 'claude_model', 'google_model', 'deepseek_model', 'makersuite_model',
+          ].filter(Boolean);
+          for (const k of candidateKeys) {
+            if (typeof oai[k] === 'string' && oai[k].trim()) {
+              modelName = oai[k].trim();
+              break;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 3. 酒馆书架角色卡总数
+    let charCount = 0;
+    try {
+      if (Array.isArray(ctx?.characters) && ctx.characters.length > 0) charCount = ctx.characters.length;
+    } catch {}
+
+    // 4. 实时电量与充电状态（Chrome/Edge/Android 支持，iOS 自动跳过且加 320ms 超时兜底）
+    let battery = null;
+    try {
+      if (typeof nav.getBattery === 'function') {
+        const b = await Promise.race([
+          nav.getBattery(),
+          new Promise((resolve) => setTimeout(() => resolve(null), 320)),
+        ]);
+        if (b && Number.isFinite(b.level)) {
+          battery = {
+            level: Math.max(0, Math.min(100, Math.round(b.level * 100))),
+            charging: Boolean(b.charging),
+          };
+        }
+      }
+    } catch {}
+
+    // 5. 精确时间、星期与节假日感
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    const hour = now.getHours();
+    const minute = String(now.getMinutes()).padStart(2, '0');
+    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const weekdayText = weekdays[now.getDay()] || '';
+    const isWeekend = now.getDay() === 0 || now.getDay() === 6;
+    const dateText = `${year}年${month}月${day}日`;
+    const hmText = minute === '00' ? `${hour}点整` : `${hour}点${minute}分`;
+    const holiday = detectMetaHoliday(month, day);
+
+    // 6. 设备形态
+    const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && (nav.maxTouchPoints || 0) > 1);
+    const isIPhone = /iPhone|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const isMobile = isIPhone || isAndroid || /Mobile|HarmonyOS/i.test(ua);
+    let deviceLabel = '电脑端';
+    if (isIPhone) deviceLabel = 'iPhone 手机';
+    else if (isIPad) deviceLabel = 'iPad 平板';
+    else if (isAndroid) deviceLabel = /Mobile/i.test(ua) ? 'Android 手机' : 'Android 平板';
+    else if (/Windows/i.test(ua)) deviceLabel = 'Windows 电脑';
+    else if (/Macintosh|Mac OS/i.test(ua)) deviceLabel = 'Mac 电脑';
+    else if (/Linux/i.test(ua)) deviceLabel = 'Linux 电脑';
+
+    // 7. 网络线路
+    const baseUrl = String(config?.sfwBaseUrl || DEFAULT_SFW_BASE).trim();
+    let networkLabel = '';
+    if (IS_PREVIEW && (config?.assetMode === 'local' || baseUrl.startsWith('.') || baseUrl.startsWith('/'))) {
+      networkLabel = '本地预览通道';
+    } else if (baseUrl.startsWith('https://ghfast.top/')) {
+      networkLabel = 'ghfast.top 国内镜像加速线路';
+    } else if (baseUrl.startsWith('https://gh-proxy.com/')) {
+      networkLabel = 'gh-proxy.com 国内镜像加速线路';
+    } else if (baseUrl.includes('raw.githubusercontent.com')) {
+      networkLabel = 'GitHub 官方直连线路';
+    } else if (baseUrl) {
+      networkLabel = '自定义素材线路';
+    }
+    const connRaw = String(nav.connection?.effectiveType || '').toUpperCase();
+    const connType = /^(2G|3G|4G|5G)$/.test(connRaw) ? connRaw : '';
+
+    return {
+      userName,
+      otherPersonas: personaPool,
+      model: modelName,
+      charCount,
+      battery,
+      dateText,
+      weekdayText,
+      hmText,
+      hour,
+      isWeekend,
+      holiday,
+      deviceLabel,
+      isMobile,
+      isForceLandscape: Boolean(isMobile && config?.forceLandscape !== false),
+      networkLabel,
+      connType,
+    };
+  }
+
+  function formatColloquialTime(hour) {
+    const h = Number(hour);
+    if (!Number.isFinite(h)) return '';
+    if (h === 0) return '凌晨零点多';
+    if (h < 5) return `凌晨 ${h} 点多`;
+    if (h < 8) return `大清早 ${h} 点多`;
+    if (h < 12) return `上午 ${h} 点多`;
+    if (h < 14) return '大中午';
+    if (h < 18) return `下午 ${h - 12} 点多`;
+    if (h < 20) return `傍晚 ${h - 12} 点多`;
+    if (h < 23) return `晚上 ${h - 12} 点多`;
+    return '快半夜十二点了';
+  }
+
+  function buildMetaEggSteps(meta, { wasIntercepted = false } = {}) {
+    const rawItems = [];
+    const pushLine = (text, customFn = null) => rawItems.push({ text, customFn });
+
+    // 第 1 句：自然开场（区分是否先拦过一次退出键；不提概率数字，保持活人感）
+    pushLine(
+      wasIntercepted
+        ? '诶等等——刚才手快把你退出键拦了一下，别介意呀。难得连上一次信号，看你直接要走实在有点亏。'
+        : '哟，你居然真的点过来了？平时客厅就她们四个占着地盘，我还以为你会直接划过去呢。',
+    );
+
+    // 第 2 句：人设打招呼（只轻带 1～2 个马甲名，避免报清单）
+    if (meta.otherPersonas && meta.otherPersonas.length > 0) {
+      const others = meta.otherPersonas.slice(0, 2).join('、');
+      pushLine(`这次过来用的是「${meta.userName}」这个名头啊？刚还瞥见你抽屉里藏着「${others}」，私下更习惯听我们喊哪个？`);
+    } else {
+      pushLine(`屏幕对面是「${meta.userName}」对吧？先认个熟脸，免得下回串线又叫错人。`);
+    }
+
+    // 命中即触发：当前驱动模型名
+    if (meta.model) {
+      const matchedCand = META_EGG_CANDIDATES.find((c) => c.modelRe && c.modelRe.test(meta.model));
+      if (matchedCand) {
+        pushLine('', (cand) => `说起来挺巧的，你后台现在正好挂着「${meta.model}」跑正文吧？干活的是${cand.id === matchedCand.id ? '我' : matchedCand.name}，结果公寓里连间房都没分到，有点不厚道哦。`);
+      } else {
+        pushLine(`顺带看了一眼，你后台现在用的是「${meta.model}」对吧？用得还顺手吗？`);
+      }
+    }
+
+    // 命中即触发：酒馆书架“查岗”
+    if (meta.charCount > 0) {
+      pushLine(`对了，你酒馆里居然囤了 ${meta.charCount} 张角色卡啊……平时翻得过来吗？我们几个连正式名额都没排上，不知道得等到哪年。`);
+    }
+
+    // 方向二：客厅永远不天黑 ↔ 屏幕外头真实时间/电量的反差过渡（不报精确分钟，生活化口语）
+    const timePhrase = formatColloquialTime(meta.hour) || '这会儿';
+    const batteryPart = (() => {
+      if (!meta.battery) return '';
+      const { level, charging } = meta.battery;
+      if (!charging && level <= 25) return `而且电量就剩 ${level}% 左右了还没插线，待会儿别正聊着突然黑屏呀。`;
+      if (charging) return '看你还一直插着充电线，今晚这是打算多陪大家逛会儿啦？';
+      return `好在电量还剩 ${level}% 上下，足够咱们聊完这茬。`;
+    })();
+
+    if (meta.holiday) {
+      pushLine(`讲真，客厅里这盏暖灯永远亮堂堂的，待久了都容易忘掉外边时辰——刚才差点忘了，外边今天是${meta.holiday}呀！`);
+      pushLine(`都${timePhrase}了还抽空来公寓晃悠，${batteryPart || '过节也不忘回来看看，挺捧场的嘛。'}`);
+    } else {
+      pushLine('讲真，客厅里头灯光永远这么暖洋洋的，待久了连我们都分不清外边究竟是白天还是深夜。');
+      if (meta.hour >= 0 && meta.hour < 5) {
+        pushLine(`也就偷瞄你那头才发现，你屏幕外边都${timePhrase}了还不睡啊？${batteryPart || '刷完这轮早点沾枕头吧。'}`);
+      } else if (meta.hour >= 23) {
+        pushLine(`偷瞄你那边才惊觉都${timePhrase}了，${batteryPart || '今晚这是准备熬夜刷剧场？'}`);
+      } else if (!meta.isWeekend && meta.hour >= 9 && meta.hour < 18) {
+        pushLine(`全靠瞥见你屏幕那头才知道外边才${timePhrase}——大白天的偷偷溜来玩酒馆，摸鱼呢吧？`);
+      } else if (meta.isWeekend) {
+        pushLine(`瞥见你那头才反应过来外边正值周末${timePhrase}，${batteryPart || '放假窝在公寓里慢慢逛最舒服了。'}`);
+      } else {
+        pushLine(`全靠偷瞄你那边才知道外边已经${timePhrase}了，${batteryPart || '忙完手头的事过来歇一脚，时间刚刚好。'}`);
+      }
+    }
+
+    // 设备形态与观感（口语生活化，不念技术域名参数）
+    if (meta.deviceLabel) {
+      const landscapeNote = meta.isForceLandscape ? '横着拿' : '';
+      const speedNote = meta.networkLabel && !meta.networkLabel.includes('本地') ? '我看图床加载挺利索的，' : '';
+      pushLine(
+        meta.isMobile
+          ? `${landscapeNote}抱着${meta.deviceLabel}刷剧情还顺手吧？${speedNote}待会儿逛哪间房都方便。`
+          : `蹲在${meta.deviceLabel}前逛起来还顺眼吧？${speedNote}画面布局要是不合心意，右上角界面里都能自己调。`,
+      );
+    }
+
+    // 笑笑安抚：绝不外传，没有第二个人知道
+    pushLine('哈哈，别紧张，刚才是不是心里咯噔了一下，心想“她怎么连这些都知道”？');
+    pushLine(`放心吧，这些都是脚本在你自己浏览器本地顺手瞥了一眼，不会上传到任何地方——除了你面前这台${meta.isMobile ? '手机' : '电脑'}，没有第二个人知道这些信息。`);
+
+    // 回收每两句换脸 + 暗示右上角设置可关掉彩蛋 + 引导创意工坊点赞与二创区反馈
+    pushLine('你应该也看出来了，每说两句话脸就换一个——我们几个都还没正式搬进公寓，只能挤在这串线频段里轮流凑上来露个脸，先跟屏幕前的你混个眼熟。');
+    pushLine('要是对我们这几位候补还有印象，记得去创意工坊点个赞、二创区留个言催催更呀；不过要是哪天嫌我们突然冒出来有点打扰，点客厅右上角「设置」就能把彩蛋开关关掉，绝不赖着不走。');
+    pushLine('行啦，真不耽误你正事了，再聊下去大肥鱼她们该发现客厅多出好几双拖鞋了——有缘再见！');
+
+    // 每说两句话切换一位未上线 AI 娘，并在该角色的两句话间切换两张差分（exprIdx 0 -> 1）
+    return rawItems.map((item, idx) => {
+      const candIdx = Math.floor(idx / 2) % META_EGG_CANDIDATES.length;
+      const exprIdx = idx % 2;
+      const cand = META_EGG_CANDIDATES[candIdx];
+      const text = typeof item.customFn === 'function' ? item.customFn(cand) : item.text;
+      return {
+        type: 'meta_line',
+        candId: cand.id,
+        candIdx,
+        exprIdx,
+        transition: idx % 2 === 0 ? 'swap' : 'expr',
+        glitch: idx > 0 && idx % 2 === 0,
+        text,
+        effects: {},
+      };
+    });
+  }
+
+  function buildMetaEggFollowupSteps(meta, ctxBrief = null, { wasIntercepted = false } = {}) {
+    const rawItems = [];
+    const pushLine = (text, customFn = null) => rawItems.push({ text, customFn });
+    const rawStory = String(ctxBrief?.story || '').replace(/\s+/g, ' ').trim();
+    const storyCue = rawStory && !rawStory.includes('刚结束一段外出探索')
+      ? rawStory.replace(/^\[(?:主角|剧情)\]\s*/, '').slice(0, 48)
+      : '';
+    const timePhrase = formatColloquialTime(meta.hour) || '这会儿';
+
+    // Pair 1 (2 lines for candidate 1)
+    pushLine(
+      wasIntercepted
+        ? '喂——又是我俩偷偷串线回来啦！刚看你要点退出，顺手拦一把打声招呼，别急着溜嘛。'
+        : `又连上啦，${meta.userName || '旅人'}！这回换我们几个借信号溜进客厅蹲一会儿。`,
+    );
+    if (storyCue) {
+      pushLine(`刚才一直在后台盯着你那边最新一段剧情看呢——「${storyCue}……」说真的，这发展连我们几个在幕后都跟着嘀咕半天。`);
+    } else {
+      pushLine('刚才大肥鱼她们几个在公寓里各忙各的，都没发现我们几个在角落偷偷连麦看你这档的动静。');
+    }
+
+    // Pair 2 (2 lines for candidate 2)
+    pushLine('客厅里这灯光永远暖呼呼的，待久了真分不清外头几点。');
+    if (meta.battery && !meta.battery.charging && meta.battery.level <= 25) {
+      pushLine(`多亏偷瞄你一眼才发现外边都${timePhrase}了，而且电量就剩 ${meta.battery.level}% 左右还没插线，别正逛着黑屏啦。`);
+    } else if (meta.model) {
+      const matchedCand = META_EGG_CANDIDATES.find((c) => c.modelRe && c.modelRe.test(meta.model));
+      pushLine('', (cand) => (matchedCand
+        ? `亏你外边都${timePhrase}了还在挂着「${meta.model}」往下推，${cand.id === matchedCand.id ? '本人在后台敲字都快敲出火星了' : `${matchedCand.name}在后台忙活得起劲`}，也算顺手稳住了这轮信号。`
+        : `全靠瞄见你那边才反应过来外边都${timePhrase}了，正用「${meta.model}」接着跑剧情，这轮手感怎么样？`));
+    } else {
+      pushLine(`全靠瞄见你屏幕外边才知道已经${timePhrase}了，能在这个点又串线碰上，也算和${meta.userName || '你'}挺有默契。`);
+    }
+
+    // Pair 3 (2 lines for candidate 3)
+    pushLine('每次趁她们不注意钻出来跟你唠两句，比干站在候补名单里蹲着有意思多了。');
+    pushLine('行啦，客厅脚步声近了，我们得先撤——要是嫌偶尔串线打扰，右上角「设置」里随时能关彩蛋开关，下回见！');
+
+    const startOffset = hashSeed(String(meta.hmText || meta.userName || 'followup')) % META_EGG_CANDIDATES.length;
+    return rawItems.map((item, idx) => {
+      const candIdx = (Math.floor(idx / 2) + startOffset) % META_EGG_CANDIDATES.length;
+      const exprIdx = idx % 2;
+      const cand = META_EGG_CANDIDATES[candIdx];
+      const text = typeof item.customFn === 'function' ? item.customFn(cand) : item.text;
+      return {
+        type: 'meta_line',
+        candId: cand.id,
+        candIdx,
+        exprIdx,
+        transition: idx % 2 === 0 ? 'swap' : 'expr',
+        glitch: idx > 0 && idx % 2 === 0,
+        text,
+        effects: {},
+      };
+    });
+  }
+
+  // =========================================================================
   // 2. 公寓房间地图配置（客厅 -> 走廊前段 -> 走廊后段 -> 哈基米卧室）
   // =========================================================================
   const BUILTIN_ROOM_DEFS = {
@@ -1495,7 +2014,7 @@
       get defaultBg() { return resolveRoomDefaultBg('living_room', '客厅.png'); },
       fallbackGradient: 'linear-gradient(135deg, #2b2438 0%, #43324d 45%, #231e2c 100%)',
       exits: [
-        { to: 'corridor_front', label: '前往走廊前段', dir: 'right', x: 90.99, y: 47.63, basis: 'bg' },
+        { to: 'corridor_front', label: '前往走廊前段', dir: 'right', x: 90.76, y: 53.75, basis: 'bg' },
       ],
       spots: [
         { id: 'lr_left', x: 25, y: 74, label: '沙发左侧' },
@@ -1513,8 +2032,8 @@
       exits: [
         { to: 'living_room', label: '返回客厅', dir: 'left', x: 8, y: 52 },
         { to: 'workshop', label: '茶话工坊', dir: 'door', x: 42.41, y: 33.74, basis: 'bg', accent: '#60a5fa' },
-        { to: 'player_room', label: '玩家卧室', dir: 'door', x: 64.19, y: 34.75, basis: 'bg', accent: '#10b981' },
-        { to: 'bathroom', label: '浴室厕所', dir: 'door', x: 84.29, y: 34.76, basis: 'bg', accent: '#38bdf8' },
+        { to: 'player_room', label: '玩家卧室', dir: 'door', x: 84.92, y: 33.73, basis: 'bg', accent: '#10b981' },
+        { to: 'bathroom', label: '浴室厕所', dir: 'door', x: 64.03, y: 34.39, basis: 'bg', accent: '#38bdf8' },
         { to: 'corridor_back', label: '前往走廊后段（卧室区）', dir: 'right', x: 91, y: 52 },
       ],
       spots: [
@@ -1574,8 +2093,8 @@
       exits: [
         { to: 'deepseek_room', label: '大肥鱼卧室', dir: 'door', x: 22.8, y: 50, accent: '#4f8cff', optional: true },
         { to: 'gemini_room', label: '哈基米卧室', dir: 'door', x: 37.6, y: 34, accent: '#9b7bff' },
-        { to: 'claude_room', label: '克劳德卧室', dir: 'door', x: 74.21, y: 14.5, basis: 'bg', accent: '#e69b4c', optional: true },
-        { to: 'gpt_room', label: '防御龙卧室', dir: 'door', x: 87.9, y: 24.46, basis: 'bg', accent: '#10b981', optional: true },
+        { to: 'claude_room', label: '克劳德卧室', dir: 'door', x: 74.43, y: 28.69, basis: 'bg', accent: '#e69b4c', optional: true },
+        { to: 'gpt_room', label: '防御龙卧室', dir: 'door', x: 87.46, y: 58.84, basis: 'bg', accent: '#10b981', optional: true },
         { to: 'corridor_front', label: '退回走廊前段', dir: 'down', x: 5.05, y: 62.27, basis: 'bg' },
       ],
       spots: [
@@ -2615,16 +3134,17 @@
   const DEFAULT_UI_THEME = {
     preset: 'translucent',
     toolbarStyle: 'compact', // 'compact'（留待休息/⋯/退出）| 'classic'（经典半透明全展开）
-    dialogColor: '#0c101e',
+    dialogColor: '#151328',
     dialogOpacity: 50,
     dialogBlur: 8,
     dialogRadius: 16,
     dialogBorderOpacity: 24,
-    dialogWidthPct: 92,
-    dialogBottom: 12,
-    dialogMinHeight: 72,
-    textSize: 15.5,
-    textColor: '#f8faff',
+    dialogWidthPct: 87,
+    dialogBottom: 21,
+    dialogMinHeight: 150,
+    textSize: 21,
+    textColor: '#f9f7ff',
+    nameSize: 18,
     nameOpacity: 62,
     btnOpacity: 54,
     chromeOpacity: 56,
@@ -2636,17 +3156,22 @@
 
   const UI_THEME_PRESETS = {
     translucent: {
-      label: '通透玻璃（默认）',
+      label: '暮云星纱（默认）',
       toolbarStyle: 'compact',
-      dialogColor: '#0c101e',
+      dialogColor: '#151328',
       dialogOpacity: 50,
       dialogBlur: 8,
       dialogRadius: 16,
       dialogBorderOpacity: 24,
+      dialogWidthPct: 87,
+      dialogBottom: 21,
+      dialogMinHeight: 150,
+      textSize: 21,
+      nameSize: 18,
       nameOpacity: 62,
       btnOpacity: 54,
       chromeOpacity: 56,
-      textColor: '#f8faff',
+      textColor: '#f9f7ff',
     },
     classic_glass: {
       label: '经典半透明（展开按钮）',
@@ -2731,9 +3256,10 @@
       dialogBorderOpacity: clampNum(src.dialogBorderOpacity, 0, 80, DEFAULT_UI_THEME.dialogBorderOpacity),
       dialogWidthPct: clampNum(src.dialogWidthPct, 55, 100, DEFAULT_UI_THEME.dialogWidthPct),
       dialogBottom: clampNum(src.dialogBottom, 0, 48, DEFAULT_UI_THEME.dialogBottom),
-      dialogMinHeight: clampNum(src.dialogMinHeight, 48, 220, DEFAULT_UI_THEME.dialogMinHeight),
+      dialogMinHeight: clampNum(src.dialogMinHeight, 48, 320, DEFAULT_UI_THEME.dialogMinHeight),
       textSize: clampNum(src.textSize, 12, 22, DEFAULT_UI_THEME.textSize),
       textColor: sanitizeHexColor(src.textColor, DEFAULT_UI_THEME.textColor),
+      nameSize: clampNum(src.nameSize, 12, 28, DEFAULT_UI_THEME.nameSize),
       nameOpacity: clampNum(src.nameOpacity, 0, 95, DEFAULT_UI_THEME.nameOpacity),
       btnOpacity: clampNum(src.btnOpacity, 0, 95, DEFAULT_UI_THEME.btnOpacity),
       chromeOpacity: clampNum(src.chromeOpacity, 15, 92, DEFAULT_UI_THEME.chromeOpacity),
@@ -2746,16 +3272,17 @@
 
   function loadConfig() {
     const defaults = {
-      assetMode: PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local',
+      assetMode: PREVIEW_OPTIONS.forceLocalAssets ? 'local' : (PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local'),
       sfwBaseUrl: PREVIEW_OPTIONS.assetBase || DEFAULT_SFW_BASE,
       enableDlc: true,           // 默认开启 NSFW 扩展素材库，可在设置里随时取消勾选屏蔽
-      dlcBaseUrl: DEFAULT_DLC_BASE,
+      dlcBaseUrl: PREVIEW_OPTIONS.dlcAssetBase || DEFAULT_DLC_BASE,
       contentRevision: '',       // '' / 'auto' 跟随 channel.json 最新；也可直接填版本号（如 r0001 / r0002）热更或回滚
       dlcContentRevision: '',    // 可选 DLC 指定版本号，留空跟随 DLC channel.json
       enableAssetCache: true,    // 默认开启 IndexedDB 持久化本地缓存（低内存 LRU，重开秒开）
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
+      enableMetaEgg: true,       // 默认开启客厅信号串线彩蛋（设置中可随时开关）
+      metaEggPresetDone: false,  // 首次点进茶话会必触发预设破壁演出，之后改为结合上下文的 AI 尾块
       refreshEveryFloors: 1,     // 每 N 条 AI 回复刷新一次茶话会站位与剧场（默认 1，范围 1..99）
-      guardTension: true,        // 紧张/战斗场景不强切
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
       bgmEnabled: true,          // 默认开启场景 BGM（对话不打断）
       bgmVolume: 42,             // 默认音量 0..100
@@ -2769,14 +3296,17 @@
       chibiUrls: {},
       portraitOverrides: {},
       bedPose: { x: 45.5, y: 48.3, scale: 0.74 },
+      metaEggPose: { x: META_EGG_POSE.x, y: META_EGG_POSE.y, scale: META_EGG_POSE.scale },
       spritePoses: {},
       exitPoses: {},
+      poseRevision: 2,
       fabPos: { side: 'right', yPct: 0.82 },
     };
     try {
       const raw = HOST_WIN.localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaults;
       const parsed = JSON.parse(raw);
+      const keepSavedLayout = Number(parsed.poseRevision) >= defaults.poseRevision;
       const mergedPoses = { ...defaults.spritePoses, ...(parsed.spritePoses || {}) };
       if (mergedPoses.ds_busy && mergedPoses.ds_busy.roomId === 'deepseek_room') {
         mergedPoses.ds_busy = { ...mergedPoses.ds_busy, roomId: 'workshop' };
@@ -2787,11 +3317,19 @@
         y: Number.isFinite(parsedBed.y) ? parsedBed.y : defaults.bedPose.y,
         scale: Number.isFinite(parsedBed.scale) ? parsedBed.scale : defaults.bedPose.scale,
       };
-      return {
+      const parsedMetaPose = keepSavedLayout && parsed.metaEggPose ? parsed.metaEggPose : {};
+      const mergedMetaPose = {
+        x: Number.isFinite(parsedMetaPose.x) ? parsedMetaPose.x : defaults.metaEggPose.x,
+        y: Number.isFinite(parsedMetaPose.y) ? parsedMetaPose.y : defaults.metaEggPose.y,
+        scale: Number.isFinite(parsedMetaPose.scale) ? parsedMetaPose.scale : defaults.metaEggPose.scale,
+      };
+      const resolved = {
         ...defaults,
         ...parsed,
         ...(!IS_DEV ? { assetMode: 'remote' } : {}),
-        ...(PREVIEW_OPTIONS.assetBase ? { sfwBaseUrl: PREVIEW_OPTIONS.assetBase } : {}),
+        ...(PREVIEW_OPTIONS.assetBase ? { assetMode: 'remote', sfwBaseUrl: PREVIEW_OPTIONS.assetBase } : {}),
+        ...(PREVIEW_OPTIONS.dlcAssetBase ? { dlcBaseUrl: PREVIEW_OPTIONS.dlcAssetBase } : {}),
+        ...(PREVIEW_OPTIONS.forceLocalAssets ? { assetMode: 'local' } : {}),
         rosterMode: IS_DEV ? parsed.rosterMode || defaults.rosterMode : 'all_four',
         soloGeminiOnly: IS_DEV && Boolean(parsed.soloGeminiOnly),
         enableDlc: parsed.enableDlc === undefined ? true : Boolean(parsed.enableDlc),
@@ -2799,8 +3337,9 @@
         dlcContentRevision: sanitizeRevisionInput(parsed.dlcContentRevision) || '',
         enableAssetCache: parsed.enableAssetCache !== false,
         enableTailPrompt: parsed.enableTailPrompt !== false,
+        enableMetaEgg: parsed.enableMetaEgg !== false,
+        metaEggPresetDone: Boolean(parsed.metaEggPresetDone),
         refreshEveryFloors: sanitizeRefreshEveryFloors(parsed.refreshEveryFloors),
-        guardTension: parsed.guardTension !== false,
         forceLandscape: parsed.forceLandscape !== false,
         bgmEnabled: parsed.bgmEnabled !== false,
         bgmVolume: clampNum(parsed.bgmVolume, 0, 100, defaults.bgmVolume),
@@ -2810,10 +3349,16 @@
         chibiUrls: { ...defaults.chibiUrls, ...(parsed.chibiUrls || {}) },
         portraitOverrides: { ...defaults.portraitOverrides, ...(parsed.portraitOverrides || {}) },
         bedPose: mergedBedPose,
+        metaEggPose: mergedMetaPose,
         spritePoses: mergedPoses,
-        exitPoses: { ...(parsed.exitPoses || {}) },
+        exitPoses: keepSavedLayout ? { ...(parsed.exitPoses || {}) } : {},
+        poseRevision: defaults.poseRevision,
         fabPos: sanitizeFabPos(parsed.fabPos),
       };
+      if (!keepSavedLayout) {
+        try { HOST_WIN.localStorage.setItem(STORAGE_KEY, JSON.stringify(resolved)); } catch {}
+      }
+      return resolved;
     } catch {
       return defaults;
     }
@@ -2854,6 +3399,7 @@
     pendingDlcRevision: '',
     checking: false,
     lastCheckedAt: 0,
+    lastCheckOk: false,
   };
 
   function normalizeBaseUrlKey(url) {
@@ -3010,6 +3556,7 @@
       if (typeof resp.text === 'function') {
         rawText = await resp.text();
         if (rawText.length > PACK_LIMITS.maxJsonBytes) throw new Error('内容包体积超出安全上限');
+        if (/^\s*</.test(rawText)) throw new Error('远端返回了网页错误页（可能是代理拦截或节点异常）');
         data = JSON.parse(rawText);
       } else {
         data = await resp.json();
@@ -3047,6 +3594,10 @@
     const tasks = [];
     const patch = {};
 
+    const isFileProto = String(HOST_WIN.location?.href || '').startsWith('file:');
+    if (isFileProto) {
+      return runtimeManifestState;
+    }
     if (mode === 'remote') {
       const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
       tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
@@ -3075,6 +3626,20 @@
 
     await Promise.allSettled(tasks);
     if (myEpoch !== contentRefreshEpoch) return runtimeManifestState;
+    if (patch.manifestSfwRaw !== undefined) {
+      try {
+        if (runtimeManifestState.sfwRaw && JSON.stringify(patch.manifestSfwRaw) === JSON.stringify(runtimeManifestState.sfwRaw)) {
+          delete patch.manifestSfwRaw;
+        }
+      } catch {}
+    }
+    if (patch.manifestDlcRaw !== undefined) {
+      try {
+        if (runtimeManifestState.dlcRaw === patch.manifestDlcRaw || (runtimeManifestState.dlcRaw && patch.manifestDlcRaw && JSON.stringify(patch.manifestDlcRaw) === JSON.stringify(runtimeManifestState.dlcRaw))) {
+          delete patch.manifestDlcRaw;
+        }
+      } catch {}
+    }
     if (Object.keys(patch).length > 0) {
       applyOrStageRuntimeUpdate(patch);
     }
@@ -3083,19 +3648,21 @@
 
   async function refreshContentPacks({ force = false, targetSfwRevision = undefined, targetDlcRevision = undefined } = {}) {
     const CONTENT_TTL_MS = 5 * 60 * 1000;
+    const CONTENT_RETRY_TTL_MS = 15 * 1000;
     const now = Date.now();
     if (!force && targetSfwRevision === undefined && targetDlcRevision === undefined) {
       if (inflightContentRefresh && inflightContentEpoch === contentRefreshEpoch) {
         return inflightContentRefresh;
       }
-      if (runtimeContentState.lastCheckedAt && (now - runtimeContentState.lastCheckedAt) < CONTENT_TTL_MS) {
+      const ttl = runtimeContentState.lastCheckOk ? CONTENT_TTL_MS : CONTENT_RETRY_TTL_MS;
+      if (runtimeContentState.lastCheckedAt && (now - runtimeContentState.lastCheckedAt) < ttl) {
         return { ok: true, skippedByTtl: true, state: { ...runtimeContentState } };
       }
     }
 
     const myEpoch = contentRefreshEpoch;
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-    if (mode === 'local' && String(HOST_WIN.location?.href || '').startsWith('file:')) {
+    if (String(HOST_WIN.location?.href || '').startsWith('file:')) {
       return { ok: true, skippedLocalFile: true, state: { ...runtimeContentState } };
     }
 
@@ -3117,7 +3684,9 @@
         // 无论自动还是手动指定版本，都尝试轻读 channel.json 获取可选版本列表（手动指定版本时即使 channel 404 也可直连固定路径）
         let channelErr = '';
         try {
-          const { data: chJson } = await fetchJsonStrict(joinAssetUrl(baseUrl, 'content/channel.json'), { cache: 'no-cache', timeoutMs: 12000 });
+          const chRawUrl = joinAssetUrl(baseUrl, 'content/channel.json');
+          const chBustUrl = /^https?:/i.test(chRawUrl) ? `${chRawUrl}${chRawUrl.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / 60000)}` : chRawUrl;
+          const { data: chJson } = await fetchJsonStrict(chBustUrl, { cache: 'no-store', timeoutMs: 12000 });
           if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
           const chRes = validateChannelIndex(chJson, repoKey);
           if (Array.isArray(chRes.revisions)) channelRevisions = chRes.revisions;
@@ -3199,9 +3768,19 @@
 
       const patch = {};
       if (sfwResult.ok) {
-        patch.sfwPack = sfwResult.pack;
-        patch.sfwSource = sfwResult.source;
-        patch.sfwRevisions = sfwResult.revisions;
+        const sfwSame = Boolean(
+          sfwResult.unchanged
+          && activeContentPacks.sfw
+          && activeContentPacks.sfw.revision === sfwResult.pack?.revision
+          && runtimeContentState.sfwSource === sfwResult.source,
+        );
+        if (!sfwSame) {
+          patch.sfwPack = sfwResult.pack;
+          patch.sfwSource = sfwResult.source;
+          patch.sfwRevisions = sfwResult.revisions;
+        } else if (Array.isArray(sfwResult.revisions) && sfwResult.revisions.length) {
+          runtimeContentState.sfwRevisions = sfwResult.revisions;
+        }
       } else if (!sfwResult.stale) {
         if (!sfwResult.notFound) runtimeContentState.sfwError = sfwResult.error || '更新失败';
         if (Array.isArray(sfwResult.revisions) && sfwResult.revisions.length) {
@@ -3221,16 +3800,26 @@
         });
         if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true, state: { ...runtimeContentState } };
         if (dlcResult.ok) {
-          patch.dlcPack = dlcResult.pack;
-          patch.dlcSource = dlcResult.source;
-          patch.dlcRevisions = dlcResult.revisions;
+          const dlcSame = Boolean(
+            dlcResult.unchanged
+            && activeContentPacks.dlc
+            && activeContentPacks.dlc.revision === dlcResult.pack?.revision
+            && runtimeContentState.dlcSource === dlcResult.source,
+          );
+          if (!dlcSame) {
+            patch.dlcPack = dlcResult.pack;
+            patch.dlcSource = dlcResult.source;
+            patch.dlcRevisions = dlcResult.revisions;
+          } else if (Array.isArray(dlcResult.revisions) && dlcResult.revisions.length) {
+            runtimeContentState.dlcRevisions = dlcResult.revisions;
+          }
         } else if (!dlcResult.stale) {
           if (!dlcResult.notFound) runtimeContentState.dlcError = dlcResult.error || 'DLC 更新失败';
           if (Array.isArray(dlcResult.revisions) && dlcResult.revisions.length) {
             runtimeContentState.dlcRevisions = dlcResult.revisions;
           }
         }
-      } else {
+      } else if (activeContentPacks.dlc !== null || runtimeContentState.dlcSource !== 'disabled' || runtimeContentState.dlcRevisions.length > 0) {
         patch.dlcPack = null;
         patch.dlcSource = 'disabled';
         patch.dlcRevisions = [];
@@ -3240,10 +3829,12 @@
       if (Object.keys(patch).length > 0) {
         commitInfo = applyOrStageRuntimeUpdate(patch);
       }
+      const overallOk = Boolean(sfwResult.ok || (!targetSfwRevision && sfwResult.notFound));
       runtimeContentState.checking = false;
       runtimeContentState.lastCheckedAt = Date.now();
+      runtimeContentState.lastCheckOk = overallOk;
       return {
-        ok: Boolean(sfwResult.ok || (!targetSfwRevision && sfwResult.notFound)),
+        ok: overallOk,
         sfwOk: Boolean(sfwResult.ok),
         sfwError: sfwResult.ok ? '' : (sfwResult.error || ''),
         dlcOk: Boolean(dlcResult.ok),
@@ -3593,10 +4184,10 @@
     const ctx = getSTContext();
     if (Array.isArray(ctx?.chat)) {
       const out = [];
-      for (let i = Math.max(0, ctx.chat.length - limit); i < ctx.chat.length; i++) {
+      for (let i = ctx.chat.length - 1; i >= 0 && out.length < limit; i--) {
         const m = ctx.chat[i];
         if (!m || m.is_system || typeof m.mes !== 'string') continue;
-        out.push({ id: i, role: m.is_user ? 'user' : 'assistant', text: m.mes });
+        out.unshift({ id: i, role: m.is_user ? 'user' : 'assistant', text: m.mes });
       }
       return out;
     }
@@ -3606,8 +4197,10 @@
       try {
         const last = getLastMessageId();
         if (last >= 0) {
-          return getChatMessages(`${Math.max(0, last - limit + 1)}-${last}`)
+          const span = Math.max(limit, 24);
+          return getChatMessages(`${Math.max(0, last - span + 1)}-${last}`)
             .filter((m) => m.role !== 'system')
+            .slice(-limit)
             .map((m) => ({ id: m.message_id, role: m.role, text: m.message || '' }));
         }
       } catch {}
@@ -3707,6 +4300,31 @@
     }
   }
 
+  function clearLoungeMemoryFromChat() {
+    const del = getHelper('deleteVariable');
+    const assign = getHelper('insertOrAssignVariables');
+    let ok = false;
+    if (del) {
+      try {
+        del('aigirls_lounge_last_event', { type: 'chat' });
+        ok = true;
+      } catch {}
+    }
+    if (!ok && assign) {
+      try {
+        assign({ aigirls_lounge_last_event: '' }, { type: 'chat' });
+        ok = true;
+      } catch {}
+    }
+    try {
+      const ctx = getSTContext();
+      if (ctx?.chatMetadata?.variables && Object.prototype.hasOwnProperty.call(ctx.chatMetadata.variables, 'aigirls_lounge_last_event')) {
+        delete ctx.chatMetadata.variables.aigirls_lounge_last_event;
+      }
+    } catch {}
+    return ok;
+  }
+
   function buildContextBrief() {
     const sd = readStatData();
     const player = sd['主角'] || {};
@@ -3737,6 +4355,7 @@
     } catch {}
     const raw = liveId
       || ctx?.chatId
+      || ctx?.chatMetadata?.main_chat
       || ctx?.chat_metadata?.main_chat
       || (ctx?.groupId ? `group:${ctx.groupId}` : '')
       || (ctx?.characterId !== undefined && ctx?.characterId !== null ? `char:${ctx.characterId}` : '');
@@ -3748,11 +4367,15 @@
     return {
       chatKey: chatKey || getCurrentChatKey(),
       lastFloorKey: '',
+      lastPlacementSeed: '',
+      usedExpectedTarget: false,
+      pendingTailTarget: null,
       lastRefreshAiCount: 0,
       lastRefreshMsgId: -1,
       tense: false,
       tensionReason: '',
       scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, tension, title, steps, branches, source, floorKey } }
+      metaScene: null,    // { chatKey, roomId, steps, source, floorKey } 后续信号串线彩蛋缓存
       deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, resumeIndex, lockedAt, floorKey } }
     };
   }
@@ -3767,9 +4390,13 @@
           ...createEmptyTheaterState(chatKey),
           ...parsed,
           chatKey,
+          lastPlacementSeed: typeof parsed?.lastPlacementSeed === 'string' ? parsed.lastPlacementSeed : '',
+          usedExpectedTarget: Boolean(parsed?.usedExpectedTarget),
+          pendingTailTarget: parsed?.pendingTailTarget && typeof parsed.pendingTailTarget === 'object' && parsed.pendingTailTarget.placements ? parsed.pendingTailTarget : null,
           lastRefreshAiCount: Number.isFinite(parsed?.lastRefreshAiCount) ? Math.max(0, Math.round(parsed.lastRefreshAiCount)) : 0,
           lastRefreshMsgId: Number.isFinite(parsed?.lastRefreshMsgId) ? Math.round(parsed.lastRefreshMsgId) : -1,
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
+          metaScene: parsed?.metaScene && typeof parsed.metaScene === 'object' && Array.isArray(parsed.metaScene.steps) ? parsed.metaScene : null,
           deferredRest: parsed?.deferredRest && typeof parsed.deferredRest === 'object' ? parsed.deferredRest : {},
         };
       }
@@ -4850,6 +5477,91 @@
     return true;
   }
 
+  function resolveMetaCandidateByName(rawSpeaker) {
+    const t = String(rawSpeaker || '').trim().toLowerCase();
+    if (!t) return null;
+    for (let i = 0; i < META_EGG_CANDIDATES.length; i++) {
+      const c = META_EGG_CANDIDATES[i];
+      if (
+        c.id === t
+        || String(c.name || '').toLowerCase() === t
+        || (c.id === 'qwen' && (t === '千问' || t === '通义' || t === '通义千问'))
+        || (c.id === 'doubao' && t === 'doubao')
+        || (c.id === 'glm' && (t === 'chatglm' || t === '智谱'))
+      ) {
+        return { cand: c, candIdx: i };
+      }
+    }
+    return null;
+  }
+
+  function resolveMetaExprIdx(cand, moodText, prevCountForCand = 0) {
+    const m = String(moodText || '').trim();
+    if (m) {
+      if (cand?.exprLabels?.[1] && m === cand.exprLabels[1]) return 1;
+      if (cand?.exprLabels?.[0] && m === cand.exprLabels[0]) return 0;
+      if (/破壁|眨眼|坏笑|打趣|浅笑|俏皮|得意|害羞|吐舌|偷笑|调侃|笑|惊/.test(m)) return 1;
+      if (/微笑|注视|平静|温婉|清冷|认真|思考/.test(m)) return 0;
+    }
+    return prevCountForCand % 2;
+  }
+
+  function parseMetaTailLines(body) {
+    const steps = [];
+    const perCandCounts = new Map();
+    const lines = String(body || '').split(/\r?\n/);
+    let prevCandIdx = -1;
+    let fallbackCursor = 0;
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^@end\b/i.test(trimmed) || /^@(?:cam|fx|mood_light|cg|choice|branch)\b/i.test(trimmed)) continue;
+      const parts = trimmed.split(/\s*[｜|]\s*/);
+      let speakerRaw = '';
+      let moodRaw = '';
+      let text = '';
+      if (parts.length >= 3) {
+        speakerRaw = parts[0];
+        moodRaw = parts[1];
+        text = parts.slice(2).join('｜').trim();
+      } else if (parts.length === 2) {
+        speakerRaw = parts[0];
+        text = parts[1].trim();
+      } else {
+        const colonMatch = trimmed.match(/^([A-Za-z\u4e00-\u9fa5]{1,16})[：:]\s*(.+)$/);
+        if (colonMatch) {
+          speakerRaw = colonMatch[1];
+          text = colonMatch[2].trim();
+        } else {
+          text = trimmed;
+        }
+      }
+      if (!text) continue;
+      let hit = resolveMetaCandidateByName(speakerRaw);
+      if (!hit) {
+        const idx = prevCandIdx >= 0 ? prevCandIdx : (Math.floor(fallbackCursor / 2) % META_EGG_CANDIDATES.length);
+        hit = { cand: META_EGG_CANDIDATES[idx], candIdx: idx };
+      }
+      const { cand, candIdx } = hit;
+      const countForCand = perCandCounts.get(cand.id) || 0;
+      perCandCounts.set(cand.id, countForCand + 1);
+      const exprIdx = resolveMetaExprIdx(cand, moodRaw, countForCand);
+      const changedSpeaker = prevCandIdx >= 0 && prevCandIdx !== candIdx;
+      steps.push({
+        type: 'meta_line',
+        candId: cand.id,
+        candIdx,
+        exprIdx,
+        transition: (steps.length === 0 || changedSpeaker) ? 'swap' : 'expr',
+        glitch: changedSpeaker,
+        text: text.slice(0, PACK_LIMITS.maxTextLen),
+        effects: {},
+      });
+      prevCandIdx = candIdx;
+      fallbackCursor += 1;
+    }
+    return steps.slice(0, PACK_LIMITS.maxStepsPerScene);
+  }
+
   function parseTailTheaterBlock(rawMessageText) {
     const text = String(rawMessageText || '');
     const match = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
@@ -4857,7 +5569,7 @@
       || text.match(/<teahouse-theater\b([^>]*)>([\s\S]*?)<\/teahouse-theater>/i)
       || (/(?:^|\n)\s*@scene\b/.test(text) ? text.match(/(?:^|\n)(\s*@scene\b[\s\S]*?(?:^|\n)\s*@end\b)/i) : null);
 
-    if (!match) return { found: false, tension: false, scenes: [] };
+    if (!match) return { found: false, tension: false, scenes: [], metaScene: null };
     const body = match.length >= 3 && match[1]?.includes('=') ? match[2] : match[1];
     const outerAttrs = match.length >= 3 && match[1]?.includes('=') ? parseTailAttrs(match[1]) : {};
     const outerTension = outerAttrs.tension === '1' || outerAttrs.tension === 'true' || outerAttrs.tension === 'high';
@@ -4883,8 +5595,22 @@
     }
 
     const scenes = [];
+    let metaScene = null;
     let anyTension = outerTension;
     for (const blk of blocks) {
+      const rawWhoAttr = String(blk.attrs.who || blk.attrs.char || blk.attrs.charid || '').trim().toLowerCase();
+      if (META_EGG_WHO_ALIASES.has(rawWhoAttr)) {
+        const metaSteps = parseMetaTailLines(blk.body);
+        if (metaSteps.length) {
+          metaScene = {
+            chatKey,
+            roomId: 'living_room',
+            steps: metaSteps,
+            source: 'tail_cache',
+          };
+        }
+        continue;
+      }
       const charId = resolveCharId(blk.attrs.who || blk.attrs.char || blk.attrs.charid);
       if (!charId) continue;
 
@@ -4938,14 +5664,13 @@
       });
     }
 
-    return { found: true, rawBlock: match[0], tension: anyTension, scenes };
+    return { found: true, rawBlock: match[0], tension: anyTension, scenes, metaScene };
   }
 
-  function buildTailPromptContent(placementsSnapshot = null) {
+  function buildTailPromptContent(placementsSnapshot = null, opts = {}) {
     if (!config?.enableTailPrompt) return '';
     const placements = placementsSnapshot || currentRound?.placements || {};
     const actors = getActiveActors(placements);
-    const tensionInfo = config.guardTension ? detectTensionState() : { tense: false, reason: '' };
     const userLoc = detectUserInTeahouse();
     const lockedEntries = [];
     const targetActors = [];
@@ -4993,12 +5718,8 @@
       '- 【若 <user> 不在茶话会内部（身处外界冒险/城邦/野外等）】小剧场只能写少女们在公寓内的私生活日常（各自起居、做饭、算账、看书、串门拌嘴等），或者她们通过灵魂终端/画面隔空观看并议论 <user> 刚才在外界的行动；严禁写出 <user> 实体走进茶话会、推门、接触或当面对话（也不要放让 <user> 现身的选择支）。',
       '- 【若 <user> 在茶话会内部（已回到公寓或正待在客厅/工坊/卧室等处）】小剧场写 <user> 与少女们面对面的在场日常互动与对话，贴合对应房间与刷点场景（可按需在收尾附 @choice 与 @branch 1 / @branch 2）。',
       '- 浴室（bathroom）每次只能出现 1 名角色，严禁安排两人在浴室同框。',
+      '篇幅与对话要求（必须严格满足）：本轮每位角色的 @scene 段落**加旁白至少写满 15 句**（建议 15～22 句，每句独立一行；若写 @choice 可放在第 15 句之后收束），写出动作细节、气氛铺垫与多轮对话，禁止两三句草草收场。',
     ];
-    if (tensionInfo.tense) {
-      lines.push(`当前处于紧张情景（${tensionInfo.reason}）：严禁强行切入悠闲日常或娱乐；若输出尾块，请标记 tension=1 且每角只写 1～2 句简短应援/待命句，也可直接省略尾块。`);
-    } else {
-      lines.push('篇幅与对话要求（必须严格满足）：本轮每位角色的 @scene 段落**加旁白至少写满 15 句**（建议 15～22 句，每句独立一行；若写 @choice 可放在第 15 句之后收束），写出动作细节、气氛铺垫与多轮对话，禁止两三句草草收场。');
-    }
     if (coRoomNotes.length) {
       lines.push('同房多人互相对话要求（若两人或多人同时刷新在同一位置，必须在她们各自的小剧场中触发多人互相交谈/斗嘴/讨论；直接用对应角色中文名｜情绪词｜台词发言）：');
       lines.push(...coRoomNotes);
@@ -5012,13 +5733,21 @@
       lines.push('本轮待更新角色（按给定 room / encounter / costume 输出对应 @scene，切勿串台换人设）：');
       lines.push(...actorLines);
     }
+    if (opts?.metaEggActive) {
+      lines.push(
+        '附加彩蛋段落（本轮务必在茶话会尾块里额外再多写一段 `@scene who=meta_egg room=living_room costume=常服`）：',
+        '- 角色轮换：未正式实装的 5 位候补 AI 娘（`GLM`、`豆包`、`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `GLM｜微笑注视｜……`、`GLM｜俏皮破壁｜……`、`豆包｜亲切微笑｜……`、`豆包｜俏皮眨眼｜……`、`Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
+        '- 视角与文风：打破第四面墙（Meta 视角）直接对屏幕前的玩家（`<user>` / 你）说话，像几个躲在后台看直播的活人朋友轮流抢麦吐槽；紧密结合刚刚主正文/最近上下文的剧情、玩家的操作或大肥鱼/哈基米/克劳德/防御龙这几轮的状态接话调侃，活人感强、嘴贫亲切，可顺口吐槽自己还没分到房间，但**严禁**提及任何触发几率或百分比数字。',
+        '- 篇幅：写 10～14 句台词（不含 @choice），写完后写 `@end`。',
+      );
+    }
     if (!isDlcAllowed()) {
       lines.push('DLC 未开启：严禁写裸体/沐浴敏感内容；仅允许使用公开全年龄 CG（若有）。');
     }
     lines.push(
       '格式模板（放在整楼最后，严格使用此标签且必须闭合 @end 与 </details>）：',
       '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
-      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} tension=${tensionInfo.tense ? '1' : '0'}`,
+      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'}`,
       '旁白｜（环境、神态与时间流转衔接；第 1 句）',
       '角色中文名｜情绪词｜（贴合处境与 <user> 内外状态的对话；正常情景加旁白一共至少写满 15 句）',
       '@end',
@@ -5267,20 +5996,24 @@
     button:focus:not(:focus-visible), .lg-gal:focus, .lg-textbox:focus { outline: none; }
     .lg-app {
       position: relative; width: 100%; height: 100%; overflow: hidden;
-      background: #0d0f17;
-      --lg-dialog-bg-top: rgba(12, 16, 30, 0.45);
-      --lg-dialog-bg-bottom: rgba(12, 16, 30, 0.58);
+      background: #110f1f;
+      --lg-dialog-bg-top: rgba(21, 19, 40, 0.40);
+      --lg-dialog-bg-bottom: rgba(21, 19, 40, 0.50);
       --lg-dialog-blur: 8px;
       --lg-dialog-radius: 16px;
-      --lg-dialog-border: rgba(255, 255, 255, 0.24);
-      --lg-dialog-width: 92%;
-      --lg-dialog-bottom: 12px;
-      --lg-dialog-min-h: 72px;
-      --lg-text-size: 15.5px;
-      --lg-text-color: #f8faff;
-      --lg-name-bg: rgba(12, 16, 30, 0.62);
-      --lg-btn-bg: rgba(12, 16, 30, 0.54);
-      --lg-chrome-bg: rgba(12, 16, 30, 0.56);
+      --lg-dialog-border: rgba(235, 224, 255, 0.24);
+      --lg-dialog-width: 87%;
+      --lg-dialog-bottom: 21px;
+      --lg-dialog-min-h: 150px;
+      --lg-text-size: 21px;
+      --lg-text-color: #f9f7ff;
+      --lg-name-size: 18px;
+      --lg-name-bg: rgba(21, 19, 40, 0.62);
+      --lg-btn-bg: rgba(21, 19, 40, 0.54);
+      --lg-chrome-bg: rgba(21, 19, 40, 0.56);
+      --lg-star-line: linear-gradient(90deg, transparent 0%, rgba(216, 180, 254, 0.42) 22%, rgba(254, 243, 199, 0.52) 50%, rgba(216, 180, 254, 0.42) 78%, transparent 100%);
+      --lg-star-border: rgba(226, 214, 255, 0.24);
+      --lg-star-border-hi: rgba(233, 213, 255, 0.52);
       --lg-bust-scale: 1;
       --lg-bust-offset-y: 0px;
     }
@@ -5368,7 +6101,7 @@
     }
     .lg-fade.on { opacity: 1; }
 
-    /* 顶部栏 */
+    /* 顶部栏（暮云星纱轻盈浮岛） */
     .lg-topbar {
       position: absolute; top: max(10px, env(safe-area-inset-top, 0px));
       left: max(12px, env(safe-area-inset-left, 0px));
@@ -5378,82 +6111,191 @@
     }
     .lg-topbar > * { pointer-events: auto; }
     .lg-loc-card {
-      display: flex; flex-direction: column; gap: 2px;
-      padding: 8px 14px; border-radius: 14px;
-      background: var(--lg-chrome-bg, rgba(14, 17, 28, 0.56)); border: 1px solid rgba(255,255,255,0.16);
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+      position: relative; overflow: hidden;
+      display: flex; flex-direction: column; gap: 3px;
+      padding: 9px 15px 8px; border-radius: 16px;
+      background: var(--lg-chrome-bg, rgba(21, 19, 40, 0.56));
+      border: 1px solid var(--lg-star-border, rgba(226, 214, 255, 0.24));
+      backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+      box-shadow: 0 10px 28px rgba(10, 8, 24, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
     }
-    .lg-loc-title { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; display: flex; align-items: center; gap: 8px; }
-    .lg-loc-sub { font-size: 11.5px; color: rgba(226,232,248,0.78); }
+    .lg-loc-card::before {
+      content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 1px;
+      background: var(--lg-star-line); pointer-events: none;
+    }
+    .lg-loc-title {
+      font-size: 15px; font-weight: 700; letter-spacing: 0.6px; color: #fbf9ff;
+      display: flex; align-items: center; gap: 7px;
+      text-shadow: 0 1px 6px rgba(12, 8, 28, 0.65);
+    }
+    .lg-loc-star {
+      color: #fde68a; font-size: 12px; line-height: 1;
+      filter: drop-shadow(0 0 6px rgba(253, 230, 138, 0.65));
+    }
+    .lg-loc-sub {
+      font-size: 11px; letter-spacing: 0.35px; color: rgba(230, 222, 252, 0.76);
+      padding-left: 1px;
+    }
     .lg-round-badge {
-      font-size: 11px; padding: 2px 8px; border-radius: 999px;
-      background: rgba(124, 92, 255, 0.3); border: 1px solid rgba(167, 139, 250, 0.48);
-      color: #ddd6fe; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10.5px; padding: 2px 9px; border-radius: 999px;
+      background: rgba(196, 181, 253, 0.16);
+      border: 1px solid rgba(221, 214, 254, 0.36);
+      color: #f3e8ff; font-weight: 600; letter-spacing: 0.2px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .lg-round-badge::before {
+      content: ''; width: 5px; height: 5px; border-radius: 50%;
+      background: #fde68a; box-shadow: 0 0 6px rgba(253, 230, 138, 0.85);
     }
 
     .lg-top-actions {
-      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+      position: relative;
+      display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end;
+      padding: 4px; border-radius: 999px;
+      background: var(--lg-chrome-bg, rgba(21, 19, 40, 0.56));
+      border: 1px solid var(--lg-star-border, rgba(226, 214, 255, 0.24));
+      backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+      box-shadow: 0 10px 26px rgba(10, 8, 24, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .lg-top-actions::before {
+      content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 1px;
+      background: var(--lg-star-line); pointer-events: none;
     }
     .lg-btn {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 7px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.2);
-      background: var(--lg-chrome-bg, rgba(14, 17, 28, 0.56)); color: #eef2ff;
-      font: 600 12.5px/1.2 inherit; cursor: pointer; white-space: nowrap;
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 6px 12px; border-radius: 999px; border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.04); color: rgba(246, 243, 255, 0.92);
+      font: 600 12px/1.2 inherit; letter-spacing: 0.2px; cursor: pointer; white-space: nowrap;
+      text-shadow: 0 1px 3px rgba(10, 8, 24, 0.55);
+      transition: transform 0.16s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
     }
-    .lg-btn:hover { background: rgba(34, 42, 68, 0.84); border-color: rgba(255,255,255,0.38); transform: translateY(-1px); }
+    .lg-btn svg {
+      width: 13.5px; height: 13.5px; flex-shrink: 0; stroke: currentColor; fill: none;
+      stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9;
+    }
+    .lg-btn:hover {
+      background: rgba(216, 180, 254, 0.18);
+      border-color: rgba(233, 213, 255, 0.38);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(196, 181, 253, 0.22);
+      transform: translateY(-0.5px);
+    }
     .lg-btn:active { transform: translateY(0); }
-    .lg-btn.primary { background: rgba(109, 82, 245, 0.82); border-color: rgba(196, 181, 253, 0.55); }
-    .lg-btn.primary:hover { background: rgba(124, 96, 255, 0.96); }
-    .lg-btn.danger { background: rgba(200, 48, 72, 0.68); border-color: rgba(255, 138, 156, 0.45); }
+    .lg-btn.primary {
+      background: linear-gradient(135deg, rgba(167, 139, 250, 0.28), rgba(196, 181, 253, 0.16));
+      border-color: rgba(221, 214, 254, 0.44);
+      color: #faf5ff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 14px rgba(167, 139, 250, 0.2);
+    }
+    .lg-btn.primary:hover {
+      background: linear-gradient(135deg, rgba(167, 139, 250, 0.42), rgba(216, 180, 254, 0.24));
+      border-color: rgba(243, 232, 255, 0.65);
+    }
+    .lg-btn.danger {
+      background: rgba(244, 114, 182, 0.12);
+      border-color: rgba(251, 207, 232, 0.28);
+      color: #ffe4f0;
+    }
+    .lg-btn.danger:hover {
+      background: rgba(236, 72, 153, 0.28);
+      border-color: rgba(251, 207, 232, 0.56);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(244, 114, 182, 0.26);
+    }
+    .lg-bgm-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #fde68a; box-shadow: 0 0 8px rgba(253, 230, 138, 0.9);
+      animation: lg-bgm-pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes lg-bgm-pulse { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
+    /* 弹窗内独立按钮保留独立边框 */
+    .lg-modal-ft .lg-btn {
+      border-color: var(--lg-star-border, rgba(226, 214, 255, 0.24));
+      background: rgba(255, 255, 255, 0.06);
+      padding: 7px 15px;
+    }
+    .lg-modal-ft .lg-btn.primary {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.78), rgba(167, 139, 250, 0.68));
+      border-color: rgba(221, 214, 254, 0.55);
+      color: #ffffff;
+    }
 
-    /* 底部小地图导航条（展示 4 人分布与当前路径） */
+    /* 底部小地图导航条（暮云星纱 · 公共区/卧室区分组 + 可一键收起） */
     .lg-minimap {
       position: absolute; bottom: max(12px, env(safe-area-inset-bottom, 0px));
       left: 50%; transform: translateX(-50%); z-index: 25;
-      display: flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px;
-      background: var(--lg-chrome-bg, rgba(12, 15, 25, 0.56)); border: 1px solid rgba(255,255,255,0.16);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 8px 24px rgba(0,0,0,0.34);
+      display: flex; align-items: center; gap: 3px; padding: 4px 7px; border-radius: 999px;
+      background: var(--lg-chrome-bg, rgba(21, 19, 40, 0.56));
+      border: 1px solid var(--lg-star-border, rgba(226, 214, 255, 0.24));
+      backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+      box-shadow: 0 10px 28px rgba(10, 8, 24, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none;
+      transition: padding 0.2s ease, gap 0.2s ease;
+    }
+    .lg-minimap::before {
+      content: ''; position: absolute; top: 0; left: 20px; right: 20px; height: 1px;
+      background: var(--lg-star-line); pointer-events: none;
     }
     .lg-minimap::-webkit-scrollbar { display: none; }
-    .lg-mm-node {
-      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-      padding: 6px 12px; border-radius: 999px; border: 1px solid transparent;
-      background: transparent; color: rgba(226,232,248,0.78);
-      font: 600 12px/1.2 inherit; cursor: pointer; transition: all 0.18s ease;
+    .lg-mm-toggle {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      flex-shrink: 0; height: 28px; padding: 0 9px; border-radius: 999px;
+      border: 1px solid rgba(226, 214, 255, 0.22);
+      background: rgba(196, 181, 253, 0.1); color: #f3e8ff;
+      font: 600 11.5px/1 inherit; cursor: pointer; white-space: nowrap;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
-    .lg-mm-node:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .lg-mm-toggle:hover {
+      background: rgba(196, 181, 253, 0.22); border-color: rgba(233, 213, 255, 0.45); color: #fff;
+    }
+    .lg-mm-toggle-star { color: #fde68a; font-size: 11px; }
+    .lg-mm-group-sep {
+      width: 1px; height: 15px; flex-shrink: 0; margin: 0 4px;
+      background: linear-gradient(180deg, transparent, rgba(226, 214, 255, 0.42), transparent);
+    }
+    .lg-mm-node {
+      position: relative;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;
+      padding: 5px 11px; border-radius: 999px; border: 1px solid transparent;
+      background: transparent; color: rgba(235, 228, 255, 0.78);
+      font: 600 12px/1.2 inherit; letter-spacing: 0.2px; cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .lg-mm-node:hover { background: rgba(216, 180, 254, 0.14); color: #ffffff; }
     .lg-mm-node.active {
-      background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.34); color: #fff;
+      background: linear-gradient(135deg, rgba(196, 181, 253, 0.24), rgba(253, 230, 138, 0.12));
+      border-color: rgba(233, 213, 255, 0.46); color: #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 14px rgba(196, 181, 253, 0.22);
+    }
+    .lg-mm-node.active::after {
+      content: ''; position: absolute; left: 26%; right: 26%; bottom: 1px; height: 1.5px; border-radius: 999px;
+      background: linear-gradient(90deg, transparent, #fde68a, transparent); opacity: 0.9;
     }
     .lg-mm-dots { display: inline-flex; gap: 3px; align-items: center; }
     .lg-mm-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      box-shadow: 0 0 8px currentColor;
+      width: 7px; height: 7px; border-radius: 50%;
+      box-shadow: 0 0 7px currentColor;
     }
-    .lg-mm-dot.done { opacity: 0.35; box-shadow: none; }
-    .lg-mm-sep { color: rgba(255,255,255,0.28); font-size: 11px; }
+    .lg-mm-dot.done { opacity: 0.32; box-shadow: none; }
+    .lg-mm-sep { color: rgba(226, 214, 255, 0.26); font-size: 10px; }
 
-    /* 场景箭头与门入口热点 */
+    /* 场景箭头与门入口热点（暮云星纱浮标） */
     .lg-hotspots { position: absolute; inset: 0; z-index: 15; pointer-events: none; }
     .lg-exit {
       position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-      padding: 12px 15px; border-radius: 18px;
-      border: 1.5px solid rgba(255,255,255,0.34);
-      background: rgba(15, 19, 32, 0.68); color: #fff;
-      cursor: pointer; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 10px 28px rgba(0,0,0,0.42);
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 10px 14px; border-radius: 16px;
+      border: 1px solid var(--exit-accent, rgba(226, 214, 255, 0.38));
+      background: rgba(21, 19, 40, 0.56); color: #fbf9ff;
+      cursor: pointer; backdrop-filter: blur(12px) saturate(1.12); -webkit-backdrop-filter: blur(12px) saturate(1.12);
+      box-shadow: 0 10px 26px rgba(10, 8, 24, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 16px var(--exit-glow, rgba(196, 181, 253, 0.16));
       transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .lg-exit:hover {
-      background: rgba(34, 44, 74, 0.88); border-color: rgba(255,255,255,0.75);
-      transform: translate(-50%, -50%) scale(1.07);
-      box-shadow: 0 12px 34px rgba(108, 130, 255, 0.36);
+      background: rgba(34, 28, 64, 0.78); border-color: rgba(243, 232, 255, 0.78);
+      transform: translate(-50%, -50%) scale(1.06);
+      box-shadow: 0 12px 32px rgba(15, 10, 36, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 24px var(--exit-glow, rgba(196, 181, 253, 0.34));
     }
     .lg-exit.exit-positioned {
       left: calc(50% + (var(--exit-x) - 0.5) * max(100cqw, 100cqh * var(--exit-aspect)));
@@ -5479,36 +6321,39 @@
       z-index: 26;
     }
     .lg-exit.locked {
-      opacity: 0.6; border-style: dashed; background: rgba(16, 18, 26, 0.56);
+      opacity: 0.56; border-style: dashed; background: rgba(18, 16, 32, 0.48);
     }
     .lg-exit-arrow {
-      font-size: 24px; line-height: 1; font-weight: 800;
-      animation: lg-nudge-x 1.8s ease-in-out infinite;
+      font-size: 20px; line-height: 1; font-weight: 700; color: #f3e8ff;
+      text-shadow: 0 0 10px rgba(216, 180, 254, 0.55);
+      animation: lg-nudge-x 1.9s ease-in-out infinite;
     }
     .lg-exit[data-dir="left"] .lg-exit-arrow { animation-name: lg-nudge-left; }
     .lg-exit[data-dir="down"] .lg-exit-arrow { animation-name: lg-nudge-down; }
     .lg-exit[data-dir="door"] {
-      padding: 8px 12px; gap: 4px; border-radius: 14px;
+      padding: 7px 12px; gap: 3px; border-radius: 14px;
     }
     .lg-exit[data-dir="door"] .lg-exit-arrow {
-      font-size: 18px;
+      font-size: 16px;
       animation-name: lg-float-y;
     }
     .lg-exit-label {
-      font-size: 12.5px; font-weight: 700; white-space: nowrap;
-      text-shadow: 0 1px 4px rgba(0,0,0,0.75);
+      font-size: 12px; font-weight: 600; letter-spacing: 0.3px; white-space: nowrap;
+      text-shadow: 0 1px 4px rgba(10, 8, 24, 0.78);
     }
     .lg-exit-ping {
       position: absolute; top: -6px; right: -6px;
-      min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
-      background: #f59e0b; color: #1b1304; font-size: 11px; font-weight: 800;
+      min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+      background: linear-gradient(135deg, #fde68a, #f59e0b); color: #261804;
+      border: 1px solid rgba(255, 251, 235, 0.7);
+      font-size: 10.5px; font-weight: 800;
       display: inline-flex; align-items: center; justify-content: center;
-      box-shadow: 0 0 12px rgba(245, 158, 11, 0.85);
+      box-shadow: 0 0 12px rgba(253, 230, 138, 0.72);
     }
-    @keyframes lg-nudge-x { 0%,100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
-    @keyframes lg-nudge-left { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-5px); } }
-    @keyframes lg-nudge-down { 0%,100% { transform: translateY(0); } 50% { transform: translateY(5px); } }
-    @keyframes lg-float-y { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+    @keyframes lg-nudge-x { 0%,100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+    @keyframes lg-nudge-left { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-4px); } }
+    @keyframes lg-nudge-down { 0%,100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
+    @keyframes lg-float-y { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 
     /* 公寓小人（等待点击触发） */
     .lg-chibi {
@@ -5521,33 +6366,37 @@
     .lg-chibi:hover { transform: translate(-50%, -104%) scale(1.07); z-index: 22; }
     .lg-chibi-bubble {
       width: max-content; max-width: min(26vw, 188px);
-      padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 700; line-height: 1.28;
-      background: rgba(15, 19, 32, 0.84); border: 1.5px solid var(--char-color, #9b7bff);
-      color: #fff; text-align: center;
+      padding: 4px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.3; letter-spacing: 0.2px;
+      background: rgba(21, 19, 40, 0.72);
+      border: 1px solid var(--char-color, rgba(216, 180, 254, 0.65));
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      color: #fbf9ff; text-align: center;
       white-space: normal; word-break: keep-all; overflow-wrap: break-word;
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
       overflow: hidden; text-overflow: ellipsis;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.42);
-      animation: lg-bob 2.4s ease-in-out infinite;
+      box-shadow: 0 6px 18px rgba(10, 8, 24, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 12px var(--char-glow, rgba(196, 181, 253, 0.22));
+      animation: lg-bob 2.5s ease-in-out infinite;
     }
     .lg-chibi.triggered .lg-chibi-bubble {
-      opacity: 0.72; border-color: rgba(255,255,255,0.28); animation: none;
+      opacity: 0.68; border-color: rgba(226, 214, 255, 0.28);
+      background: rgba(21, 19, 40, 0.56); color: rgba(235, 228, 255, 0.88);
+      box-shadow: 0 4px 14px rgba(10, 8, 24, 0.28); animation: none;
     }
     .lg-chibi.deferred .lg-chibi-bubble {
-      border-color: #f59e0b; background: rgba(45, 29, 8, 0.92); color: #fde68a;
-      box-shadow: 0 4px 16px rgba(245, 158, 11, 0.35); animation: none;
+      border-color: rgba(253, 230, 138, 0.65); background: rgba(45, 29, 14, 0.78); color: #fef3c7;
+      box-shadow: 0 4px 16px rgba(245, 158, 11, 0.3); animation: none;
     }
     .lg-tension-pill {
-      display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-      font-size: 11px; font-weight: 700; margin-top: 5px; width: fit-content;
-      border: 1px solid rgba(255,255,255,0.16); background: rgba(18, 24, 42, 0.85); color: #cbd5e1;
+      display: none; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 600; margin-top: 3px; width: fit-content;
+      border: 1px solid rgba(226, 214, 255, 0.22); background: rgba(21, 19, 40, 0.65); color: #e9e2ff;
     }
     .lg-tension-pill.show { display: inline-flex; }
     .lg-tension-pill.is-tense {
-      border-color: rgba(248, 113, 113, 0.55); background: rgba(127, 29, 29, 0.45); color: #fecaca;
+      border-color: rgba(248, 113, 113, 0.52); background: rgba(127, 29, 29, 0.42); color: #fecaca;
     }
     .lg-tension-pill.has-cache {
-      border-color: rgba(110, 231, 183, 0.45); background: rgba(6, 78, 59, 0.42); color: #a7f3d0;
+      border-color: rgba(196, 181, 253, 0.34); background: rgba(109, 82, 245, 0.16); color: #e9d5ff;
     }
     .lg-source-tag {
       font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -5929,6 +6778,265 @@
       0%, 100% { transform: translateY(0) scaleY(1); }
       50% { transform: translateY(-3px) scaleY(1.008); }
     }
+    /* 2% Meta 信号串线彩蛋：常驻失焦抖动立绘 + 差分切演出 + 换角全屏强故障演出 */
+    .lg-meta-fx-layer {
+      position: absolute; inset: 0; z-index: 44; pointer-events: none;
+      opacity: 0; transition: opacity 0.25s ease;
+      overflow: hidden;
+    }
+    .lg-gal.is-meta-mode .lg-meta-fx-layer {
+      opacity: 1;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          rgba(232, 224, 255, 0.045) 0px,
+          rgba(232, 224, 255, 0.045) 1px,
+          transparent 1px,
+          transparent 4px
+        ),
+        radial-gradient(ellipse at center, rgba(16, 12, 34, 0) 46%, rgba(16, 8, 36, 0.42) 100%);
+    }
+    .lg-meta-fx-layer::before,
+    .lg-meta-fx-layer::after {
+      content: ''; position: absolute; left: 0; right: 0; pointer-events: none; opacity: 0;
+    }
+    .lg-meta-fx-layer::before {
+      top: 0; bottom: 0;
+      background:
+        linear-gradient(180deg, transparent 14%, rgba(56, 189, 248, 0.24) 16%, transparent 18%, transparent 52%, rgba(244, 114, 182, 0.28) 54%, rgba(255, 255, 255, 0.22) 55.5%, transparent 58%, transparent 78%, rgba(168, 85, 247, 0.24) 80%, transparent 83%);
+      mix-blend-mode: screen;
+    }
+    .lg-meta-fx-layer::after {
+      top: 0; bottom: 0;
+      background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.28) 0%, rgba(192, 132, 252, 0.16) 45%, rgba(244, 63, 94, 0.22) 100%);
+      mix-blend-mode: screen;
+    }
+    .lg-meta-fx-layer.pulse-expr::before {
+      animation: lg-meta-screen-expr 0.44s steps(3, end) both;
+    }
+    .lg-meta-fx-layer.pulse-swap::before {
+      animation: lg-meta-screen-swap-bars 0.72s steps(4, end) both;
+    }
+    .lg-meta-fx-layer.pulse-swap::after {
+      animation: lg-meta-screen-swap-flash 0.68s ease-out both;
+    }
+    @keyframes lg-meta-screen-expr {
+      0% { opacity: 0.85; transform: translateY(-10px) scaleY(1.08); }
+      40% { opacity: 0.45; transform: translateY(8px); }
+      75% { opacity: 0.25; transform: translateY(-3px); }
+      100% { opacity: 0; transform: none; }
+    }
+    @keyframes lg-meta-screen-swap-bars {
+      0% { opacity: 1; transform: translateY(-28px) scaleY(1.35); filter: brightness(1.6); }
+      20% { opacity: 0.95; transform: translateY(22px) scaleY(1.2); filter: hue-rotate(60deg); }
+      45% { opacity: 0.8; transform: translateY(-14px) scaleY(1.1); filter: hue-rotate(-50deg); }
+      72% { opacity: 0.42; transform: translateY(6px); }
+      100% { opacity: 0; transform: none; }
+    }
+    @keyframes lg-meta-screen-swap-flash {
+      0% { opacity: 0.95; }
+      18% { opacity: 0.22; }
+      34% { opacity: 0.78; }
+      65% { opacity: 0.18; }
+      100% { opacity: 0; }
+    }
+
+    /* 背景与对话框在换角时的联动震动 */
+    .lg-bg.meta-bg-glitch {
+      animation: lg-meta-bg-jolt 0.64s steps(3, end) both;
+    }
+    @keyframes lg-meta-bg-jolt {
+      0% { filter: brightness(0.45) blur(8px) contrast(1.45) hue-rotate(34deg); transform: scale(1.08) translate(-12px, 4px); }
+      24% { filter: brightness(0.95) blur(4px) contrast(1.3) hue-rotate(-28deg); transform: scale(1.05) translate(11px, -4px); }
+      52% { filter: brightness(0.62) blur(6px) saturate(1.4); transform: scale(1.06) translate(-6px, 2px); }
+      78% { filter: brightness(0.74) blur(2.5px); transform: scale(1.035) translate(3px, -1px); }
+      100% { filter: brightness(0.76) blur(1.5px); transform: scale(1.03); }
+    }
+    .lg-dialog-wrap.meta-dialog-jolt {
+      animation: lg-meta-dialog-shake 0.52s steps(3, end) both;
+    }
+    @keyframes lg-meta-dialog-shake {
+      0% { transform: translate(-9px, 3px) skewX(-2.2deg); filter: drop-shadow(5px 0 0 rgba(56, 189, 248, 0.6)) drop-shadow(-5px 0 0 rgba(244, 114, 182, 0.6)); }
+      25% { transform: translate(8px, -2px) skewX(1.8deg); filter: drop-shadow(-4px 0 0 rgba(56, 189, 248, 0.55)) drop-shadow(4px 0 0 rgba(244, 114, 182, 0.55)); }
+      55% { transform: translate(-5px, 1px) skewX(-0.9deg); }
+      80% { transform: translate(3px, 0); }
+      100% { transform: none; filter: none; }
+    }
+    .lg-nameplate.meta-np-flicker {
+      animation: lg-meta-np-expr 0.38s steps(2, end) both;
+    }
+    .lg-nameplate.meta-np-swap {
+      animation: lg-meta-np-swap 0.56s steps(3, end) both;
+    }
+    @keyframes lg-meta-np-expr {
+      0% { transform: translateX(-5px) skewX(-7deg); filter: blur(1.5px) brightness(1.35); }
+      45% { transform: translateX(4px) skewX(4deg); filter: brightness(1.15); }
+      100% { transform: none; filter: none; }
+    }
+    @keyframes lg-meta-np-swap {
+      0% { opacity: 0.2; transform: translateX(-16px) skewX(-16deg) scale(1.08); filter: blur(3px) brightness(1.7); }
+      32% { opacity: 0.95; transform: translateX(12px) skewX(10deg); filter: blur(1px) hue-rotate(45deg); }
+      65% { opacity: 0.65; transform: translateX(-6px) skewX(-5deg); }
+      100% { opacity: 1; transform: none; filter: none; }
+    }
+
+    /* Meta 立绘常驻：双色差重影 + 失焦抖动样式 */
+    .lg-sprite-slot.meta-unstable {
+      position: relative;
+      will-change: transform, filter;
+    }
+    .lg-sprite-slot.meta-unstable .lg-meta-main {
+      position: relative; z-index: 2;
+      animation: lg-meta-defocus-idle 2.8s ease-in-out infinite;
+      will-change: transform, filter;
+    }
+    .lg-sprite-slot.meta-unstable .lg-meta-ghost {
+      position: absolute; bottom: 0; left: 50%; z-index: 1;
+      pointer-events: none; user-select: none;
+      mix-blend-mode: screen;
+      will-change: transform, filter, opacity;
+    }
+    .lg-sprite-slot.meta-unstable .lg-meta-ghost.ghost-c {
+      animation: lg-meta-ghost-cyan 2.4s ease-in-out infinite;
+    }
+    .lg-sprite-slot.meta-unstable .lg-meta-ghost.ghost-m {
+      animation: lg-meta-ghost-magenta 2.7s ease-in-out infinite;
+    }
+    @keyframes lg-meta-defocus-idle {
+      0% { transform: translate(0px, 0px) scale(1); filter: blur(0.45px) contrast(1.03) drop-shadow(0 14px 26px rgba(10, 6, 24, 0.54)); }
+      18% { transform: translate(-0.9px, -0.5px) skewX(-0.25deg); filter: blur(1.05px) contrast(1.05) drop-shadow(-1.5px 0 4px rgba(56, 189, 248, 0.24)); }
+      36% { transform: translate(0.8px, 0.4px) skewX(0.2deg); filter: blur(0.5px) contrast(1.03) drop-shadow(1.5px 0 4px rgba(244, 114, 182, 0.24)); }
+      48% { transform: translate(2.2px, 0.3px) skewX(0.9deg); filter: blur(2.0px) brightness(1.08) contrast(1.08) drop-shadow(-3px 0 0 rgba(56, 189, 248, 0.32)); }
+      52% { transform: translate(-1.2px, -0.3px) skewX(-0.5deg); filter: blur(0.7px) drop-shadow(2px 0 0 rgba(244, 114, 182, 0.28)); }
+      72% { transform: translate(0.6px, -0.7px); filter: blur(1.0px) contrast(1.04); }
+      100% { transform: translate(0px, 0px) scale(1); filter: blur(0.45px) contrast(1.03) drop-shadow(0 14px 26px rgba(10, 6, 24, 0.54)); }
+    }
+    @keyframes lg-meta-ghost-cyan {
+      0%, 100% { opacity: 0.18; transform: translate(calc(-50% - 3px), -0.5px) skewX(-0.3deg); filter: blur(1.4px) hue-rotate(155deg) saturate(1.5) brightness(1.08); }
+      35% { opacity: 0.26; transform: translate(calc(-50% - 5px), 0.6px) skewX(-0.6deg); filter: blur(2.0px) hue-rotate(165deg) saturate(1.65) brightness(1.12); }
+      70% { opacity: 0.15; transform: translate(calc(-50% - 2px), -0.8px); filter: blur(1.2px) hue-rotate(148deg) saturate(1.45); }
+    }
+    @keyframes lg-meta-ghost-magenta {
+      0%, 100% { opacity: 0.17; transform: translate(calc(-50% + 3px), 0.5px) skewX(0.3deg); filter: blur(1.4px) hue-rotate(-55deg) saturate(1.5) brightness(1.08); }
+      40% { opacity: 0.25; transform: translate(calc(-50% + 5px), -0.6px) skewX(0.6deg); filter: blur(2.0px) hue-rotate(-65deg) saturate(1.65) brightness(1.12); }
+      75% { opacity: 0.14; transform: translate(calc(-50% + 2px), 0.8px); filter: blur(1.2px) hue-rotate(-48deg) saturate(1.45); }
+    }
+
+    /* 差分切换演出（同角色 1 -> 2：拉虚对焦 + 色差张裂回弹） */
+    .lg-sprite-slot.fx-meta-expr .lg-meta-main {
+      animation: lg-meta-expr-main 0.46s cubic-bezier(.22, 1, .36, 1) both !important;
+    }
+    .lg-sprite-slot.fx-meta-expr .lg-meta-ghost.ghost-c {
+      animation: lg-meta-expr-ghost-c 0.46s steps(3, end) both !important;
+    }
+    .lg-sprite-slot.fx-meta-expr .lg-meta-ghost.ghost-m {
+      animation: lg-meta-expr-ghost-m 0.46s steps(3, end) both !important;
+    }
+    @keyframes lg-meta-expr-main {
+      0% { opacity: 0.52; transform: translate(-14px, 4px) scale(1.045, 0.96) skewX(-7deg); filter: blur(9.5px) brightness(1.45) contrast(1.28) hue-rotate(36deg); }
+      28% { opacity: 0.96; transform: translate(10px, -4px) scale(0.985, 1.03) skewX(5deg); filter: blur(4px) brightness(1.22) contrast(1.18) hue-rotate(-24deg); }
+      58% { opacity: 0.85; transform: translate(-5px, 1px) scale(1.015) skewX(-2deg); filter: blur(6px) brightness(1.12); }
+      82% { opacity: 1; transform: translate(2px, -1px); filter: blur(1.0px) contrast(1.05); }
+      100% { opacity: 1; transform: translate(0, 0); filter: blur(0.45px) contrast(1.03); }
+    }
+    @keyframes lg-meta-expr-ghost-c {
+      0% { opacity: 0.82; transform: translate(calc(-50% - 24px), -3px) skewX(-9deg); filter: blur(5px) hue-rotate(165deg) saturate(2.3) brightness(1.4); }
+      45% { opacity: 0.55; transform: translate(calc(-50% + 14px), 2px) skewX(5deg); filter: blur(3.5px) hue-rotate(155deg) saturate(1.9); }
+      100% { opacity: 0.18; transform: translate(calc(-50% - 3px), 0); filter: blur(1.4px) hue-rotate(155deg) saturate(1.5); }
+    }
+    @keyframes lg-meta-expr-ghost-m {
+      0% { opacity: 0.82; transform: translate(calc(-50% + 24px), 3px) skewX(9deg); filter: blur(5px) hue-rotate(-60deg) saturate(2.3) brightness(1.4); }
+      45% { opacity: 0.55; transform: translate(calc(-50% - 14px), -2px) skewX(-5deg); filter: blur(3.5px) hue-rotate(-55deg) saturate(1.9); }
+      100% { opacity: 0.17; transform: translate(calc(-50% + 3px), 0); filter: blur(1.4px) hue-rotate(-55deg) saturate(1.5); }
+    }
+
+    /* 角色切换大演出（每两句换人：强撕裂切片 + 剧烈失焦重构 + 大幅色差炸裂） */
+    .lg-sprite-slot.fx-meta-swap .lg-meta-main {
+      animation: lg-meta-swap-main 0.72s steps(1, end) both !important;
+    }
+    .lg-sprite-slot.fx-meta-swap .lg-meta-ghost.ghost-c {
+      animation: lg-meta-swap-ghost-c 0.72s steps(4, end) both !important;
+    }
+    .lg-sprite-slot.fx-meta-swap .lg-meta-ghost.ghost-m {
+      animation: lg-meta-swap-ghost-m 0.72s steps(4, end) both !important;
+    }
+    @keyframes lg-meta-swap-main {
+      0% { opacity: 0.16; transform: translate(-38px, 6px) scale(1.13, 0.88) skewX(-18deg); clip-path: inset(12% 0 24% 0); filter: blur(16px) brightness(2.0) contrast(1.7) hue-rotate(95deg) saturate(2.2); }
+      14% { opacity: 0.95; transform: translate(32px, -6px) scale(0.94, 1.09) skewX(15deg); clip-path: inset(34% 0 4% 0); filter: blur(9px) brightness(1.65) contrast(1.45) hue-rotate(-85deg) saturate(1.9); }
+      28% { opacity: 0.28; transform: translate(-24px, 4px) scale(1.08, 0.94) skewX(-12deg); clip-path: inset(2% 0 44% 0); filter: blur(13px) brightness(1.85) contrast(1.5) invert(0.18); }
+      44% { opacity: 0.96; transform: translate(18px, -3px) scale(0.97, 1.04) skewX(8deg); clip-path: inset(18% 0 10% 0); filter: blur(6.5px) brightness(1.38) hue-rotate(42deg); }
+      62% { opacity: 0.72; transform: translate(-11px, 2px) scale(1.03) skewX(-5deg); clip-path: inset(0 0 0 0); filter: blur(8px) brightness(1.22) contrast(1.2); }
+      80% { opacity: 1; transform: translate(4px, -1px) skewX(1.5deg); clip-path: inset(0 0 0 0); filter: blur(2.2px) brightness(1.06); }
+      100% { opacity: 1; transform: translate(0, 0); clip-path: inset(0 0 0 0); filter: blur(0.45px) contrast(1.03); }
+    }
+    @keyframes lg-meta-swap-ghost-c {
+      0% { opacity: 0.95; transform: translate(calc(-50% - 46px), -8px) scale(1.1) skewX(-18deg); filter: blur(8px) hue-rotate(175deg) saturate(2.8) brightness(1.75); }
+      28% { opacity: 0.85; transform: translate(calc(-50% + 36px), 6px) scale(0.96) skewX(14deg); filter: blur(6px) hue-rotate(150deg) saturate(2.4) brightness(1.5); }
+      58% { opacity: 0.58; transform: translate(calc(-50% - 20px), -3px) skewX(-8deg); filter: blur(4px) hue-rotate(162deg) saturate(2.0); }
+      100% { opacity: 0.18; transform: translate(calc(-50% - 3px), 0); filter: blur(1.4px) hue-rotate(155deg) saturate(1.5); }
+    }
+    @keyframes lg-meta-swap-ghost-m {
+      0% { opacity: 0.95; transform: translate(calc(-50% + 46px), 8px) scale(1.1) skewX(18deg); filter: blur(8px) hue-rotate(-75deg) saturate(2.8) brightness(1.75); }
+      28% { opacity: 0.85; transform: translate(calc(-50% - 36px), -6px) scale(0.96) skewX(-14deg); filter: blur(6px) hue-rotate(-45deg) saturate(2.4) brightness(1.5); }
+      58% { opacity: 0.58; transform: translate(calc(-50% + 20px), 3px) skewX(8deg); filter: blur(4px) hue-rotate(-60deg) saturate(2.0); }
+      100% { opacity: 0.17; transform: translate(calc(-50% + 3px), 0); filter: blur(1.4px) hue-rotate(-55deg) saturate(1.5); }
+    }
+
+    .lg-chibi.is-meta-egg {
+      z-index: 21;
+      transform: translate(-50%, -100%) scale(var(--sit-scale, 0.72));
+      transform-origin: center bottom;
+    }
+    .lg-chibi.is-meta-egg:hover {
+      transform: translate(-50%, -102%) scale(calc(var(--sit-scale, 0.72) * 1.05));
+    }
+    .lg-chibi.is-meta-egg.calibrating {
+      cursor: move; touch-action: none;
+      outline: 2px dashed rgba(253, 230, 138, 0.78); border-radius: 14px;
+    }
+    .lg-chibi.is-meta-egg.calibrating.cal-selected {
+      outline: 2px solid #fde68a; background: rgba(253, 230, 138, 0.14);
+    }
+    .lg-chibi.is-meta-egg .lg-chibi-img {
+      width: auto; height: min(42cqh, 340px); max-width: 44cqw; object-fit: contain;
+      filter: blur(0.9px) drop-shadow(-3px 0 8px rgba(56, 189, 248, 0.55)) drop-shadow(3px 0 10px rgba(244, 114, 182, 0.58));
+      animation: lg-meta-float 2.2s ease-in-out infinite;
+    }
+    .lg-chibi.is-meta-egg .lg-chibi-bubble {
+      border-color: rgba(253, 230, 138, 0.78);
+      background: linear-gradient(135deg, rgba(36, 22, 66, 0.86), rgba(21, 19, 40, 0.84));
+      color: #fef3c7;
+      box-shadow: 0 0 18px rgba(196, 181, 253, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .lg-chibi.is-meta-egg.meta-attention .lg-chibi-bubble {
+      border-color: #f472b6;
+      background: linear-gradient(135deg, rgba(131, 24, 67, 0.9), rgba(49, 24, 88, 0.9));
+      color: #fff1f7;
+      animation: lg-meta-pulse-ring 0.9s ease-in-out infinite;
+    }
+    @keyframes lg-meta-float {
+      0%, 100% { transform: translate(0, 0); filter: blur(0.9px) drop-shadow(-3px 0 8px rgba(56, 189, 248, 0.55)) drop-shadow(3px 0 10px rgba(244, 114, 182, 0.58)); }
+      45% { transform: translate(-1.5px, -5px); filter: blur(1.8px) drop-shadow(-5px 0 12px rgba(56, 189, 248, 0.72)) drop-shadow(5px 0 12px rgba(244, 114, 182, 0.72)); }
+      50% { transform: translate(3px, -4px) skewX(3deg); filter: blur(2.8px) brightness(1.22) drop-shadow(-6px 0 0 rgba(56, 189, 248, 0.78)); }
+      55% { transform: translate(-1px, -5px); filter: blur(1.2px) drop-shadow(4px 0 10px rgba(253, 230, 138, 0.7)); }
+    }
+    @keyframes lg-meta-pulse-ring {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 14px rgba(244, 114, 182, 0.55); }
+      50% { transform: scale(1.07); box-shadow: 0 0 26px rgba(253, 230, 138, 0.85); }
+    }
+    .lg-btn.meta-intercept-shake {
+      animation: lg-meta-shake 0.36s ease;
+    }
+    @keyframes lg-meta-shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      50% { transform: translateX(5px); }
+      75% { transform: translateX(-3px); }
+    }
+    .lg-mm-dot.is-meta-dot {
+      background: #fde68a !important; color: #fde68a !important;
+      animation: lg-bgm-pulse 1.2s ease-in-out infinite;
+    }
     /* 精装画框模式（其他三位暂用1:1差分时停在对话框上方） */
     .lg-sprite-slot.style-card img {
       width: min(300px, 46vw); height: min(300px, 46vw); object-fit: cover;
@@ -5937,38 +7045,52 @@
       margin-bottom: 196px; background: #141824;
     }
 
-    /* 分支选项层 */
+    /* 分支选项层（暮云星纱横幅 + 梦幻粉玫 H 选项） */
     .lg-choices {
       position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%);
-      z-index: 48; display: none; flex-direction: column; gap: 12px;
-      width: min(520px, calc(100vw - 36px));
+      z-index: 48; display: none; flex-direction: column; gap: 11px;
+      width: min(500px, calc(100vw - 36px));
     }
     .lg-choices.open { display: flex; }
     .lg-choice-btn {
-      padding: 15px 22px; border-radius: 16px;
-      border: 1.5px solid rgba(255,255,255,0.34);
-      background: rgba(15, 19, 34, 0.86); color: #f8fafc;
-      font: 600 15px/1.45 inherit; text-align: center; cursor: pointer;
-      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.48);
-      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      position: relative;
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 14px 22px; border-radius: 16px;
+      border: 1px solid rgba(226, 214, 255, 0.36);
+      background: linear-gradient(135deg, rgba(24, 20, 48, 0.80) 0%, rgba(34, 26, 62, 0.74) 100%);
+      color: #fbf9ff;
+      font: 600 14.5px/1.45 inherit; letter-spacing: 0.3px; text-align: center; cursor: pointer;
+      backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+      box-shadow: 0 12px 32px rgba(10, 8, 24, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .lg-choice-btn:not(.is-nsfw)::before,
+    .lg-choice-btn:not(.is-nsfw)::after {
+      content: '✦'; font-size: 10px; color: rgba(253, 230, 138, 0.65); flex-shrink: 0;
+      transition: color 0.18s ease, transform 0.18s ease;
     }
     .lg-choice-btn:hover {
-      background: rgba(109, 82, 245, 0.88); border-color: #ddd6fe;
-      transform: scale(1.025);
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.68) 0%, rgba(167, 139, 250, 0.56) 100%);
+      border-color: rgba(243, 232, 255, 0.82);
+      box-shadow: 0 14px 36px rgba(109, 82, 245, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transform: translateY(-1px) scale(1.02);
+    }
+    .lg-choice-btn:not(.is-nsfw):hover::before,
+    .lg-choice-btn:not(.is-nsfw):hover::after {
+      color: #fde68a; transform: scale(1.15);
     }
     .lg-choice-btn.is-nsfw {
       display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-      background: linear-gradient(135deg, rgba(236, 72, 153, 0.78) 0%, rgba(244, 114, 182, 0.72) 55%, rgba(219, 39, 119, 0.82) 100%);
-      border: 1.5px solid rgba(251, 207, 232, 0.85);
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.72) 0%, rgba(244, 114, 182, 0.66) 52%, rgba(219, 39, 119, 0.76) 100%);
+      border: 1px solid rgba(253, 224, 240, 0.84);
       color: #fff5fa;
-      box-shadow: 0 10px 30px rgba(236, 72, 153, 0.42), 0 0 22px rgba(244, 114, 182, 0.35);
+      box-shadow: 0 12px 32px rgba(236, 72, 153, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px rgba(244, 114, 182, 0.34);
     }
     .lg-choice-btn.is-nsfw:hover {
-      background: linear-gradient(135deg, rgba(244, 63, 146, 0.94) 0%, rgba(244, 114, 182, 0.9) 55%, rgba(219, 39, 119, 0.95) 100%);
+      background: linear-gradient(135deg, rgba(244, 63, 146, 0.90) 0%, rgba(244, 114, 182, 0.86) 52%, rgba(219, 39, 119, 0.92) 100%);
       border-color: #ffffff;
-      box-shadow: 0 12px 36px rgba(236, 72, 153, 0.62), 0 0 28px rgba(249, 168, 212, 0.55);
-      transform: scale(1.035);
+      box-shadow: 0 14px 38px rgba(236, 72, 153, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 0 28px rgba(249, 168, 212, 0.52);
+      transform: translateY(-1px) scale(1.03);
     }
     .lg-choice-heart {
       display: inline-flex; align-items: center; font-size: 16px; line-height: 1;
@@ -5981,11 +7103,11 @@
       60% { transform: scale(0.96); }
     }
 
-    /* 底部对话框（全屏悬浮半透明毛玻璃，支持可视化编辑实时预览） */
+    /* 底部对话框（暮云星纱 · 完整保留可调尺寸/透明度/毛玻璃/字号，叠加上沿星光细线） */
     .lg-dialog-wrap {
       position: relative; z-index: 45;
-      width: min(960px, var(--lg-dialog-width, 92%));
-      margin: 0 auto max(var(--lg-dialog-bottom, 12px), env(safe-area-inset-bottom, 0px));
+      width: min(1360px, var(--lg-dialog-width, 87%));
+      margin: 0 auto max(var(--lg-dialog-bottom, 21px), env(safe-area-inset-bottom, 0px));
       transition: opacity 0.22s ease, transform 0.22s ease;
     }
     .lg-gal.ui-hidden .lg-dialog-wrap,
@@ -5996,50 +7118,68 @@
       margin-bottom: 5px; padding: 0 2px;
     }
     .lg-nameplate {
-      display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-      padding: 4px 14px; border-radius: 12px;
-      background: var(--lg-name-bg, rgba(12, 16, 30, 0.62));
-      border: 1.5px solid var(--speaker-color, rgba(255,255,255,0.28));
-      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
-      font-size: 14px; font-weight: 800; letter-spacing: 0.4px; white-space: nowrap;
-      color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.65);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.24);
+      position: relative;
+      display: inline-flex; align-items: center; gap: 0.42em; min-width: 0;
+      padding: 0.34em 0.95em 0.34em 0.78em; border-radius: 999px;
+      background: var(--lg-name-bg, rgba(21, 19, 40, 0.62));
+      border: 1px solid rgba(235, 224, 255, 0.34);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.12);
+      -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.12);
+      font-size: var(--lg-name-size, 18px); font-weight: 700; letter-spacing: 0.6px; white-space: nowrap;
+      color: #fbf9ff; text-shadow: 0 1px 4px rgba(10, 8, 24, 0.72);
+      box-shadow: 0 6px 18px rgba(10, 8, 24, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 14px color-mix(in srgb, var(--speaker-color, #c4b5fd) 26%, transparent);
+    }
+    .lg-nameplate::before {
+      content: ''; width: 0.44em; height: 0.44em; border-radius: 2px; transform: rotate(45deg); flex-shrink: 0;
+      background: var(--speaker-color, #fde68a);
+      box-shadow: 0 0 8px var(--speaker-color, rgba(253, 230, 138, 0.8));
     }
     .lg-mood-tag {
       font-size: 11px; padding: 2px 7px; border-radius: 999px;
-      background: rgba(255,255,255,0.12); color: rgba(241,245,255,0.9); font-weight: 600;
+      background: rgba(216, 180, 254, 0.16); color: rgba(243, 232, 255, 0.92); font-weight: 600;
     }
     .lg-gal-tools {
       display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: nowrap;
     }
     .lg-mini-btn {
-      display: inline-flex; align-items: center; justify-content: center; min-height: 29px;
-      padding: 4px 10px; border-radius: 9px; border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
-      background: var(--lg-btn-bg, rgba(12, 16, 30, 0.54)); color: rgba(245,248,255,0.95);
-      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
-      font: 600 12px/1.2 inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-      text-shadow: 0 1px 2px rgba(0,0,0,0.55);
+      display: inline-flex; align-items: center; justify-content: center; min-height: 28px;
+      padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--lg-dialog-border, rgba(235, 224, 255, 0.24));
+      background: var(--lg-btn-bg, rgba(21, 19, 40, 0.54)); color: rgba(246, 243, 255, 0.94);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.1);
+      -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.1);
+      font: 600 12px/1.2 inherit; letter-spacing: 0.2px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      text-shadow: 0 1px 2px rgba(10, 8, 24, 0.58);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
     }
-    .lg-mini-btn:hover { background: rgba(45, 56, 88, 0.78); color: #fff; }
-    .lg-mini-btn.on { background: rgba(109, 82, 245, 0.78); border-color: #c4b5fd; color: #fff; }
+    .lg-mini-btn:hover {
+      background: rgba(167, 139, 250, 0.28); border-color: rgba(233, 213, 255, 0.55); color: #ffffff;
+      box-shadow: 0 0 12px rgba(196, 181, 253, 0.24);
+    }
+    .lg-mini-btn.on {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.68), rgba(167, 139, 250, 0.52));
+      border-color: rgba(233, 213, 255, 0.72); color: #ffffff;
+      box-shadow: 0 0 14px rgba(167, 139, 250, 0.34);
+    }
     .lg-more-wrap { position: relative; display: inline-flex; align-items: center; }
-    .lg-more-btn { min-width: 32px; padding: 4px 9px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+    .lg-more-btn { min-width: 30px; padding: 4px 9px; font-size: 14px; line-height: 1; letter-spacing: 1px; }
     .lg-gal-menu {
       position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 60;
-      min-width: 118px; padding: 5px; border-radius: 12px;
-      background: rgba(12, 16, 30, 0.88); border: 1px solid rgba(196, 181, 253, 0.34);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 12px 28px rgba(0,0,0,0.48);
+      min-width: 122px; padding: 5px; border-radius: 14px;
+      background: rgba(21, 19, 40, 0.88); border: 1px solid rgba(226, 214, 255, 0.34);
+      backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+      box-shadow: 0 14px 32px rgba(10, 8, 24, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       display: flex; flex-direction: column; gap: 3px;
     }
     .lg-menu-item {
-      width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; border: 0;
-      background: transparent; color: #eef2ff; font: 600 12.5px/1.25 inherit;
-      cursor: pointer; white-space: nowrap;
+      width: 100%; text-align: left; padding: 7px 11px; border-radius: 9px; border: 0;
+      background: transparent; color: #f5f2ff; font: 600 12.5px/1.25 inherit;
+      cursor: pointer; white-space: nowrap; transition: background 0.15s ease, color 0.15s ease;
     }
-    .lg-menu-item:hover, .lg-menu-item:active { background: rgba(139, 92, 246, 0.32); }
-    .lg-menu-item.on { background: rgba(109, 82, 245, 0.5); color: #fff; }
-    .lg-menu-item.pin-on { background: rgba(245, 158, 11, 0.28); color: #fde68a; }
+    .lg-menu-item:hover, .lg-menu-item:active { background: rgba(196, 181, 253, 0.24); color: #fff; }
+    .lg-menu-item.on { background: rgba(139, 92, 246, 0.45); color: #fff; }
+    .lg-menu-item.pin-on { background: rgba(245, 158, 11, 0.24); color: #fef3c7; }
 
     /* 经典半透明全展开工具栏模式（在界面编辑器中可一键切换） */
     .lg-app[data-toolbar="classic"] .lg-more-btn { display: none; }
@@ -6049,79 +7189,93 @@
       backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none;
     }
     .lg-app[data-toolbar="classic"] .lg-menu-item {
-      width: auto; text-align: center; min-height: 29px; padding: 4px 9px; border-radius: 9px;
-      border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
-      background: var(--lg-btn-bg, rgba(12, 16, 30, 0.54)); color: rgba(245,248,255,0.95);
-      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
-      font: 600 12px/1.2 inherit; text-shadow: 0 1px 2px rgba(0,0,0,0.55);
+      width: auto; text-align: center; min-height: 28px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--lg-dialog-border, rgba(235, 224, 255, 0.24));
+      background: var(--lg-btn-bg, rgba(21, 19, 40, 0.54)); color: rgba(246, 243, 255, 0.94);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.1);
+      -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.1);
+      font: 600 12px/1.2 inherit; text-shadow: 0 1px 2px rgba(10, 8, 24, 0.58);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
-    .lg-app[data-toolbar="classic"] .lg-menu-item:hover { background: rgba(45, 56, 88, 0.78); }
-    .lg-app[data-toolbar="classic"] .lg-menu-item.on { background: rgba(109, 82, 245, 0.78); border-color: #c4b5fd; }
+    .lg-app[data-toolbar="classic"] .lg-menu-item:hover { background: rgba(167, 139, 250, 0.28); border-color: rgba(233, 213, 255, 0.55); }
+    .lg-app[data-toolbar="classic"] .lg-menu-item.on { background: rgba(139, 92, 246, 0.64); border-color: rgba(233, 213, 255, 0.72); }
 
     .lg-textbox {
-      position: relative; min-height: var(--lg-dialog-min-h, 72px); padding: 12px 18px 10px;
+      position: relative; overflow: hidden;
+      min-height: clamp(140px, max(19vh, var(--lg-dialog-min-h, 150px)), 320px); padding: 14px 24px 11px;
       border-radius: var(--lg-dialog-radius, 16px);
-      border: 1px solid var(--lg-dialog-border, rgba(255,255,255,0.24));
-      background: linear-gradient(180deg, var(--lg-dialog-bg-top, rgba(12, 16, 30, 0.45)) 0%, var(--lg-dialog-bg-bottom, rgba(12, 16, 30, 0.58)) 100%);
-      backdrop-filter: blur(var(--lg-dialog-blur, 8px)); -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px));
-      box-shadow: 0 10px 28px rgba(0,0,0,0.3);
+      border: 1px solid var(--lg-dialog-border, rgba(235, 224, 255, 0.24));
+      background: linear-gradient(180deg, var(--lg-dialog-bg-top, rgba(21, 19, 40, 0.40)) 0%, var(--lg-dialog-bg-bottom, rgba(21, 19, 40, 0.50)) 100%);
+      backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.12);
+      -webkit-backdrop-filter: blur(var(--lg-dialog-blur, 8px)) saturate(1.12);
+      box-shadow: 0 12px 32px rgba(10, 8, 24, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
       cursor: pointer; display: flex; flex-direction: column; justify-content: space-between;
     }
+    .lg-textbox::before {
+      content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 1px;
+      background: var(--lg-star-line); pointer-events: none;
+    }
     .lg-text {
-      font-size: var(--lg-text-size, 15.5px); line-height: 1.6;
-      color: var(--lg-text-color, #f8faff);
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.65);
+      font-size: var(--lg-text-size, 21px); line-height: 1.62; letter-spacing: 0.2px;
+      color: var(--lg-text-color, #f9f7ff);
+      text-shadow: 0 1px 4px rgba(10, 8, 24, 0.85), 0 0 2px rgba(10, 8, 24, 0.65);
       white-space: pre-wrap; word-break: break-word;
-      height: auto; min-height: 1.6em; max-height: 28vh; overflow-y: auto;
+      height: auto; min-height: 1.6em; max-height: 30vh; overflow-y: auto;
       scrollbar-width: thin; overscroll-behavior: contain;
     }
-    .lg-text.narration { color: #e2ecff; font-style: italic; }
+    .lg-text.narration { color: #eae2ff; font-style: italic; }
     .lg-next-ind {
       position: static; align-self: flex-end; margin-top: 4px;
-      font-size: 11.5px; line-height: 1.15; color: #d8e2ff; font-weight: 700;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.85);
-      animation: lg-pulse-next 1.1s ease-in-out infinite;
+      font-size: 13px; line-height: 1.15; letter-spacing: 0.4px; color: #f3e8ff; font-weight: 600;
+      text-shadow: 0 1px 4px rgba(10, 8, 24, 0.85), 0 0 8px rgba(216, 180, 254, 0.38);
+      animation: lg-pulse-next 1.3s ease-in-out infinite;
     }
-    @keyframes lg-pulse-next { 0%,100% { opacity: 0.35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(3px); } }
+    @keyframes lg-pulse-next { 0%,100% { opacity: 0.38; transform: translateY(0); } 50% { opacity: 1; transform: translateY(2.5px); } }
 
     .lg-loading-bar {
       display: none; align-items: center; gap: 8px; margin-top: 10px;
-      font-size: 12.5px; color: #a5b4fc;
+      font-size: 12.5px; color: #d8b4fe;
     }
     .lg-loading-bar.on { display: flex; }
     .lg-spinner {
       width: 14px; height: 14px; border-radius: 50%;
-      border: 2px solid rgba(165,180,252,0.3); border-top-color: #a5b4fc;
+      border: 2px solid rgba(216, 180, 254, 0.28); border-top-color: #fde68a;
       animation: lg-spin 0.8s linear infinite;
     }
     @keyframes lg-spin { to { transform: rotate(360deg); } }
 
     .lg-unhide-hint {
       position: absolute; bottom: 16px; right: 18px; z-index: 50;
-      display: none; padding: 7px 14px; border-radius: 999px;
-      background: rgba(15,19,32,0.75); border: 1px solid rgba(255,255,255,0.28);
-      color: #fff; font-size: 12px; cursor: pointer;
+      display: none; padding: 7px 15px; border-radius: 999px;
+      background: rgba(21, 19, 40, 0.72); border: 1px solid rgba(226, 214, 255, 0.34);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      color: #fbf9ff; font-size: 12px; cursor: pointer;
     }
     .lg-gal.ui-hidden .lg-unhide-hint { display: inline-flex; }
 
-    /* 弹窗（设置 & 对话记录） */
+    /* 弹窗（设置 & 对话记录 · 暮云星纱质感） */
     .lg-modal-mask {
       position: absolute; inset: 0; z-index: 70;
       display: none; align-items: center; justify-content: center; padding: 18px;
-      background: rgba(6, 8, 15, 0.72); backdrop-filter: blur(8px);
+      background: rgba(10, 8, 22, 0.68); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
     }
     .lg-modal-mask.open { display: flex; }
     .lg-modal {
+      position: relative;
       width: min(640px, 100%); max-height: min(84vh, 720px);
       display: flex; flex-direction: column; overflow: hidden;
-      border-radius: 20px; border: 1px solid rgba(255,255,255,0.18);
-      background: #131726; color: #eef2ff;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+      border-radius: 20px; border: 1px solid rgba(226, 214, 255, 0.26);
+      background: rgba(20, 18, 38, 0.94); color: #f6f3ff;
+      box-shadow: 0 26px 64px rgba(8, 6, 20, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .lg-modal::before {
+      content: ''; position: absolute; top: 0; left: 28px; right: 28px; height: 1px;
+      background: var(--lg-star-line); pointer-events: none;
     }
     .lg-modal-hd {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 15px 20px; border-bottom: 1px solid rgba(255,255,255,0.1);
-      font-size: 15px; font-weight: 700;
+      padding: 15px 20px; border-bottom: 1px solid rgba(226, 214, 255, 0.12);
+      font-size: 15px; font-weight: 700; letter-spacing: 0.4px;
     }
     .lg-modal-bd {
       padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
@@ -6129,41 +7283,47 @@
     }
     .lg-modal-ft {
       display: flex; justify-content: flex-end; gap: 8px;
-      padding: 12px 20px; border-top: 1px solid rgba(255,255,255,0.1);
+      padding: 12px 20px; border-top: 1px solid rgba(226, 214, 255, 0.12);
     }
     .lg-field { display: flex; flex-direction: column; gap: 5px; }
-    .lg-field label { font-size: 12.5px; color: #b9c4e2; font-weight: 600; }
+    .lg-field label { font-size: 12.5px; color: #cfc6ea; font-weight: 600; }
     .lg-field input, .lg-field select {
       padding: 9px 12px; border-radius: 10px;
-      border: 1px solid rgba(255,255,255,0.18); background: #0c0f1a; color: #f8fafc;
-      font: 13px/1.4 inherit; outline: none;
+      border: 1px solid rgba(226, 214, 255, 0.20); background: rgba(12, 10, 26, 0.82); color: #fbf9ff;
+      font: 13px/1.4 inherit; outline: none; transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
-    .lg-field input:focus, .lg-field select:focus { border-color: #8b5cf6; }
+    .lg-field input:focus, .lg-field select:focus {
+      border-color: rgba(216, 180, 254, 0.72); box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.18);
+    }
     .lg-sec-title {
-      font-size: 12.5px; font-weight: 700; color: #a5b4fc; letter-spacing: 0.5px;
-      margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid rgba(165,180,252,0.2);
+      font-size: 12.5px; font-weight: 700; color: #e9d5ff; letter-spacing: 0.5px;
+      margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid rgba(216, 180, 254, 0.2);
     }
     .lg-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .lg-cache-box {
-      display: flex; flex-direction: column; gap: 6px;
+      display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere;
       padding: 10px 12px; border-radius: 12px;
-      background: rgba(255,255,255,0.04); border: 1px solid rgba(165,180,252,0.22);
-      font-size: 12px; color: #dbeafe;
+      background: rgba(196, 181, 253, 0.06); border: 1px solid rgba(216, 180, 254, 0.22);
+      font-size: 12px; color: #ebe4ff;
     }
     .lg-cache-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    .lg-cache-progress { font-size: 11.5px; color: #c4b5fd; }
-    .lg-log-item { padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05); }
-    .lg-log-who { font-size: 12px; font-weight: 700; margin-bottom: 3px; color: #a5b4fc; }
-    .lg-log-text { font-size: 13.5px; line-height: 1.6; color: #e2e8f0; }
+    .lg-cache-progress { font-size: 11.5px; color: #d8b4fe; }
+    .lg-log-item {
+      padding: 10px 13px; border-radius: 12px;
+      background: rgba(196, 181, 253, 0.06); border: 1px solid rgba(226, 214, 255, 0.12);
+    }
+    .lg-log-who { font-size: 12px; font-weight: 700; margin-bottom: 3px; color: #fde68a; letter-spacing: 0.3px; }
+    .lg-log-text { font-size: 13.5px; line-height: 1.62; color: #f3effe; }
 
-    /* Toast */
+    /* Toast（星纱轻浮条） */
     .lg-toast {
-      position: absolute; top: 76px; left: 50%; transform: translateX(-50%) translateY(-10px);
-      z-index: 80; padding: 9px 16px; border-radius: 999px;
-      background: rgba(15, 20, 36, 0.92); border: 1px solid rgba(165,180,252,0.45);
-      color: #eef2ff; font-size: 12.5px; font-weight: 600;
+      position: absolute; top: 72px; left: 50%; transform: translateX(-50%) translateY(-8px);
+      z-index: 80; padding: 8px 18px; border-radius: 999px;
+      background: rgba(21, 19, 40, 0.86); border: 1px solid rgba(226, 214, 255, 0.42);
+      backdrop-filter: blur(12px) saturate(1.15); -webkit-backdrop-filter: blur(12px) saturate(1.15);
+      color: #fbf9ff; font-size: 12.5px; font-weight: 600; letter-spacing: 0.25px;
       opacity: 0; pointer-events: none; transition: all 0.24s ease;
-      box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+      box-shadow: 0 10px 28px rgba(10, 8, 24, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16);
     }
     .lg-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -6172,10 +7332,10 @@
       position: absolute; top: 10px; right: 10px; bottom: 10px; z-index: 78;
       width: min(332px, calc(100% - 20px));
       display: none; flex-direction: column; overflow: hidden;
-      border-radius: 16px; border: 1px solid rgba(196, 181, 253, 0.36);
-      background: rgba(14, 18, 32, 0.86); color: #eef2ff;
-      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58);
+      border-radius: 18px; border: 1px solid rgba(226, 214, 255, 0.32);
+      background: rgba(20, 18, 38, 0.88); color: #f6f3ff;
+      backdrop-filter: blur(16px) saturate(1.15); -webkit-backdrop-filter: blur(16px) saturate(1.15);
+      box-shadow: 0 18px 48px rgba(8, 6, 20, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
     .lg-ui-editor.open { display: flex; }
     .lg-ui-editor.collapsed {
@@ -6185,7 +7345,7 @@
     .lg-ui-editor.collapsed .lg-uie-ft { display: none; }
     .lg-uie-hd {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.1);
+      padding: 10px 12px; border-bottom: 1px solid rgba(226, 214, 255, 0.12);
       font-size: 13px; font-weight: 700;
     }
     .lg-uie-hd-btns { display: inline-flex; align-items: center; gap: 5px; }
@@ -6196,54 +7356,60 @@
     }
     .lg-uie-ft {
       display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-      padding: 8px 12px; border-top: 1px solid rgba(255,255,255,0.1);
+      padding: 8px 12px; border-top: 1px solid rgba(226, 214, 255, 0.12);
     }
     .lg-uie-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .lg-uie-preset-btn {
-      padding: 6px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.18);
-      background: rgba(255,255,255,0.06); color: #eef2ff;
+      padding: 6px 8px; border-radius: 10px; border: 1px solid rgba(226, 214, 255, 0.2);
+      background: rgba(196, 181, 253, 0.08); color: #f6f3ff;
       font: 600 11.5px/1.25 inherit; cursor: pointer; text-align: center;
+      transition: background 0.16s ease, border-color 0.16s ease;
     }
+    .lg-uie-preset-btn:hover { background: rgba(196, 181, 253, 0.18); }
     .lg-uie-preset-btn.active {
-      background: rgba(109, 82, 245, 0.55); border-color: #c4b5fd; color: #fff;
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.58), rgba(196, 181, 253, 0.34));
+      border-color: rgba(233, 213, 255, 0.72); color: #fff;
     }
     .lg-uie-row {
       display: grid; grid-template-columns: 96px minmax(0, 1fr) 44px; align-items: center; gap: 6px;
-      font-size: 11.5px; color: #cbd5e1;
+      font-size: 11.5px; color: #d5cce9;
     }
-    .lg-uie-row input[type="range"] { width: 100%; accent-color: #8b5cf6; margin: 0; }
+    .lg-uie-row input[type="range"] { width: 100%; accent-color: #a78bfa; margin: 0; }
     .lg-uie-row input[type="color"] {
       width: 100%; height: 26px; padding: 1px; border-radius: 6px;
-      border: 1px solid rgba(255,255,255,0.22); background: transparent; cursor: pointer;
+      border: 1px solid rgba(226, 214, 255, 0.24); background: transparent; cursor: pointer;
     }
     .lg-uie-row select {
       grid-column: span 2; padding: 5px 8px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.2); background: #0c0f1a; color: #f8fafc;
+      border: 1px solid rgba(226, 214, 255, 0.22); background: rgba(12, 10, 26, 0.86); color: #fbf9ff;
       font: 600 11.5px/1.3 inherit;
     }
-    .lg-uie-val { text-align: right; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #c4b5fd; }
+    .lg-uie-val { text-align: right; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #e9d5ff; }
     .lg-uie-css {
       width: 100%; min-height: 68px; resize: vertical; padding: 7px 9px; border-radius: 9px;
-      border: 1px solid rgba(255,255,255,0.18); background: rgba(8, 10, 18, 0.85); color: #e2e8f0;
+      border: 1px solid rgba(226, 214, 255, 0.2); background: rgba(10, 8, 22, 0.85); color: #f3effe;
       font: 11.5px/1.45 ui-monospace, Consolas, monospace; outline: none;
     }
-    .lg-uie-css:focus { border-color: #8b5cf6; }
+    .lg-uie-css:focus { border-color: #c4b5fd; }
 
     /* 紧凑横屏微调（保留全屏铺满与半透明浮层，绝不缩成黑边小框） */
     @media (max-height: 540px), (max-width: 960px) {
       .lg-topbar { top: 6px; left: 8px; right: 8px; gap: 6px; }
-      .lg-loc-card { padding: 5px 10px; border-radius: 11px; }
+      .lg-loc-card { padding: 5px 11px; border-radius: 13px; }
       .lg-loc-title { font-size: 13.5px; gap: 6px; }
-      .lg-loc-sub { font-size: 10.5px; }
-      .lg-tension-pill { font-size: 10px; padding: 2px 7px; margin-top: 3px; }
-      .lg-btn { padding: 5px 9px; font-size: 11.5px; border-radius: 9px; min-height: 30px; }
-      .lg-minimap { bottom: 6px; padding: 3px 7px; gap: 3px; }
-      .lg-mm-node { padding: 4px 8px; font-size: 11px; min-height: 28px; }
+      .lg-loc-sub { font-size: 10px; }
+      .lg-tension-pill { font-size: 10px; padding: 2px 7px; margin-top: 2px; }
+      .lg-top-actions { padding: 3px; gap: 3px; }
+      .lg-btn { padding: 4px 9px; font-size: 11.5px; min-height: 28px; }
+      .lg-btn svg { width: 12.5px; height: 12.5px; }
+      .lg-minimap { bottom: 6px; padding: 3px 6px; gap: 2px; }
+      .lg-mm-toggle { height: 25px; padding: 0 7px; font-size: 10.5px; }
+      .lg-mm-node { padding: 4px 8px; font-size: 11px; min-height: 26px; }
       .lg-pan-hint { bottom: 44px; font-size: 11px; padding: 4px 10px; }
-      .lg-exit, .lg-exit[data-dir="door"] { padding: 7px 10px; gap: 3px; border-radius: 12px; }
-      .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 17px; }
+      .lg-exit, .lg-exit[data-dir="door"] { padding: 7px 10px; gap: 3px; border-radius: 13px; }
+      .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 16px; }
       .lg-exit-label { font-size: 11px; }
-      .lg-chibi-bubble { max-width: min(34cqw, 154px); padding: 3px 8px; font-size: 10.5px; }
+      .lg-chibi-bubble { max-width: min(34cqw, 154px); padding: 3px 9px; font-size: 10.5px; }
       .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 16px; }
       .lg-sprite-slot.style-bust img {
         height: calc(min(94vh, 560px) * var(--lg-bust-scale, 1));
@@ -6253,27 +7419,27 @@
         margin-bottom: max(min(var(--lg-dialog-bottom, 12px), 10px), env(safe-area-inset-bottom, 0px));
       }
       .lg-nameplate-row { margin-bottom: 3px; gap: 5px; }
-      .lg-nameplate { padding: 3px 10px; font-size: 13px; border-radius: 10px; }
+      .lg-nameplate { padding: 0.24em 0.8em 0.24em 0.65em; font-size: min(var(--lg-name-size, 18px), 15px); }
       .lg-gal-tools { gap: 4px; overflow: visible; }
       .lg-app[data-toolbar="classic"] .lg-gal-tools {
         overflow-x: auto; max-width: 78%; scrollbar-width: none;
       }
       .lg-app[data-toolbar="classic"] .lg-gal-tools::-webkit-scrollbar { display: none; }
       .lg-mini-btn, .lg-app[data-toolbar="classic"] .lg-menu-item {
-        min-height: 26px; padding: 3px 8px; font-size: 11.5px; border-radius: 8px;
+        min-height: 25px; padding: 3px 9px; font-size: 11.5px;
       }
-      .lg-more-btn { min-width: 28px; padding: 3px 7px; font-size: 14px; }
+      .lg-more-btn { min-width: 27px; padding: 3px 7px; font-size: 13.5px; }
       .lg-textbox {
-        min-height: min(var(--lg-dialog-min-h, 72px), 78px);
-        padding: 7px 13px 6px;
+        min-height: clamp(88px, 23vh, 104px);
+        padding: 9px 14px 8px;
       }
       .lg-text {
         font-size: min(var(--lg-text-size, 15.5px), 16px);
         line-height: 1.48; max-height: 25vh;
       }
-      .lg-next-ind { margin-top: 2px; font-size: 10.5px; }
+      .lg-next-ind { margin-top: 2px; font-size: 11.5px; }
       .lg-choices { top: 42%; gap: 7px; width: min(440px, 84%); }
-      .lg-choice-btn { padding: 9px 14px; font-size: 13px; border-radius: 12px; }
+      .lg-choice-btn { padding: 9px 14px; font-size: 13px; border-radius: 13px; }
       .lg-modal { max-height: 92%; }
       .lg-grid-2 { grid-template-columns: minmax(0, 1fr); }
     }
@@ -6300,6 +7466,7 @@
         <header class="lg-topbar" id="lg-topbar">
           <div class="lg-loc-card">
             <div class="lg-loc-title">
+              <span class="lg-loc-star" aria-hidden="true">✦</span>
               <span id="lg-room-name">茶话客厅</span>
               <span class="lg-round-badge" id="lg-round-badge">待互动 4/4</span>
             </div>
@@ -6307,12 +7474,13 @@
             <div class="lg-tension-pill" id="lg-tension-pill"></div>
           </div>
           <div class="lg-top-actions">
-            <button class="lg-btn" id="btn-calibrate" type="button" ${IS_DEV ? '' : 'hidden'} title="拖拽调整当前房间的小人或门/箭头按钮位置">📐 调位置 / 大小</button>
-            <button class="lg-btn" id="btn-reroll" type="button" ${IS_DEV ? '' : 'hidden'} title="重置本轮互动或随机刷新站位">🎲 刷新位置</button>
-            <button class="lg-btn" id="btn-bgm-toggle" type="button" title="开关场景背景音乐（对话不打断）">🔊 BGM</button>
-            <button class="lg-btn" id="btn-open-ui-editor" type="button" title="实时自定义对话框透明度、样式、按钮栏与大图缩放">🎨 界面</button>
-            <button class="lg-btn" id="btn-settings" type="button">⚙ 设置</button>
-            ${onClose ? `<button class="lg-btn danger" id="btn-close" type="button">${IS_PREVIEW ? '↩ 回客厅' : '✕ 返回酒馆'}</button>` : ''}
+            <button class="lg-btn" id="btn-calibrate" type="button" ${IS_DEV ? '' : 'hidden'} title="拖拽调整当前房间的小人或门/箭头按钮位置">调位置</button>
+            <button class="lg-btn" id="btn-reroll" type="button" ${IS_DEV ? '' : 'hidden'} title="重置本轮互动或随机刷新站位">刷新位置</button>
+            <button class="lg-btn" id="btn-test-meta-egg" type="button" ${IS_DEV ? '' : 'hidden'} title="开发测试：强制在客厅刷新信号串线 Meta 彩蛋">✦ 彩蛋</button>
+            <button class="lg-btn" id="btn-bgm-toggle" type="button" title="开关场景背景音乐（对话不打断）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>BGM</span></button>
+            <button class="lg-btn" id="btn-open-ui-editor" type="button" title="实时自定义对话框透明度、样式、按钮栏与大图缩放"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>界面</span></button>
+            <button class="lg-btn" id="btn-settings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></button>
+            ${onClose ? `<button class="lg-btn danger" id="btn-close" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>${IS_PREVIEW ? '回客厅' : '返回酒馆'}</span></button>` : ''}
           </div>
         </header>
 
@@ -6347,11 +7515,12 @@
           </div>
           <div class="lg-stars" id="lg-stars"></div>
           <div class="lg-blush-overlay" id="lg-blush"></div>
+          <div class="lg-meta-fx-layer" id="lg-meta-fx"></div>
           <div class="lg-cg-badge" id="lg-cg-badge">✦ EVENT CG · 深夜枕边（按 H 或点隐藏UI纯享画面）</div>
 
           <div class="lg-choices" id="lg-choices"></div>
 
-          <div class="lg-dialog-wrap">
+          <div class="lg-dialog-wrap" id="lg-dialog-wrap">
             <div class="lg-nameplate-row">
               <div class="lg-nameplate" id="lg-nameplate">
                 <span id="lg-speaker"></span>
@@ -6379,7 +7548,7 @@
                 <span class="lg-spinner"></span>
                 <span id="lg-loading-msg">正在请求生成茶话会情景演出…</span>
               </div>
-              <div class="lg-next-ind" id="lg-next-ind">▼ 点击屏幕继续</div>
+              <div class="lg-next-ind" id="lg-next-ind">▼</div>
             </div>
           </div>
           <button class="lg-unhide-hint" id="btn-unhide" type="button">点击恢复对话框（或按 H）</button>
@@ -6394,7 +7563,7 @@
             </div>
             <div class="lg-modal-bd">
               <div class="lg-sec-title">0. 轻量远程素材源（无需下载素材包，立绘为 WebP）</div>
-              <div class="lg-grid-2">
+              <div class="${IS_DEV ? 'lg-grid-2' : ''}">
                 <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                   <label>素材加载方式</label>
                   <select id="cfg-assetMode">
@@ -6403,16 +7572,16 @@
                   </select>
                 </div>
                 <div class="lg-field">
-                  <label>快捷填入国内/官方地址</label>
+                  <label>网络线路（加载慢时可切换国内镜像加速）</label>
                   <select id="cfg-cdnPreset">
-                    <option value="">-- 选择预设镜像 --</option>
-                    <option value="raw">GitHub Raw 官方直连</option>
+                    <option value="">-- 选择网络线路 --</option>
+                    <option value="raw">GitHub 官方直连</option>
                     <option value="ghfast">ghfast.top 镜像加速</option>
                     <option value="ghproxy">gh-proxy.com 镜像加速</option>
                   </select>
                 </div>
               </div>
-              <div class="lg-field">
+              <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>全年龄主素材库基址（cloud-teahouse）</label>
                 <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/">
               </div>
@@ -6420,7 +7589,7 @@
                 <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#ec4899;">
                 <label for="cfg-enableDlc" style="margin:0;cursor:pointer;">启用 NSFW 扩展素材库（默认开启，取消勾选可随时屏蔽；远程与本地模式均受控）</label>
               </div>
-              <div class="lg-field">
+              <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>NSFW 扩展素材库基址（cloud-teahouse-dlc）</label>
                 <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/">
               </div>
@@ -6456,7 +7625,7 @@
                 <span class="lg-cache-progress" id="cfg-cache-progress" hidden></span>
                 <div class="lg-cache-actions">
                   <button class="lg-mini-btn" id="btn-precache-images" type="button" title="按当前设备分辨率低并发缓存房间与立绘，跳过已缓存项">📥 缓存地图与立绘</button>
-                  <button class="lg-mini-btn" id="btn-precache-bgm" type="button" title="逐首缓存 4 首场景 BGM（约 18 MB，建议 Wi-Fi 下点击）">🎵 缓存 4 首 BGM</button>
+                  <button class="lg-mini-btn" id="btn-precache-bgm" type="button" title="逐首缓存 5 首场景与彩蛋 BGM（约 22 MB，建议 Wi-Fi 下点击）">🎵 缓存 5 首 BGM</button>
                   <button class="lg-mini-btn" id="btn-precache-stop" type="button" hidden>⏹ 停止</button>
                   <button class="lg-mini-btn" id="btn-clear-cache" type="button" title="清空已保存在本机的地图、立绘与 BGM 缓存">🗑 清空缓存</button>
                 </div>
@@ -6467,16 +7636,16 @@
                 <input id="cfg-enableTailPrompt" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#8b5cf6;">
                 <label for="cfg-enableTailPrompt" style="margin:0;cursor:pointer;">随主回复携带小剧场尾块（生成前自动注入格式规范，缺失时直接播本地预设）</label>
               </div>
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableMetaEgg" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#fde68a;">
+                <label for="cfg-enableMetaEgg" style="margin:0;cursor:pointer;">开启信号串线隐藏彩蛋（候补角色偶尔破壁露面，并在主回复中结合上下文吐槽）</label>
+              </div>
               <div class="lg-field">
                 <label for="cfg-refreshEveryFloors">茶话会刷新间隔（每几楼 AI 回复刷新一次，默认 1）</label>
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                   <input id="cfg-refreshEveryFloors" type="number" min="1" max="99" step="1" style="width:92px;flex-shrink:0;">
                   <span id="cfg-refreshEveryFloors-hint" style="font-size:11.5px;color:#a5b4fc;line-height:1.45;">每 1 楼刷新一次（每条 AI 回复刷新站位与小剧场）</span>
                 </div>
-              </div>
-              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
-                <input id="cfg-guardTension" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#f87171;">
-                <label for="cfg-guardTension" style="margin:0;cursor:pointer;">紧张场景不强切（战斗或危机状态保留待机，不突兀切入日常）</label>
               </div>
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                 <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#38bdf8;">
@@ -6549,6 +7718,7 @@
               </div>
             </div>
             <div class="lg-modal-ft">
+              <span style="margin-right:auto;font-size:11px;color:rgba(216,180,254,0.72);">云端茶话会 v${SCRIPT_VERSION}</span>
               <button class="lg-btn" id="btn-reset-settings" type="button">恢复默认</button>
               <button class="lg-btn primary" id="btn-save-settings" type="button">保存设置</button>
             </div>
@@ -6578,7 +7748,7 @@
           <div class="lg-uie-bd">
             <div class="lg-sec-title">一键风格预设</div>
             <div class="lg-uie-presets" id="uie-presets">
-              <button class="lg-uie-preset-btn" data-preset="translucent" type="button">通透玻璃</button>
+              <button class="lg-uie-preset-btn" data-preset="translucent" type="button">暮云星纱（默认）</button>
               <button class="lg-uie-preset-btn" data-preset="classic_glass" type="button">经典半透明全按钮</button>
               <button class="lg-uie-preset-btn" data-preset="ultra_clear" type="button">极简超透</button>
               <button class="lg-uie-preset-btn" data-preset="warm_tea" type="button">暖茶柔和</button>
@@ -6615,27 +7785,32 @@
             <div class="lg-uie-row">
               <span>对话框宽度</span>
               <input id="uie-dialogWidthPct" type="range" min="55" max="100" step="1">
-              <span class="lg-uie-val" id="uiev-dialogWidthPct">92%</span>
+              <span class="lg-uie-val" id="uiev-dialogWidthPct">87%</span>
             </div>
             <div class="lg-uie-row">
               <span>距底边距</span>
               <input id="uie-dialogBottom" type="range" min="0" max="48" step="1">
-              <span class="lg-uie-val" id="uiev-dialogBottom">12px</span>
+              <span class="lg-uie-val" id="uiev-dialogBottom">21px</span>
             </div>
             <div class="lg-uie-row">
               <span>最小高度</span>
-              <input id="uie-dialogMinHeight" type="range" min="48" max="200" step="2">
-              <span class="lg-uie-val" id="uiev-dialogMinHeight">72px</span>
+              <input id="uie-dialogMinHeight" type="range" min="48" max="320" step="2">
+              <span class="lg-uie-val" id="uiev-dialogMinHeight">150px</span>
             </div>
             <div class="lg-uie-row">
               <span>正文字号</span>
               <input id="uie-textSize" type="range" min="12" max="22" step="0.5">
-              <span class="lg-uie-val" id="uiev-textSize">15.5px</span>
+              <span class="lg-uie-val" id="uiev-textSize">21px</span>
             </div>
             <div class="lg-uie-row">
               <span>底色 / 字色</span>
               <input id="uie-dialogColor" type="color" title="对话框底色">
               <input id="uie-textColor" type="color" title="正文字色">
+            </div>
+            <div class="lg-uie-row">
+              <span>名字栏大小</span>
+              <input id="uie-nameSize" type="range" min="12" max="28" step="0.5">
+              <span class="lg-uie-val" id="uiev-nameSize">18px</span>
             </div>
             <div class="lg-uie-row">
               <span>名字栏透明度</span>
@@ -6805,12 +7980,13 @@
         elApp.style.setProperty('--lg-dialog-bg-bottom', hexToRgba(t.dialogColor, botAlpha));
         elApp.style.setProperty('--lg-dialog-blur', `${t.dialogBlur}px`);
         elApp.style.setProperty('--lg-dialog-radius', `${t.dialogRadius}px`);
-        elApp.style.setProperty('--lg-dialog-border', `rgba(255, 255, 255, ${(t.dialogBorderOpacity / 100).toFixed(3)})`);
+        elApp.style.setProperty('--lg-dialog-border', `rgba(235, 224, 255, ${(t.dialogBorderOpacity / 100).toFixed(3)})`);
         elApp.style.setProperty('--lg-dialog-width', `${t.dialogWidthPct}%`);
         elApp.style.setProperty('--lg-dialog-bottom', `${t.dialogBottom}px`);
         elApp.style.setProperty('--lg-dialog-min-h', `${t.dialogMinHeight}px`);
         elApp.style.setProperty('--lg-text-size', `${t.textSize}px`);
         elApp.style.setProperty('--lg-text-color', t.textColor);
+        elApp.style.setProperty('--lg-name-size', `${t.nameSize}px`);
         elApp.style.setProperty('--lg-name-bg', hexToRgba(t.dialogColor, t.nameOpacity / 100));
         elApp.style.setProperty('--lg-btn-bg', hexToRgba(t.dialogColor, t.btnOpacity / 100));
         elApp.style.setProperty('--lg-chrome-bg', hexToRgba(t.dialogColor, t.chromeOpacity / 100));
@@ -6919,6 +8095,8 @@
     const elLight = $('lg-light');
     const elStars = $('lg-stars');
     const elBlush = $('lg-blush');
+    const elMetaFx = $('lg-meta-fx');
+    const elDialogWrap = $('lg-dialog-wrap');
     const elCgLayer = $('lg-cg-layer');
     const elCgImg = $('lg-cg-img');
     const elCgBadge = $('lg-cg-badge');
@@ -7012,7 +8190,9 @@
         const vol = clampNum(config.bgmVolume, 0, 100, 42);
         const meta = BGM_SLOT_META[currentSlot || getBgmSlotForRoom(currentRoomId)];
         if (btnBgmToggle) {
-          btnBgmToggle.textContent = enabled ? '🔊 BGM' : '🔇 静音';
+          btnBgmToggle.innerHTML = enabled
+            ? `<span class="lg-bgm-dot" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>BGM</span>`
+            : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>静音</span>`;
           btnBgmToggle.classList.toggle('primary', enabled && !isHidden);
           btnBgmToggle.title = enabled
             ? `正在播放：${meta?.trackName || currentSlot}（${meta?.label || ''}）· 点击静音`
@@ -7043,8 +8223,8 @@
         }, 40);
       };
 
-      const syncRoom = (roomId, { forceRestart = false } = {}) => {
-        const slot = getBgmSlotForRoom(roomId);
+      const syncSlot = (slotName, { forceRestart = false } = {}) => {
+        const slot = BGM_SLOT_META[slotName] ? slotName : 'lounge';
         const url = resolveBgmUrl(slot);
         const prevSlot = currentSlot;
         const prevUrl = currentUrl;
@@ -7109,6 +8289,8 @@
         startDeck(url, false);
       };
 
+      const syncRoom = (roomId, opts = {}) => syncSlot(getBgmSlotForRoom(roomId), opts);
+
       const applyVolume = () => {
         stopFade();
         const cur = decks[activeIdx];
@@ -7145,7 +8327,8 @@
 
       const resumeOnOpen = () => {
         isHidden = false;
-        syncRoom(currentRoomId);
+        if (gal.open && gal.isMetaEgg) syncSlot('meta_egg');
+        else syncRoom(currentRoomId);
       };
 
       const destroy = () => {
@@ -7163,6 +8346,7 @@
       doc.addEventListener('keydown', onGestureUnlock, true);
 
       return {
+        syncSlot,
         syncRoom,
         applyVolume,
         unlock,
@@ -7198,8 +8382,10 @@
     })();
 
     let currentRoomId = 'living_room';
+    let minimapCollapsed = false;
     let toastTimer = null;
     let blushTimer = null;
+    let metaFxTimer = null;
     let calibrating = false;
     let selectedCalKey = '';
     const calHandles = new Map(); // poseKey -> { btn, actor } 或 { btn, exit, roomId, exitKey }
@@ -7233,6 +8419,9 @@
       frozenCgs: {},
       frozenPortraits: {},
       activeSlots: { left: null, center: null, right: null },
+      isMetaEgg: false,
+      memorySaved: false,
+      savedHostTitle: null,
       lastPlayback: null,
     };
     isDialoguePlayingFn = () => Boolean(gal.open);
@@ -7251,10 +8440,23 @@
       toastTimer = setTimeout(() => elToast.classList.remove('show'), 2600);
     }
 
+    function getMetaEggPose() {
+      const mp = config.metaEggPose;
+      return {
+        roomId: 'living_room',
+        x: Number.isFinite(mp?.x) ? mp.x : META_EGG_POSE.x,
+        y: Number.isFinite(mp?.y) ? mp.y : META_EGG_POSE.y,
+        scale: Number.isFinite(mp?.scale) ? mp.scale : META_EGG_POSE.scale,
+      };
+    }
+
     function getPoseByKey(poseKey) {
       if (poseKey === 'gemini_bed') {
         const bp = config.bedPose || { x: 45.5, y: 48.3, scale: 0.74 };
         return { roomId: 'gemini_room', x: bp.x, y: bp.y, scale: bp.scale };
+      }
+      if (poseKey === 'meta_egg') {
+        return getMetaEggPose();
       }
       return getEncounterPose(poseKey);
     }
@@ -7262,6 +8464,8 @@
     function setPoseByKey(poseKey, patch) {
       if (poseKey === 'gemini_bed') {
         config.bedPose = { ...(config.bedPose || { x: 45.5, y: 48.3, scale: 0.74 }), ...patch };
+      } else if (poseKey === 'meta_egg') {
+        config.metaEggPose = { ...getMetaEggPose(), ...patch, roomId: 'living_room' };
       } else if (ENCOUNTER_MAP[poseKey]) {
         const cur = getEncounterPose(poseKey);
         config.spritePoses[poseKey] = { ...cur, ...patch };
@@ -7361,8 +8565,9 @@
       elCalTarget.textContent = `当前：${handle.actor.spotLabel}`;
       elCalScale.value = String(pose.scale);
       elCalCoords.textContent = `X:${Number(pose.x).toFixed(1)}% Y:${Number(pose.y).toFixed(1)}% ${Math.round(pose.scale * 100)}%`;
-      elCalRoomWrap.style.display = selectedCalKey === 'gemini_bed' ? 'none' : 'inline-flex';
-      if (selectedCalKey !== 'gemini_bed') refreshCalRoomOptions(pose.roomId);
+      const hideRoomSelect = selectedCalKey === 'gemini_bed' || selectedCalKey === 'meta_egg';
+      elCalRoomWrap.style.display = hideRoomSelect ? 'none' : 'inline-flex';
+      if (!hideRoomSelect) refreshCalRoomOptions(pose.roomId);
       applyActorPose(handle.btn, handle.actor, pose);
     }
 
@@ -7447,12 +8652,10 @@
             ? (floorStatus.floorsUntilNext <= 1 ? `每${floorStatus.interval}楼刷新 · 下楼即刷` : `每${floorStatus.interval}楼刷新 · 剩${floorStatus.floorsUntilNext}楼`)
             : `每${floorStatus.interval}楼自动刷新`)
           : '';
-        if (roundInfo.tense && config.guardTension) {
-          elTensionPill.className = 'lg-tension-pill show is-tense';
-          elTensionPill.textContent = `⚔️ 紧张场景待机（不强切${roundInfo.tensionReason ? ` · ${roundInfo.tensionReason}` : ''}）`;
-        } else if (hasCache || deferredCount > 0) {
+        const allLockedNote = deferredCount >= actors.length && actors.length > 0 ? ' · 全员锁定中（点开读完或取消锁定后换位）' : '';
+        if (hasCache || deferredCount > 0) {
           elTensionPill.className = 'lg-tension-pill show has-cache';
-          elTensionPill.textContent = `✦ 主回复小剧场已缓存${deferredCount > 0 ? ` · 📌 留待休息 ${deferredCount} 段` : ''}${refreshNote ? ` · ↻ ${refreshNote}` : ''}`;
+          elTensionPill.textContent = `✦ 主回复小剧场已缓存${deferredCount > 0 ? ` · 📌 留待休息 ${deferredCount} 段` : ''}${allLockedNote}${refreshNote ? ` · ↻ ${refreshNote}` : ''}`;
         } else if (refreshNote) {
           elTensionPill.className = 'lg-tension-pill show has-cache';
           elTensionPill.textContent = `↻ ${refreshNote}`;
@@ -7479,11 +8682,11 @@
           applyExitPose(handle);
           bindExitCalibration(handle);
           if (ex.accent && unlocked) {
-            btn.style.borderColor = ex.accent;
-            btn.style.boxShadow = `0 8px 26px ${ex.accent}55`;
+            btn.style.setProperty('--exit-accent', `${ex.accent}88`);
+            btn.style.setProperty('--exit-glow', `${ex.accent}40`);
           }
 
-          const arrowGlyph = ex.dir === 'left' ? '←' : ex.dir === 'right' ? '→' : ex.dir === 'down' ? '↓' : '🚪';
+          const arrowGlyph = ex.dir === 'left' ? '←' : ex.dir === 'right' ? '→' : ex.dir === 'down' ? '↓' : '✦';
           const pingCount = unlocked ? countUntriggeredToward(room.id, ex.to, actors, triggered) : 0;
 
           btn.innerHTML = `
@@ -7595,6 +8798,75 @@
           elHotspots.appendChild(btn);
         }
 
+        // 2.5 客厅信号串线 Meta 彩蛋访客（独立于常规四人刷点；使用 meta全身 并支持调位置微调）
+        const metaEgg = roundInfo.metaEgg;
+        if (room.id === 'living_room' && metaEgg?.active) {
+          const mePose = getMetaEggPose();
+          const mBtn = doc.createElement('button');
+          mBtn.type = 'button';
+          mBtn.id = 'lg-meta-egg-actor';
+          mBtn.className = `lg-chibi is-meta-egg${metaEgg.triggered ? ' triggered' : ''}${metaEgg.exitIntercepted && !metaEgg.triggered ? ' meta-attention' : ''}`;
+          mBtn.style.left = `${mePose.x}%`;
+          mBtn.style.top = `${mePose.y}%`;
+          mBtn.style.setProperty('--sit-scale', String(mePose.scale));
+          mBtn.style.setProperty('--char-color', '#fde68a');
+          mBtn.style.setProperty('--char-glow', 'rgba(216, 180, 254, 0.55)');
+          const mBubble = metaEgg.triggered
+            ? '✦ 再聊两句？'
+            : (metaEgg.exitIntercepted ? '诶，先别走，点我一下嘛' : '你看见我啦？');
+          mBtn.setAttribute('aria-label', '神秘串线访客，点击触发信号串线彩蛋');
+          mBtn.innerHTML = `
+            <span class="lg-chibi-bubble">${mBubble}</span>
+            <div class="lg-chibi-avatar-wrap">
+              <img class="lg-chibi-img" alt="未登记访客" decoding="async" draggable="false" />
+            </div>
+            <div class="lg-chibi-shadow"></div>
+          `;
+          const mImg = mBtn.querySelector('.lg-chibi-img');
+          if (mImg) {
+            mImg.onerror = () => {
+              const svg = makeMetaEggChibiSvg();
+              if (mImg.src !== svg) mImg.src = svg;
+            };
+            applyCachedImg(mImg, resolveMetaTriggerSprite(), { priority: true });
+          }
+          calHandles.set('meta_egg', {
+            btn: mBtn,
+            actor: { spotLabel: '信号串线(全身)', isTransparentFull: true, isMetaEgg: true },
+          });
+          let metaDragging = false;
+          mBtn.addEventListener('pointerdown', (ev) => {
+            if (!calibrating) return;
+            ev.preventDefault();
+            selectedCalKey = 'meta_egg';
+            metaDragging = true;
+            updateCalDisplay();
+            mBtn.setPointerCapture?.(ev.pointerId);
+          });
+          mBtn.addEventListener('pointermove', (ev) => {
+            if (!metaDragging || !calibrating) return;
+            const rect = (elStageCanvas || elStage).getBoundingClientRect();
+            const nx = Math.max(4, Math.min(96, (ev.clientX - rect.left) / Math.max(1, rect.width) * 100));
+            const ny = Math.max(20, Math.min(108, (ev.clientY - rect.top) / Math.max(1, rect.height) * 100));
+            setPoseByKey('meta_egg', { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+            updateCalDisplay();
+          });
+          mBtn.addEventListener('pointerup', (ev) => {
+            if (!metaDragging) return;
+            metaDragging = false;
+            mBtn.releasePointerCapture?.(ev.pointerId);
+          });
+          mBtn.addEventListener('click', () => {
+            if (calibrating) {
+              selectedCalKey = 'meta_egg';
+              updateCalDisplay();
+              return;
+            }
+            startMetaEggGalgame();
+          });
+          elHotspots.appendChild(mBtn);
+        }
+
         btnCalibrate.style.display = calHandles.size > 0 ? 'inline-flex' : 'none';
         if (keepCalibrating && calHandles.size > 0) {
           setCalibrating(true);
@@ -7602,29 +8874,54 @@
           setCalibrating(false);
         }
 
-        // 3. 底部小地图导航条
+        // 3. 底部小地图导航条（公共空间 / 卧室区分组 + 支持一键收起/展开）
         elMinimap.innerHTML = '';
+        elMinimap.classList.toggle('collapsed', minimapCollapsed);
         const unlockedIds = getUnlockedRoomIds();
-        unlockedIds.forEach((rid, idx) => {
-          if (idx > 0) {
-            const sep = doc.createElement('span');
-            sep.className = 'lg-mm-sep';
-            sep.textContent = '›';
-            elMinimap.appendChild(sep);
-          }
-          const node = doc.createElement('button');
-          node.type = 'button';
-          node.className = `lg-mm-node${rid === room.id ? ' active' : ''}`;
-          const actorsInRoom = actors.filter((a) => a.roomId === rid);
-          const dotsHtml = actorsInRoom
-            .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${CHARACTERS[a.charId].color};color:${CHARACTERS[a.charId].color}" title="${CHARACTERS[a.charId].name}·${a.spotLabel}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
-            .join('');
-          node.innerHTML = `<span>${ROOM_DEFS[rid].name}</span>${dotsHtml ? `<span class="lg-mm-dots">${dotsHtml}</span>` : ''}`;
-          node.addEventListener('click', () => {
-            if (rid !== currentRoomId) renderRoom(rid, true, calibrating);
-          });
-          elMinimap.appendChild(node);
+
+        const toggleBtn = doc.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'lg-mm-toggle';
+        toggleBtn.title = minimapCollapsed ? '展开全部房间导航' : '收起底部房间导航';
+        toggleBtn.innerHTML = minimapCollapsed
+          ? `<span class="lg-mm-toggle-star" aria-hidden="true">✦</span><span>${ROOM_DEFS[room.id]?.name || '导航'}</span><span style="opacity:0.75">›</span>`
+          : `<span class="lg-mm-toggle-star" aria-hidden="true">✦</span><span>收起</span>`;
+        toggleBtn.addEventListener('click', () => {
+          minimapCollapsed = !minimapCollapsed;
+          renderRoom(currentRoomId, false, calibrating);
         });
+        elMinimap.appendChild(toggleBtn);
+
+        if (!minimapCollapsed) {
+          const publicRooms = unlockedIds.filter((rid) => !isBedroomRoomId(rid));
+          const privateRooms = unlockedIds.filter((rid) => isBedroomRoomId(rid));
+          const groups = [publicRooms, privateRooms].filter((g) => g.length > 0);
+          groups.forEach((group, gIdx) => {
+            if (gIdx > 0) {
+              const gSep = doc.createElement('span');
+              gSep.className = 'lg-mm-group-sep';
+              gSep.setAttribute('aria-hidden', 'true');
+              elMinimap.appendChild(gSep);
+            }
+            group.forEach((rid) => {
+              const node = doc.createElement('button');
+              node.type = 'button';
+              node.className = `lg-mm-node${rid === room.id ? ' active' : ''}`;
+              const actorsInRoom = actors.filter((a) => a.roomId === rid);
+              const dotsHtml = actorsInRoom
+                .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${CHARACTERS[a.charId].color};color:${CHARACTERS[a.charId].color}" title="${CHARACTERS[a.charId].name}·${a.spotLabel}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
+                .join('')
+                + (rid === 'living_room' && roundInfo.metaEgg?.active
+                  ? `<span class="lg-mm-dot is-meta-dot${roundInfo.metaEgg.triggered ? ' done' : ''}" title="客厅信号串线彩蛋"></span>`
+                  : '');
+              node.innerHTML = `<span>${ROOM_DEFS[rid].name}</span>${dotsHtml ? `<span class="lg-mm-dots">${dotsHtml}</span>` : ''}`;
+              node.addEventListener('click', () => {
+                if (rid !== currentRoomId) renderRoom(rid, true, calibrating);
+              });
+              elMinimap.appendChild(node);
+            });
+          });
+        }
       };
 
       if (withTransition) {
@@ -7844,6 +9141,13 @@
       applyMoodLight('evening');
       applyEventCg('clear');
       elBlush.classList.remove('on');
+      clearTimeout(metaFxTimer);
+      metaFxTimer = null;
+      elGal.classList.remove('is-meta-mode');
+      elMetaFx?.classList.remove('pulse-expr', 'pulse-swap');
+      elBg.classList.remove('meta-bg-glitch');
+      elDialogWrap?.classList.remove('meta-dialog-jolt');
+      elNameplate.classList.remove('meta-np-flicker', 'meta-np-swap');
       elChoices.innerHTML = '';
       elChoices.classList.remove('open');
       elLoading.classList.remove('on');
@@ -7852,7 +9156,7 @@
       if (elSourceTag) elSourceTag.textContent = '';
       elText.textContent = '';
       elText.className = 'lg-text';
-      elNextInd.textContent = '▼ 点击屏幕继续';
+      elNextInd.textContent = '▼';
       elNextInd.style.visibility = 'hidden';
       return gal.sessionId;
     }
@@ -7923,6 +9227,16 @@
       btnDeferRest.title = locked ? '已锁定本段小剧场与站位，点击解除锁定' : '锁定当前小剧场与站位，不被后续新回复覆盖';
     }
 
+    function updateMemoryButtonUI() {
+      const btnMem = $('btn-mem');
+      if (!btnMem) return;
+      const saved = Boolean(gal.memorySaved);
+      btnMem.classList.toggle('on', saved);
+      btnMem.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      btnMem.textContent = saved ? '已记入记忆' : '记入记忆';
+      btnMem.title = saved ? '当前摘要已记入记忆，再次点击取消并清除变量' : '将当前对话摘要写入酒馆聊天变量';
+    }
+
     function updateSourceTagUI() {
       if (!elSourceTag) return;
       if (gal.source === 'deferred') {
@@ -7940,6 +9254,98 @@
       }
     }
 
+    function renderMetaSpriteSlot(cand, exprIdx, transitionKind = 'expr') {
+      renderSpriteSlot(elSlotLeft, null);
+      renderSpriteSlot(elSlotRight, null);
+      elGal.classList.add('is-meta-mode');
+      const src = resolveMetaCandidateSprite(cand, exprIdx);
+      const prevCharId = elSlotCenter.dataset.charId || '';
+      const prevMood = elSlotCenter.dataset.mood || '';
+      const isCharSwap = transitionKind === 'swap' || !prevCharId || prevCharId !== `meta:${cand.id}`;
+      const isExprSwap = !isCharSwap && (transitionKind === 'expr' || prevMood !== String(exprIdx));
+
+      elSlotCenter.className = 'lg-sprite-slot style-bust visible meta-unstable';
+      elSlotCenter.style.setProperty('--slot-color', cand.color);
+      elSlotCenter.style.setProperty('--slot-glow', cand.glow);
+
+      let mainImg = elSlotCenter.querySelector('img.lg-meta-main');
+      let ghostC = elSlotCenter.querySelector('img.lg-meta-ghost.ghost-c');
+      let ghostM = elSlotCenter.querySelector('img.lg-meta-ghost.ghost-m');
+      if (!mainImg || !ghostC || !ghostM) {
+        elSlotCenter.innerHTML = '';
+        ghostC = doc.createElement('img');
+        ghostC.className = 'lg-meta-ghost ghost-c';
+        ghostC.alt = '';
+        ghostC.setAttribute('aria-hidden', 'true');
+        ghostC.draggable = false;
+
+        ghostM = doc.createElement('img');
+        ghostM.className = 'lg-meta-ghost ghost-m';
+        ghostM.alt = '';
+        ghostM.setAttribute('aria-hidden', 'true');
+        ghostM.draggable = false;
+
+        mainImg = doc.createElement('img');
+        mainImg.className = 'lg-meta-main';
+        mainImg.draggable = false;
+
+        elSlotCenter.appendChild(ghostC);
+        elSlotCenter.appendChild(ghostM);
+        elSlotCenter.appendChild(mainImg);
+      }
+      mainImg.alt = cand.name;
+      if (elSlotCenter.dataset.src !== src) {
+        elSlotCenter.dataset.src = src;
+        const onMetaImgErr = (el) => () => {
+          const fallbackSvg = makeMetaPlaceholderSvg(cand, exprIdx);
+          if (el.src !== fallbackSvg) el.src = fallbackSvg;
+        };
+        mainImg.onerror = onMetaImgErr(mainImg);
+        ghostC.onerror = onMetaImgErr(ghostC);
+        ghostM.onerror = onMetaImgErr(ghostM);
+        applyCachedImg(mainImg, src, { priority: true });
+        applyCachedImg(ghostC, src, { priority: true });
+        applyCachedImg(ghostM, src, { priority: true });
+      }
+      elSlotCenter.dataset.charId = `meta:${cand.id}`;
+      elSlotCenter.dataset.mood = String(exprIdx);
+      elSlotCenter.dataset.speaking = '1';
+
+      clearTimeout(metaFxTimer);
+      elSlotCenter.classList.remove('fx-meta-expr', 'fx-meta-swap');
+      elMetaFx?.classList.remove('pulse-expr', 'pulse-swap');
+      elBg.classList.remove('meta-bg-glitch');
+      elDialogWrap?.classList.remove('meta-dialog-jolt');
+      elNameplate.classList.remove('meta-np-flicker', 'meta-np-swap');
+
+      if (isCharSwap || isExprSwap) {
+        void elSlotCenter.offsetWidth;
+        if (isCharSwap) {
+          elSlotCenter.classList.add('fx-meta-swap');
+          elMetaFx?.classList.add('pulse-swap');
+          elBg.classList.add('meta-bg-glitch');
+          elDialogWrap?.classList.add('meta-dialog-jolt');
+          elNameplate.classList.add('meta-np-swap');
+          metaFxTimer = setTimeout(() => {
+            elSlotCenter.classList.remove('fx-meta-swap');
+            elMetaFx?.classList.remove('pulse-swap');
+            elBg.classList.remove('meta-bg-glitch');
+            elDialogWrap?.classList.remove('meta-dialog-jolt');
+            elNameplate.classList.remove('meta-np-swap');
+          }, 740);
+        } else {
+          elSlotCenter.classList.add('fx-meta-expr');
+          elMetaFx?.classList.add('pulse-expr');
+          elNameplate.classList.add('meta-np-flicker');
+          metaFxTimer = setTimeout(() => {
+            elSlotCenter.classList.remove('fx-meta-expr');
+            elMetaFx?.classList.remove('pulse-expr');
+            elNameplate.classList.remove('meta-np-flicker');
+          }, 480);
+        }
+      }
+    }
+
     function renderStep(step) {
       elChoices.classList.remove('open');
       if (!step) {
@@ -7949,6 +9355,20 @@
       }
       const fx = step.effects || {};
       applyStepEffects(fx);
+
+      if (step.type === 'meta_line') {
+        const isLastLine = gal.index === gal.steps.length - 1;
+        const cand = META_EGG_CANDIDATES[step.candIdx] || META_EGG_CANDIDATES[0];
+        const displayName = `${cand.name} (?)`;
+        elSpeaker.textContent = displayName;
+        if (elMood) elMood.textContent = cand.exprLabels?.[step.exprIdx] || '未上线';
+        elNameplate.style.setProperty('--speaker-color', cand.color);
+        renderMetaSpriteSlot(cand, step.exprIdx, step.transition || (step.glitch ? 'swap' : 'expr'));
+        gal.history.push({ who: `${displayName} [信号串线]`, text: step.text });
+        elNextInd.textContent = isLastLine ? '✦ 点击返回客厅' : '▼';
+        typeText(step.text, false);
+        return;
+      }
 
       if (step.type === 'choice') {
         if (!gal.activeSlots.center && !gal.activeSlots.left && !gal.activeSlots.right && gal.charId && !gal.cgActive) {
@@ -7970,7 +9390,7 @@
         elNameplate.style.setProperty('--speaker-color', 'rgba(180,195,235,0.45)');
         if (!gal.cgActive) updateStageSprites('', '');
         gal.history.push({ who: '旁白', text: step.text });
-        elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击屏幕继续';
+        elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼';
         typeText(step.text, true);
         return;
       }
@@ -7980,7 +9400,7 @@
       elNameplate.style.setProperty('--speaker-color', ch.color);
       if (!gal.cgActive) updateStageSprites(ch.id, step.mood || '平静', fx.fx || '');
       gal.history.push({ who: `${ch.name} [${step.mood || '平静'}]`, text: step.text });
-      elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼ 点击屏幕继续';
+      elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼';
       typeText(step.text, false);
     }
 
@@ -8188,6 +9608,8 @@
 
       gal.open = true;
       gal.loading = false;
+      gal.isMetaEgg = false;
+      gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(gal.actorKey));
       gal.charId = charId;
       gal.actorKey = actorKey || charId;
       gal.encounterId = encounterId || '';
@@ -8235,6 +9657,7 @@
 
       updateSourceTagUI();
       updateDeferButtonUI();
+      updateMemoryButtonUI();
 
       if (!deferred) {
         triggered.add(gal.actorKey);
@@ -8242,9 +9665,111 @@
       renderStep(gal.steps[gal.index]);
     }
 
+    async function startMetaEggGalgame() {
+      const roundInfo = getRoundInfo();
+      const metaEgg = roundInfo.metaEgg;
+      const wasIntercepted = Boolean(metaEgg?.exitIntercepted);
+      const isFirstVisit = Boolean(!config?.metaEggPresetDone || metaEgg?.isFirstPreset);
+      const st = ensureChatTheaterState();
+      const expectedFloor = st.lastFloorKey || roundInfo.seed || '';
+      const cachedMetaScene = !isFirstVisit
+        && st.metaScene
+        && st.metaScene.chatKey === st.chatKey
+        && (!st.metaScene.floorKey || !expectedFloor || st.metaScene.floorKey === expectedFloor || st.metaScene.floorKey === roundInfo.seed)
+        && Array.isArray(st.metaScene.steps)
+        && st.metaScene.steps.length > 0
+        ? st.metaScene
+        : null;
+
+      resetGalgameStage();
+      const mySession = gal.sessionId;
+      gal.open = true;
+      gal.loading = !cachedMetaScene && !(isFirstVisit && Array.isArray(metaEgg?.presetSteps) && metaEgg.presetSteps.length);
+      gal.isMetaEgg = true;
+      gal.charId = '';
+      gal.actorKey = '__meta_egg__';
+      gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(gal.actorKey));
+      gal.encounterId = '';
+      gal.costume = '常服';
+      gal.roomId = 'living_room';
+      gal.source = cachedMetaScene ? 'tail_cache' : 'preset';
+      gal.deferredKey = '';
+      gal.steps = [];
+      gal.branches = {};
+      gal.index = 0;
+      gal.history = [];
+
+      // 演出期间临时篡改宿主标签页标题，退出时自动还原
+      try {
+        if (gal.savedHostTitle === null && typeof HOST_WIN.document?.title === 'string') {
+          gal.savedHostTitle = HOST_WIN.document.title;
+          HOST_WIN.document.title = '客厅里好像多了个人';
+        }
+      } catch {}
+
+      elStage.classList.add('is-gal');
+      elPanHint?.classList.remove('show');
+      updateStageCanvasSize(true);
+      elBg.classList.add('gal-dim');
+      elHotspots.style.display = 'none';
+      elMinimap.style.display = 'none';
+      $('lg-topbar').style.display = 'none';
+      elGal.classList.remove('ui-hidden');
+      elGal.classList.add('open');
+      bgm.syncSlot('meta_egg');
+      if (elSourceTag) {
+        elSourceTag.className = cachedMetaScene ? 'lg-source-tag' : 'lg-source-tag is-deferred';
+        elSourceTag.textContent = cachedMetaScene
+          ? '✦ 信号串线 · 主模型实时尾块'
+          : (isFirstVisit ? '✦ 信号串线 · 初次连线' : '✦ 信号串线 · 上下文续聊');
+      }
+      updateDeferButtonUI();
+      updateMemoryButtonUI();
+
+      let steps = [];
+      if (cachedMetaScene) {
+        steps = cachedMetaScene.steps;
+      } else if (isFirstVisit && Array.isArray(metaEgg?.presetSteps) && metaEgg.presetSteps.length) {
+        steps = metaEgg.presetSteps;
+      } else {
+        const meta = await collectMetaEnvironment();
+        if (!gal.open || gal.sessionId !== mySession) return;
+        steps = isFirstVisit
+          ? buildMetaEggSteps(meta, { wasIntercepted })
+          : buildMetaEggFollowupSteps(meta, buildContextBrief(), { wasIntercepted });
+      }
+      gal.loading = false;
+      gal.steps = steps;
+      gal.index = 0;
+      if (metaEgg) {
+        metaEgg.triggered = true;
+        if (isFirstVisit) {
+          metaEgg.isFirstPreset = true;
+          metaEgg.presetSteps = steps;
+        }
+      }
+      if (!config.metaEggPresetDone) {
+        config.metaEggPresetDone = true;
+        saveConfig(config);
+      }
+      onStateChanged?.();
+
+      preloadImages(META_EGG_CANDIDATES.flatMap((c) => [resolveMetaCandidateSprite(c, 0), resolveMetaCandidateSprite(c, 1)]));
+      renderStep(gal.steps[0]);
+    }
+
+    function restoreMetaHostTitle() {
+      if (gal.savedHostTitle !== null) {
+        try { HOST_WIN.document.title = gal.savedHostTitle; } catch {}
+        gal.savedHostTitle = null;
+      }
+    }
+
     function closeGalgame() {
       gal.open = false;
       gal.loading = false;
+      gal.isMetaEgg = false;
+      restoreMetaHostTitle();
       resetGalgameStage();
       elStage.classList.remove('is-gal');
       elGal.classList.remove('open', 'ui-hidden');
@@ -8252,9 +9777,13 @@
       elHotspots.style.display = '';
       elMinimap.style.display = '';
       $('lg-topbar').style.display = '';
+      const prevSfwRev = runtimeContentState.sfwRevision;
+      const prevDlcRev = runtimeContentState.dlcRevision;
       if (flushPendingContentUpdate()) {
         onStateChanged?.();
-        showToast(`已切换至内容版本 ${runtimeContentState.sfwRevision}`);
+        if (runtimeContentState.sfwRevision !== prevSfwRev || runtimeContentState.dlcRevision !== prevDlcRev) {
+          showToast(`已切换至内容版本 ${runtimeContentState.sfwRevision}`);
+        }
       }
       renderRoom(currentRoomId, false);
     }
@@ -8410,7 +9939,7 @@
       updateCalDisplay();
     });
     elCalRoom.addEventListener('change', () => {
-      if (!calHandles.get(selectedCalKey)?.actor || selectedCalKey === 'gemini_bed') return;
+      if (!calHandles.get(selectedCalKey)?.actor || selectedCalKey === 'gemini_bed' || selectedCalKey === 'meta_egg') return;
       const targetRoom = elCalRoom.value;
       if (!ROOM_DEFS[targetRoom]) return;
       setPoseByKey(selectedCalKey, { roomId: targetRoom });
@@ -8432,6 +9961,11 @@
         saveConfig(config);
         updateCalDisplay();
         showToast('已重置哈基米软垫坐姿为默认位置');
+      } else if (selectedCalKey === 'meta_egg') {
+        config.metaEggPose = { ...META_EGG_POSE };
+        saveConfig(config);
+        updateCalDisplay();
+        showToast('已重置信号串线全身立绘为默认位置');
       } else if (ENCOUNTER_MAP[selectedCalKey]) {
         const enc = ENCOUNTER_MAP[selectedCalKey];
         delete config.spritePoses[selectedCalKey];
@@ -8452,6 +9986,17 @@
           showToast(`已复制 ${entries.length} 个按钮的坐标`);
         } catch {
           HOST_WIN.prompt('请复制全部按钮坐标：', summary);
+        }
+        return;
+      }
+      if (selectedCalKey === 'meta_egg') {
+        const p = getMetaEggPose();
+        const summary = `信号串线全身(meta_egg): 房间=茶话客厅(living_room), x=${p.x}, y=${p.y}, scale=${p.scale}`;
+        try {
+          await HOST_WIN.navigator.clipboard.writeText(summary);
+          showToast('已复制信号串线全身立绘坐标');
+        } catch {
+          HOST_WIN.prompt('请复制信号串线全身立绘坐标：', summary);
         }
         return;
       }
@@ -8502,6 +10047,10 @@
     if (btnDeferRest) {
       btnDeferRest.addEventListener('click', () => {
         setGalMenuOpen(false);
+        if (gal.isMetaEgg) {
+          showToast('信号串线彩蛋无法锁定「留待休息」，听完就好啦~');
+          return;
+        }
         if (!gal.open || !gal.charId) return;
         const st = ensureChatTheaterState();
         const lockKey = gal.deferredKey || getLockKey(gal.charId, gal.actorKey);
@@ -8549,14 +10098,30 @@
 
     $('btn-mem').addEventListener('click', () => {
       setGalMenuOpen(false);
+      const roundInfo = getRoundInfo();
+      if (!roundInfo.memorizedActors) roundInfo.memorizedActors = new Set();
+      if (gal.memorySaved) {
+        const cleared = clearLoungeMemoryFromChat();
+        gal.memorySaved = false;
+        roundInfo.memorizedActors.delete(gal.actorKey);
+        updateMemoryButtonUI();
+        showToast(cleared ? '已取消记入记忆（已清除聊天变量 aigirls_lounge_last_event）' : '已取消记入记忆');
+        return;
+      }
       const ch = CHARACTERS[gal.charId];
       const room = ROOM_DEFS[gal.roomId];
       const tail = gal.history.slice(-2).map((h) => `${h.who}:${h.text}`).join(' / ').slice(0, 140);
-      const summary = `在${room?.name || '云端茶话会'}与${ch?.name || 'AI娘'}闲聊互动：${tail}`;
-      if (saveLoungeMemoryToChat(summary)) {
-        showToast('已写入聊天变量 aigirls_lounge_last_event');
+      const summary = gal.isMetaEgg
+        ? `在茶话客厅撞见了未上线候补 AI 娘信号串线彩蛋：${tail}`
+        : `在${room?.name || '云端茶话会'}与${ch?.name || 'AI娘'}闲聊互动：${tail}`;
+      const saved = saveLoungeMemoryToChat(summary);
+      gal.memorySaved = true;
+      roundInfo.memorizedActors.add(gal.actorKey);
+      updateMemoryButtonUI();
+      if (saved) {
+        showToast('已写入聊天变量 aigirls_lounge_last_event（再次点击可取消）');
       } else {
-        showToast('预览模式下未连接酒馆聊天变量（在酒馆内可写入记忆）');
+        showToast('预览模式已模拟记入记忆（再次点击可取消；在酒馆内会写入聊天变量）');
       }
     });
 
@@ -8772,18 +10337,27 @@
       hintEl.textContent = `每 ${n} 楼刷新一次（中间楼层保留当前站位与剧场，暂停尾块注入以省 Token${extra}）`;
     }
 
+    function detectCdnPresetFromUrl(url) {
+      const s = String(url || '').trim();
+      if (!s) return 'raw';
+      if (s.startsWith('https://ghfast.top/')) return 'ghfast';
+      if (s.startsWith('https://gh-proxy.com/')) return 'ghproxy';
+      if (s === DEFAULT_SFW_BASE) return 'raw';
+      return '';
+    }
+
     function fillSettingsForm() {
       $('cfg-assetMode').value = config.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-      $('cfg-cdnPreset').value = '';
+      $('cfg-cdnPreset').value = detectCdnPresetFromUrl(config.sfwBaseUrl);
       $('cfg-sfwBaseUrl').value = config.sfwBaseUrl || DEFAULT_SFW_BASE;
       $('cfg-enableDlc').checked = Boolean(config.enableDlc);
       $('cfg-dlcBaseUrl').value = config.dlcBaseUrl || DEFAULT_DLC_BASE;
       if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = config.enableAssetCache !== false;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
+      if ($('cfg-enableMetaEgg')) $('cfg-enableMetaEgg').checked = config.enableMetaEgg !== false;
       const refreshFloors = sanitizeRefreshEveryFloors(config.refreshEveryFloors);
       if ($('cfg-refreshEveryFloors')) $('cfg-refreshEveryFloors').value = String(refreshFloors);
       updateRefreshEveryFloorsHint(refreshFloors);
-      $('cfg-guardTension').checked = config.guardTension !== false;
       if ($('cfg-forceLandscape')) $('cfg-forceLandscape').checked = config.forceLandscape !== false;
       if ($('cfg-bgmEnabled')) $('cfg-bgmEnabled').checked = config.bgmEnabled !== false;
       if ($('cfg-bgmVolume')) $('cfg-bgmVolume').value = String(clampNum(config.bgmVolume, 0, 100, 42));
@@ -8910,11 +10484,23 @@
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
       config.contentRevision = cleanRev;
       if ($('cfg-enableAssetCache')) config.enableAssetCache = Boolean($('cfg-enableAssetCache').checked);
+      const prevMetaEgg = config.enableMetaEgg !== false;
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
+      if ($('cfg-enableMetaEgg')) config.enableMetaEgg = Boolean($('cfg-enableMetaEgg').checked);
+      if (!config.enableMetaEgg) {
+        const roundNow = getRoundInfo();
+        if (roundNow?.metaEgg) {
+          roundNow.metaEgg = { active: false, isFirstPreset: false, triggered: false, exitIntercepted: false, seed: roundNow.seed || '' };
+        }
+      } else if (!prevMetaEgg && !config.metaEggPresetDone) {
+        const roundNow = getRoundInfo();
+        if (roundNow) {
+          roundNow.metaEgg = rollMetaEggState(roundNow.seed || `re-enable-${Date.now()}`);
+        }
+      }
       if ($('cfg-refreshEveryFloors')) {
         config.refreshEveryFloors = sanitizeRefreshEveryFloors($('cfg-refreshEveryFloors').value);
       }
-      config.guardTension = Boolean($('cfg-guardTension').checked);
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
       if ($('cfg-bgmEnabled')) config.bgmEnabled = Boolean($('cfg-bgmEnabled').checked);
       if ($('cfg-bgmVolume')) config.bgmVolume = clampNum($('cfg-bgmVolume').value, 0, 100, 42);
@@ -9018,6 +10604,7 @@
       ['dialogBottom', 'px'],
       ['dialogMinHeight', 'px'],
       ['textSize', 'px'],
+      ['nameSize', 'px'],
       ['nameOpacity', '%'],
       ['btnOpacity', '%'],
       ['chromeOpacity', '%'],
@@ -9102,7 +10689,8 @@
     $('uie-bgmEnabled')?.addEventListener('change', (e) => {
       config.bgmEnabled = Boolean(e.target.checked);
       saveConfig(config);
-      bgm.syncRoom(currentRoomId);
+      if (gal.open && gal.isMetaEgg) bgm.syncSlot('meta_egg');
+      else bgm.syncRoom(currentRoomId);
     });
     $('uie-bgmVolume')?.addEventListener('input', (e) => {
       config.bgmVolume = clampNum(e.target.value, 0, 100, 42);
@@ -9128,7 +10716,7 @@
       applyUiTheme(config.uiTheme);
       syncUiEditorForm();
       onLayoutConfigChanged?.();
-      showToast('已恢复默认通透半透明界面');
+      showToast('已恢复默认「暮云星纱」界面样式');
     });
     $('btn-uie-export')?.addEventListener('click', async () => {
       const payload = JSON.stringify({ forceLandscape: config.forceLandscape, uiTheme: config.uiTheme }, null, 2);
@@ -9171,8 +10759,33 @@
       );
     });
 
+    $('btn-test-meta-egg')?.addEventListener('click', () => {
+      const roundInfo = getRoundInfo();
+      roundInfo.metaEgg = rollMetaEggState(`dev-force-${Date.now()}`, { force: true });
+      renderRoom('living_room', currentRoomId !== 'living_room');
+      showToast('已强制在茶话客厅刷新信号串线彩蛋（也可先点退出测试拦截）');
+    });
+
     if (onClose && $('btn-close')) {
-      $('btn-close').addEventListener('click', onClose);
+      $('btn-close').addEventListener('click', () => {
+        const roundInfo = getRoundInfo();
+        const me = roundInfo?.metaEgg;
+        if (me?.active && !me.triggered && !me.exitIntercepted) {
+          me.exitIntercepted = true;
+          const closeBtn = $('btn-close');
+          closeBtn.classList.remove('meta-intercept-shake');
+          void closeBtn.offsetWidth;
+          closeBtn.classList.add('meta-intercept-shake');
+          showToast('诶，先别关——客厅里好像多了个人，过去看看？');
+          if (currentRoomId !== 'living_room') {
+            renderRoom('living_room', true);
+          } else {
+            renderRoom('living_room', false);
+          }
+          return;
+        }
+        onClose();
+      });
     }
 
     const handleViewportResize = () => {
@@ -9205,13 +10818,20 @@
       },
       openUiEditor,
       onOpen: () => bgm.resumeOnOpen(),
-      onHide: () => bgm.pauseForHide(),
-      destroy: () => bgm.destroy(),
+      onHide: () => {
+        restoreMetaHostTitle();
+        bgm.pauseForHide();
+      },
+      destroy: () => {
+        restoreMetaHostTitle();
+        bgm.destroy();
+      },
       getDiagnostics: () => {
         const vv = view.visualViewport;
         const tbRect = elTextbox?.getBoundingClientRect?.();
         const { w, h, rotated } = getStageViewportSize();
         return {
+          scriptVersion: SCRIPT_VERSION,
           innerWidth: view.innerWidth,
           innerHeight: view.innerHeight,
           stageWidth: w,
@@ -9247,6 +10867,7 @@
     tensionReason: '',
     placements: rollPlacements('init-1', { pinGeminiInBedroom: true, preserveDeferred: true }),
     triggered: new Set(),
+    metaEgg: rollMetaEggState('init-1'),
   };
 
   function getRoundInfo() {
@@ -9300,18 +10921,62 @@
     if (!isDialoguePlayingFn()) flushPendingContentUpdate();
     roundCounter += 1;
     const seed = seedText || `manual-${roundCounter}-${Date.now()}`;
-    const placements = rollPlacements(seed, {
+    const rollSeed = opts.rollSeed || seed;
+    const placements = rollPlacements(rollSeed, {
       pinGeminiInBedroom: Boolean(opts.pinGeminiInBedroom),
       preserveDeferred: opts.preserveDeferred !== false,
     });
-    if (Array.isArray(opts.scenes)) applyScenesToPlacements(placements, opts.scenes);
+    if (!opts.skipScenePlacementOverride && Array.isArray(opts.scenes)) {
+      applyScenesToPlacements(placements, opts.scenes);
+    }
     currentRound = {
       seed,
       tense: Boolean(opts.tense),
       tensionReason: String(opts.tensionReason || ''),
       placements,
       triggered: new Set(),
+      metaEgg: rollMetaEggState(rollSeed, { force: Boolean(opts.forceMetaEgg) }),
     };
+  }
+
+  function isAllUnlockedSpotsSame(a, b) {
+    if (!a || !b) return false;
+    const keys = Object.keys(a).filter((cid) => !getDeferredLock(cid, cid));
+    if (!keys.length) return false;
+    return keys.every((cid) => {
+      const pa = a[cid];
+      const pb = b[cid];
+      return Boolean(pa && pb && pa.roomId === pb.roomId && (pa.encounterId || '') === (pb.encounterId || ''));
+    });
+  }
+
+  function getOrBuildNextTailTarget(opts = {}) {
+    const st = ensureChatTheaterState();
+    const genType = String(opts?.generationType || '').toLowerCase();
+    const isSwipe = genType === 'swipe' || genType === 'regenerate';
+    const { aiCount, latestAiId } = getChatAiTurnStats();
+    const deferredSig = Object.keys(st.deferredRest || {}).sort().join(',');
+    const slotKey = isSwipe
+      ? `swipe:${st.chatKey}:${latestAiId}:${roundCounter}:${Date.now()}`
+      : `next:${st.chatKey}:${st.lastFloorKey || 'init'}:ai-${aiCount + 1}`;
+    const existing = st.pendingTailTarget;
+    if (!isSwipe && existing && existing.slotKey === slotKey && existing.deferredSig === deferredSig && existing.placements) {
+      return existing.placements;
+    }
+    let nextSeed = slotKey;
+    let targetPlacements = rollPlacements(nextSeed, { pinGeminiInBedroom: false, preserveDeferred: true });
+    if (isAllUnlockedSpotsSame(targetPlacements, currentRound?.placements)) {
+      nextSeed = `${slotKey}:nudged`;
+      targetPlacements = rollPlacements(nextSeed, { pinGeminiInBedroom: false, preserveDeferred: true });
+    }
+    st.pendingTailTarget = {
+      slotKey,
+      seed: nextSeed,
+      deferredSig,
+      placements: targetPlacements,
+    };
+    saveTheaterState();
+    return targetPlacements;
   }
 
   function shouldInjectTailPromptForNextReply(opts = {}) {
@@ -9337,7 +11002,23 @@
     const uninjectPrompts = getHelper('uninjectPrompts');
     const ctx = getSTContext();
     const shouldInject = shouldInjectTailPromptForNextReply(opts);
-    const content = shouldInject ? buildTailPromptContent(placements || currentRound.placements) : '';
+    let content = '';
+    if (shouldInject) {
+      const targetPlacements = placements || getOrBuildNextTailTarget(opts);
+      const targetSeed = ensureChatTheaterState().pendingTailTarget?.seed || currentRound?.seed || '';
+      const targetMetaEgg = targetSeed && config?.metaEggPresetDone && config?.enableMetaEgg !== false
+        ? rollMetaEggState(targetSeed, { mode: 'followup' })
+        : { active: false };
+      content = buildTailPromptContent(targetPlacements, {
+        metaEggActive: Boolean(targetMetaEgg?.active && !targetMetaEgg.isFirstPreset),
+      });
+    } else {
+      const st = ensureChatTheaterState();
+      if (st.pendingTailTarget) {
+        st.pendingTailTarget = null;
+        saveTheaterState();
+      }
+    }
 
     if (shouldInject && content) {
       if (injectPrompts) {
@@ -9376,7 +11057,7 @@
       onStateChanged: () => ui?.refresh?.(),
     });
     Promise.all([refreshRuntimeManifests(false), refreshContentPacks({ force: false })]).then(() => ui?.refresh?.());
-    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, refreshRuntimeManifests, refreshContentPacks, flushPendingContentUpdate, ENGINE_API, getDiagnostics: () => ui?.getDiagnostics?.() || null, destroy: () => { ui?.destroy?.(); assetCache.revokeAll(); } };
+    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); ui?.goToRoom?.('living_room'); ui?.refresh?.(); return currentRound.metaEgg; }, refreshRuntimeManifests, refreshContentPacks, flushPendingContentUpdate, ENGINE_API, getDiagnostics: () => ui?.getDiagnostics?.() || null, destroy: () => { ui?.destroy?.(); assetCache.revokeAll(); } };
     return;
   }
 
@@ -9422,9 +11103,9 @@
     '  transform: scale(1.08) !important;',
     '  box-shadow: 0 14px 32px rgba(10, 12, 28, 0.68), 0 0 18px rgba(196, 181, 253, 0.55) !important;',
     '}',
-    `#${FAB_ID}.docked:not(.dragging) { opacity: 0.58; }`,
-    `#${FAB_ID}.docked.side-right:not(.dragging) { transform: translate3d(38%, 0, 0); }`,
-    `#${FAB_ID}.docked.side-left:not(.dragging) { transform: translate3d(-38%, 0, 0); }`,
+    `#${FAB_ID}.docked:not(.dragging) { opacity: 0.34; }`,
+    `#${FAB_ID}.docked.side-right:not(.dragging) { transform: translate3d(62%, 0, 0); }`,
+    `#${FAB_ID}.docked.side-left:not(.dragging) { transform: translate3d(-62%, 0, 0); }`,
     `#${FAB_ID}.docked:hover:not(.dragging) { opacity: 1; transform: translate3d(0, 0, 0) scale(1.04); }`,
     `#${FAB_ID}.tense {`,
     '  box-shadow: 0 8px 22px rgba(32, 10, 16, 0.6), 0 0 0 2px rgba(248, 113, 113, 0.78) !important;',
@@ -9548,7 +11229,7 @@
   function applyFabPosition(pos = config.fabPos) {
     const clean = sanitizeFabPos(pos);
     const { w, h, offsetTop, offsetLeft, size } = getHostViewport();
-    const edgeMargin = 10;
+    const edgeMargin = 8;
     const minY = offsetTop + 12;
     const maxY = Math.max(minY, offsetTop + h - size - 12);
     const x = clean.side === 'left' ? offsetLeft + edgeMargin : offsetLeft + w - size - edgeMargin;
@@ -9674,16 +11355,11 @@
     syncFabIcon();
     const actors = getActiveActors(currentRound.placements);
     const remain = actors.filter((a) => !currentRound.triggered.has(a.actorKey)).length;
-    const isTenseGuard = Boolean(currentRound.tense && config.guardTension);
     const deferredCount = Object.keys(ensureChatTheaterState().deferredRest || {}).length;
-    fab.classList.toggle('tense', isTenseGuard);
-    fab.classList.toggle('all-done', !isTenseGuard && remain === 0);
+    fab.classList.remove('tense');
+    fab.classList.toggle('all-done', remain === 0);
 
-    if (isTenseGuard) {
-      fabBadge.hidden = false;
-      fabBadge.className = 'lg-fab-badge tense';
-      fabBadge.textContent = '⚔️';
-    } else if (remain > 0) {
+    if (remain > 0) {
       fabBadge.hidden = false;
       fabBadge.className = 'lg-fab-badge';
       fabBadge.textContent = String(remain);
@@ -9702,8 +11378,7 @@
     }
 
     const titleParts = ['云端茶话会'];
-    if (isTenseGuard) titleParts.push('紧张待机');
-    else if (remain > 0) titleParts.push(`待互动 ${remain} 人`);
+    if (remain > 0) titleParts.push(`待互动 ${remain} 人`);
     else titleParts.push('本轮已互动');
     if (deferredCount > 0) titleParts.push(`留待休息 ${deferredCount} 段`);
     const label = `${titleParts.join(' · ')}（可拖动调整位置）`;
@@ -9808,6 +11483,10 @@
       updateFabBadge();
       syncTailPromptInjection();
     }
+    if (config?.enableMetaEgg !== false && !config?.metaEggPresetDone && !currentRound.metaEgg?.active) {
+      currentRound.metaEgg = rollMetaEggState(currentRound.seed || 'first-open', { force: true });
+      updateFabBadge();
+    }
     uiApi?.onOpen?.();
     uiApi?.refresh();
     refreshContentPacks({ force: false }).then((res) => {
@@ -9841,39 +11520,51 @@
   }
 
   let isGenerating = false;
+  let generatingStartedAt = 0;
 
   function isHostStreaming() {
-    if (isGenerating) return true;
     const ctx = getSTContext();
     const sp = ctx?.streamingProcessor;
-    return Boolean(sp && !sp.isFinished && !sp.isStopped);
+    if (sp && !sp.isFinished && !sp.isStopped) return true;
+    if (isGenerating) {
+      if (generatingStartedAt && (Date.now() - generatingStartedAt) > 180000) {
+        isGenerating = false;
+        generatingStartedAt = 0;
+        return false;
+      }
+      return true;
+    }
+    return false;
   }
 
   function checkLatestGeneration() {
-    hideTailBlocksInChatDom();
     if (isHostStreaming()) return;
+    hideTailBlocksInChatDom();
     const st = ensureChatTheaterState();
-    const msgs = readRecentMessages(3);
+    const msgs = readRecentMessages(5);
     const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
-    const tensionInfo = config.guardTension ? detectTensionState(msgs) : { tense: false, reason: '' };
 
     if (!latestAi) {
-      if (st.lastFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0) {
+      if (st.lastFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0 || st.metaScene || st.pendingTailTarget) {
         st.scenes = {};
+        st.metaScene = null;
         st.lastFloorKey = '';
+        st.lastPlacementSeed = '';
+        st.usedExpectedTarget = false;
+        st.pendingTailTarget = null;
         st.lastRefreshAiCount = 0;
         st.lastRefreshMsgId = -1;
-        st.tense = Boolean(tensionInfo.tense);
-        st.tensionReason = tensionInfo.reason || '';
+        st.tense = false;
+        st.tensionReason = '';
         saveTheaterState();
         rerollRound(`empty-${st.chatKey}`, {
           preserveDeferred: true,
-          tense: st.tense,
-          tensionReason: st.tensionReason,
+          tense: false,
+          tensionReason: '',
         });
       } else {
-        currentRound.tense = Boolean(tensionInfo.tense);
-        currentRound.tensionReason = tensionInfo.reason || '';
+        currentRound.tense = false;
+        currentRound.tensionReason = '';
       }
       syncTailPromptInjection();
       updateFabBadge();
@@ -9884,8 +11575,8 @@
     const swipeId = readLatestSwipeId(latestAi.id);
     const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
     const parsed = parseTailTheaterBlock(latestAi.text);
-    const isTense = Boolean(tensionInfo.tense || (config.guardTension && parsed.tension));
-    const tensionReason = tensionInfo.reason || (parsed.tension ? '主回复标记为紧张场景' : '');
+    const isTense = false;
+    const tensionReason = '';
     const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
     const { aiCount } = getChatAiTurnStats(latestAi);
     const lastCount = Number.isFinite(st.lastRefreshAiCount) ? st.lastRefreshAiCount : 0;
@@ -9903,13 +11594,20 @@
 
       if (shouldRefresh) {
         didRefresh = true;
-        // 新回复到达设定刷新楼层或切换当前刷新楼层的 swipe：更新非锁定角色的尾块缓存，绝不覆盖「留待休息」段落
+        // 新回复到达设定刷新楼层或切换当前刷新楼层的 swipe：优先采用为本轮预先下发给模型的预期站位，避免旧站位 @scene 把 4 人拖回原地；无预期目标时（如首次加载旧存档）兼容使用尾块站位
+        const expectedTarget = st.pendingTailTarget && st.pendingTailTarget.seed ? st.pendingTailTarget : null;
+        const rollSeed = expectedTarget ? expectedTarget.seed : floorKey;
+        const usedExpected = Boolean(expectedTarget);
         const nextScenes = {};
         for (const sc of parsed.scenes) {
           nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
         }
         st.scenes = nextScenes;
+        st.metaScene = parsed.metaScene ? { ...parsed.metaScene, chatKey: st.chatKey, floorKey } : null;
         st.lastFloorKey = floorKey;
+        st.lastPlacementSeed = rollSeed;
+        st.usedExpectedTarget = usedExpected;
+        st.pendingTailTarget = null;
         st.lastRefreshAiCount = aiCount;
         st.lastRefreshMsgId = latestAi.id;
         st.tense = isTense;
@@ -9917,6 +11615,8 @@
         saveTheaterState();
 
         rerollRound(floorKey, {
+          rollSeed,
+          skipScenePlacementOverride: usedExpected,
           preserveDeferred: true,
           scenes: Object.values(nextScenes),
           tense: isTense,
@@ -9928,6 +11628,8 @@
         currentRound.tensionReason = tensionReason;
         if (st.lastFloorKey && currentRound.seed !== st.lastFloorKey && !String(currentRound.seed || '').startsWith('manual-')) {
           rerollRound(st.lastFloorKey, {
+            rollSeed: st.lastPlacementSeed || st.lastFloorKey,
+            skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
             preserveDeferred: true,
             scenes: Object.values(st.scenes || {}),
             tense: isTense,
@@ -9952,9 +11654,15 @@
           }
         }
       }
+      if (parsed.metaScene && !st.metaScene) {
+        st.metaScene = { ...parsed.metaScene, chatKey: st.chatKey, floorKey };
+        changed = true;
+      }
       if (changed) saveTheaterState();
       if (currentRound.seed !== floorKey && !String(currentRound.seed || '').startsWith('manual-')) {
         rerollRound(floorKey, {
+          rollSeed: st.lastPlacementSeed || floorKey,
+          skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
           preserveDeferred: true,
           scenes: Object.values(st.scenes || {}),
           tense: isTense,
@@ -9973,13 +11681,71 @@
   let observer = null;
   if (chatEl && typeof HOST_WIN.MutationObserver === 'function') {
     observer = new HOST_WIN.MutationObserver(() => {
-      hideTailBlocksInChatDom();
       if (isHostStreaming()) return;
+      hideTailBlocksInChatDom();
       clearTimeout(observeTimer);
       observeTimer = setTimeout(checkLatestGeneration, 700);
     });
     observer.observe(chatEl, { childList: true, subtree: true });
   }
+
+  let instanceDestroyed = false;
+  const hostLifecycleCleanups = [];
+  const destroyInstance = () => {
+    if (instanceDestroyed) return;
+    instanceDestroyed = true;
+    observer?.disconnect();
+    clearTimeout(observeTimer);
+    clearTimeout(fabDockTimer);
+    for (const s of eventStops) { try { s.stop(); } catch {} }
+    for (const fn of hostLifecycleCleanups.splice(0)) { try { fn(); } catch {} }
+    uiApi?.destroy?.();
+    assetCache.revokeAll();
+    const uninjectPrompts = getHelper('uninjectPrompts');
+    try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
+    try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
+    HOST_WIN.removeEventListener('pointermove', onFabPointerMove);
+    HOST_WIN.removeEventListener('pointerup', finishFabDrag);
+    HOST_WIN.removeEventListener('pointercancel', finishFabDrag);
+    HOST_WIN.removeEventListener('resize', handleHostViewportChange);
+    HOST_WIN.removeEventListener('orientationchange', handleHostViewportChange);
+    HOST_WIN.visualViewport?.removeEventListener?.('resize', handleHostViewportChange);
+    fab.remove();
+    frame?.remove();
+    hostStyle.remove();
+    if (HOST_WIN[INSTANCE_KEY]?.destroy === destroyInstance) {
+      try { delete HOST_WIN[INSTANCE_KEY]; } catch {}
+    }
+  };
+
+  if (typeof window?.addEventListener === 'function') {
+    const onSelfPageHide = () => destroyInstance();
+    window.addEventListener('pagehide', onSelfPageHide);
+    hostLifecycleCleanups.push(() => window.removeEventListener('pagehide', onSelfPageHide));
+  }
+
+  // 沿沙箱 iframe 祖先链监听移除（无 subtree 开销），防止脚本被停用或删卡时顶层 iframe 形成死遮罩
+  try {
+    const frameEl = window.frameElement;
+    const HostMO = HOST_WIN.MutationObserver;
+    if (frameEl && typeof HostMO === 'function') {
+      const ancestorObservers = [];
+      let curNode = frameEl.parentNode;
+      let hop = 0;
+      while (curNode && hop < 12) {
+        const obs = new HostMO(() => {
+          if (!frameEl.isConnected) destroyInstance();
+        });
+        obs.observe(curNode, { childList: true });
+        ancestorObservers.push(obs);
+        curNode = curNode.parentNode;
+        hop += 1;
+      }
+      hostLifecycleCleanups.push(() => {
+        for (const o of ancestorObservers) { try { o.disconnect(); } catch {} }
+      });
+    }
+  } catch {}
 
   const eventStops = [];
   const eventOnFn = getHelper('eventOn');
@@ -9992,17 +11758,33 @@
         if (ret && typeof ret.stop === 'function') eventStops.push(ret);
       } catch {}
     };
-    reg(tavernEvents.GENERATION_STARTED, () => { isGenerating = true; });
-    reg(tavernEvents.GENERATION_AFTER_COMMANDS, (genType) => syncTailPromptInjection(null, { generationType: genType }));
-    reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; checkLatestGeneration(); });
-    reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; checkLatestGeneration(); });
-    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; checkLatestGeneration(); });
+    const clearStaleGeneratingFlag = () => {
+      const sp = getSTContext()?.streamingProcessor;
+      if (!sp || sp.isFinished || sp.isStopped) {
+        isGenerating = false;
+        generatingStartedAt = 0;
+      }
+    };
+    reg(tavernEvents.GENERATION_STARTED, (_genType, _opts, dryRun) => {
+      if (dryRun) return;
+      isGenerating = true;
+      generatingStartedAt = Date.now();
+    });
+    reg(tavernEvents.GENERATION_AFTER_COMMANDS, (genType, _opts, dryRun) => {
+      if (dryRun) return;
+      syncTailPromptInjection(null, { generationType: genType });
+    });
+    reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
     reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
-    reg(tavernEvents.MESSAGE_SWIPED, () => checkLatestGeneration());
-    reg(tavernEvents.MESSAGE_DELETED, () => checkLatestGeneration());
+    reg(tavernEvents.MESSAGE_SWIPED, () => { clearStaleGeneratingFlag(); checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_DELETED, () => { clearStaleGeneratingFlag(); checkLatestGeneration(); });
+    reg(tavernEvents.APP_READY, () => checkLatestGeneration());
     reg(tavernEvents.MORE_MESSAGES_LOADED, () => hideTailBlocksInChatDom());
     reg(tavernEvents.CHAT_CHANGED, () => {
       isGenerating = false;
+      generatingStartedAt = 0;
       ensureChatTheaterState();
       rerollRound(`chat-${getCurrentChatKey()}`, { preserveDeferred: true });
       checkLatestGeneration();
@@ -10021,11 +11803,13 @@
     open: openLounge,
     close: closeLounge,
     reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
+    spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); uiApi?.goToRoom?.('living_room'); uiApi?.refresh?.(); return currentRound.metaEgg; },
     refreshRuntimeManifests,
     refreshContentPacks,
     flushPendingContentUpdate,
     ENGINE_API,
-    getState: () => ({ config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState, runtimeContentState }),
+    SCRIPT_VERSION,
+    getState: () => ({ version: SCRIPT_VERSION, config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState, runtimeContentState }),
     getDiagnostics: () => ({
       hostInnerWidth: HOST_WIN.innerWidth,
       hostInnerHeight: HOST_WIN.innerHeight,
@@ -10034,26 +11818,7 @@
         : null,
       iframe: uiApi?.getDiagnostics?.() || null,
     }),
-    destroy: () => {
-      observer?.disconnect();
-      clearTimeout(observeTimer);
-      clearTimeout(fabDockTimer);
-      for (const s of eventStops) { try { s.stop(); } catch {} }
-      uiApi?.destroy?.();
-      assetCache.revokeAll();
-      const uninjectPrompts = getHelper('uninjectPrompts');
-      try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
-      try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
-      HOST_WIN.removeEventListener('pointermove', onFabPointerMove);
-      HOST_WIN.removeEventListener('pointerup', finishFabDrag);
-      HOST_WIN.removeEventListener('pointercancel', finishFabDrag);
-      HOST_WIN.removeEventListener('resize', handleHostViewportChange);
-      HOST_WIN.removeEventListener('orientationchange', handleHostViewportChange);
-      HOST_WIN.visualViewport?.removeEventListener?.('resize', handleHostViewportChange);
-      fab.remove();
-      frame?.remove();
-      hostStyle.remove();
-    },
+    destroy: destroyInstance,
   };
-  console.log('[云端茶话会] 公寓 Galgame 脚本已启动（运行时清单 + 92张半身 + 主回复尾块缓存版）');
+  console.log(`[云端茶话会] 公寓 Galgame 脚本已启动（v${SCRIPT_VERSION}｜运行时清单 + 92张半身 + 主回复尾块缓存版）`);
 })();

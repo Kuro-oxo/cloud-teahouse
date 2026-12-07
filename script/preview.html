@@ -8,17 +8,15 @@
 <body>
   <script>
     window.__AIGIRLS_LOUNGE_PREVIEW__ = true;
-    try {
-      const k = 'aigirls_lounge_galgame_cfg_v2';
-      if (!localStorage.getItem(k)) {
-        localStorage.setItem(k, JSON.stringify({
-          assetMode: 'remote',
-          sfwBaseUrl: '../',
-          enableDlc: false
-        }));
-      }
-    } catch {}
+    window.__AIGIRLS_LOUNGE_PREVIEW_OPTIONS__ = {
+      developer: true,
+      storageKey: 'aigirls_lounge_repo_preview_v1',
+      assetBase: '../',
+      dlcAssetBase: '../../cloud-teahouse-dlc/',
+    };
+    const s = document.createElement('script');
+    s.src = './lounge-galgame.js?v=' + Date.now();
+    document.body.append(s);
   </script>
-  <script src="./lounge-galgame.js"></script>
 </body>
 </html>
