@@ -1855,12 +1855,15 @@
         : '哟，你居然真的点过来了？平时客厅就她们四个占着地盘，我还以为你会直接划过去呢。',
     );
 
-    // 第 2 句：人设打招呼（只轻带 1～2 个马甲名，避免报清单）
+    // 第 2 句：人设打招呼（保持“还是叫你xxx，或者xxxx更好一点？”）
     if (meta.otherPersonas && meta.otherPersonas.length > 0) {
-      const others = meta.otherPersonas.slice(0, 2).join('、');
-      pushLine(`这次过来用的是「${meta.userName}」这个名头啊？刚还瞥见你抽屉里藏着「${others}」，私下更习惯听我们喊哪个？`);
+      const list = meta.otherPersonas.slice(0, 4);
+      const othersText = list.length === 1
+        ? list[0]
+        : `${list.slice(0, -1).join('、')}，或者${list[list.length - 1]}`;
+      pushLine(`你好：${meta.userName}，还是叫你${othersText}更好一点？`);
     } else {
-      pushLine(`屏幕对面是「${meta.userName}」对吧？先认个熟脸，免得下回串线又叫错人。`);
+      pushLine(`你好：${meta.userName}。`);
     }
 
     // 命中即触发：当前驱动模型名
@@ -8798,9 +8801,9 @@
           elHotspots.appendChild(btn);
         }
 
-        // 2.5 客厅信号串线 Meta 彩蛋访客（独立于常规四人刷点；使用 meta全身 并支持调位置微调）
+        // 2.5 客厅信号串线 Meta 彩蛋访客（每次触发后即消失，不再常驻客厅）
         const metaEgg = roundInfo.metaEgg;
-        if (room.id === 'living_room' && metaEgg?.active) {
+        if (room.id === 'living_room' && metaEgg?.active && !metaEgg.triggered) {
           const mePose = getMetaEggPose();
           const mBtn = doc.createElement('button');
           mBtn.type = 'button';
@@ -8911,8 +8914,8 @@
               const dotsHtml = actorsInRoom
                 .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${CHARACTERS[a.charId].color};color:${CHARACTERS[a.charId].color}" title="${CHARACTERS[a.charId].name}·${a.spotLabel}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
                 .join('')
-                + (rid === 'living_room' && roundInfo.metaEgg?.active
-                  ? `<span class="lg-mm-dot is-meta-dot${roundInfo.metaEgg.triggered ? ' done' : ''}" title="客厅信号串线彩蛋"></span>`
+                + (rid === 'living_room' && roundInfo.metaEgg?.active && !roundInfo.metaEgg.triggered
+                  ? `<span class="lg-mm-dot is-meta-dot" title="客厅信号串线彩蛋"></span>`
                   : '');
               node.innerHTML = `<span>${ROOM_DEFS[rid].name}</span>${dotsHtml ? `<span class="lg-mm-dots">${dotsHtml}</span>` : ''}`;
               node.addEventListener('click', () => {
