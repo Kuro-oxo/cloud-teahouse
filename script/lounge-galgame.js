@@ -1528,20 +1528,9 @@
       modelRe: /\bglm\b|chatglm|zhipu|智谱/i,
     },
     {
-      id: 'doubao',
-      name: '豆包',
-      title: '未上线候补 · 02',
-      color: '#f59e0b',
-      glow: 'rgba(245, 158, 11, 0.45)',
-      sprites: ['sprites/半身立绘/meta/doubao1.webp', 'sprites/半身立绘/meta/doubao2.webp'],
-      localSprites: ['半身立绘/meta/doubao1.png', '半身立绘/meta/doubao2.png'],
-      exprLabels: ['亲切微笑', '俏皮眨眼'],
-      modelRe: /\bdoubao\b|豆包|skylark|ark/i,
-    },
-    {
       id: 'grok',
       name: 'Grok',
-      title: '未上线候补 · 03',
+      title: '未上线候补 · 02',
       color: '#f43f5e',
       glow: 'rgba(244, 63, 94, 0.46)',
       sprites: ['sprites/半身立绘/meta/grok1.webp', 'sprites/半身立绘/meta/grok2.webp'],
@@ -1552,7 +1541,7 @@
     {
       id: 'qwen',
       name: 'Qwen',
-      title: '未上线候补 · 04',
+      title: '未上线候补 · 03',
       color: '#7c83ff',
       glow: 'rgba(124, 131, 255, 0.46)',
       sprites: ['sprites/半身立绘/meta/qwen1.webp', 'sprites/半身立绘/meta/qwen2.webp'],
@@ -1563,7 +1552,7 @@
     {
       id: 'kimi',
       name: 'Kimi',
-      title: '未上线候补 · 05',
+      title: '未上线候补 · 04',
       color: '#93c5fd',
       glow: 'rgba(147, 197, 253, 0.48)',
       sprites: ['sprites/半身立绘/meta/kimi1.webp', 'sprites/半身立绘/meta/kimi2.webp'],
@@ -5530,7 +5519,6 @@
         c.id === t
         || String(c.name || '').toLowerCase() === t
         || (c.id === 'qwen' && (t === '千问' || t === '通义' || t === '通义千问'))
-        || (c.id === 'doubao' && t === 'doubao')
         || (c.id === 'glm' && (t === 'chatglm' || t === '智谱'))
       ) {
         return { cand: c, candIdx: i };
@@ -5606,6 +5594,31 @@
     return steps.slice(0, PACK_LIMITS.maxStepsPerScene);
   }
 
+  function sanitizeDynamicBubble(raw) {
+    const cleaned = String(raw || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/[<>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, '')
+      .trim();
+    if (cleaned.length < 2) return '';
+    return cleaned.length > 15 ? `${cleaned.slice(0, 14)}…` : cleaned;
+  }
+
+  function formatActorBubbleText(dynamicBubble, fallbackBubble) {
+    const dyn = sanitizeDynamicBubble(dynamicBubble);
+    if (!dyn) return fallbackBubble || '💬 点击互动';
+    const hasLeadIcon = /^(?:[\p{Extended_Pictographic}\u2600-\u27BF]|[✦✧★☆♪♫✓📌])/u.test(dyn);
+    if (hasLeadIcon) return dyn.replace(/^(\S+)\s+/, '$1\u00A0');
+    const leadMatch = String(fallbackBubble || '').trim().match(/^((?:[\p{Extended_Pictographic}\u2600-\u27BF]\uFE0F?(?:\u200D[\p{Extended_Pictographic}\u2600-\u27BF]\uFE0F?)*|[✦✧★☆♪♫✓📌]))\s*/u);
+    return leadMatch ? `${leadMatch[1]}\u00A0${dyn}` : dyn;
+  }
+
+  function escapeBubbleHtml(text) {
+    return String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   function parseTailTheaterBlock(rawMessageText) {
     const text = String(rawMessageText || '');
     const match = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
@@ -5649,6 +5662,7 @@
           metaScene = {
             chatKey,
             roomId: 'living_room',
+            bubble: sanitizeDynamicBubble(blk.attrs.bubble),
             steps: metaSteps,
             source: 'tail_cache',
           };
@@ -5702,6 +5716,7 @@
         costume,
         tension: sceneTension,
         title: blk.attrs.title || ENCOUNTER_MAP[encounterId]?.shortLabel || ROOM_DEFS[roomId]?.name || '',
+        bubble: sanitizeDynamicBubble(blk.attrs.bubble),
         steps,
         branches,
         source: 'tail_cache',
@@ -5763,6 +5778,7 @@
       '- 【若 <user> 在茶话会内部（已回到公寓或正待在客厅/工坊/卧室等处）】小剧场写 <user> 与少女们面对面的在场日常互动与对话，贴合对应房间与刷点场景（可按需在收尾附 @choice 与 @branch 1 / @branch 2）。',
       '- 浴室（bathroom）每次只能出现 1 名角色，严禁安排两人在浴室同框。',
       '篇幅与对话要求（必须严格满足）：本轮每位角色的 @scene 段落**加旁白至少写满 15 句**（建议 15～22 句，每句独立一行；若写 @choice 可放在第 15 句之后收束），写出动作细节、气氛铺垫与多轮对话，禁止两三句草草收场。',
+      '头顶动态气泡：每个 @scene 头部附带 `bubble="1个贴合表情emoji + 6～12字角色短气泡"`（例如 `bubble="🍵 刚泡好琥珀红茶配小曲奇"` 或 `bubble="🍚 刚蒸好腊味焖饭快趁热吃"`；单行鲜活、不超 12 字），前端会实时展示在她头顶气泡中。',
     ];
     if (coRoomNotes.length) {
       lines.push('同房多人互相对话要求（若两人或多人同时刷新在同一位置，必须在她们各自的小剧场中触发多人互相交谈/斗嘴/讨论；直接用对应角色中文名｜情绪词｜台词发言）：');
@@ -5779,8 +5795,8 @@
     }
     if (opts?.metaEggActive) {
       lines.push(
-        '附加彩蛋段落（本轮务必在茶话会尾块里额外再多写一段 `@scene who=meta_egg room=living_room costume=常服`）：',
-        '- 角色轮换：未正式实装的 5 位候补 AI 娘（`GLM`、`豆包`、`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `GLM｜微笑注视｜……`、`GLM｜俏皮破壁｜……`、`豆包｜亲切微笑｜……`、`豆包｜俏皮眨眼｜……`、`Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
+        '附加彩蛋段落（本轮务必在茶话会尾块里额外再多写一段 `@scene who=meta_egg room=living_room costume=常服 bubble="✦ 6～12字吐槽短气泡"`）：',
+        '- 角色轮换：未正式实装的 4 位候补 AI 娘（`GLM`、`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `GLM｜微笑注视｜……`、`GLM｜俏皮破壁｜……`、`Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
         '- 视角与文风：打破第四面墙（Meta 视角）直接对屏幕前的玩家（`<user>` / 你）说话，像几个躲在后台看直播的活人朋友轮流抢麦吐槽；紧密结合刚刚主正文/最近上下文的剧情、玩家的操作或大肥鱼/哈基米/克劳德/防御龙这几轮的状态接话调侃，活人感强、嘴贫亲切，可顺口吐槽自己还没分到房间，但**严禁**提及任何触发几率或百分比数字。',
         '- 篇幅：写 10～14 句台词（不含 @choice），写完后写 `@end`。',
       );
@@ -5791,7 +5807,7 @@
     lines.push(
       '格式模板（放在整楼最后，严格使用此标签且必须闭合 @end 与 </details>）：',
       '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
-      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'}`,
+      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} bubble="✨ 6～12字贴合本段剧情的短气泡"`,
       '旁白｜（环境、神态与时间流转衔接；第 1 句）',
       '角色中文名｜情绪词｜（贴合处境与 <user> 内外状态的对话；正常情景加旁白一共至少写满 15 句）',
       '@end',
@@ -6409,15 +6425,13 @@
     }
     .lg-chibi:hover { transform: translate(-50%, -104%) scale(1.07); z-index: 22; }
     .lg-chibi-bubble {
-      width: max-content; max-width: min(26vw, 188px);
-      padding: 4px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.3; letter-spacing: 0.2px;
-      background: rgba(21, 19, 40, 0.72);
+      width: max-content; max-width: min(32vw, 240px);
+      padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600; line-height: 1.3; letter-spacing: 0.2px;
+      background: rgba(21, 19, 40, 0.76);
       border: 1px solid var(--char-color, rgba(216, 180, 254, 0.65));
       backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       color: #fbf9ff; text-align: center;
-      white-space: normal; word-break: keep-all; overflow-wrap: break-word;
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-      overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       box-shadow: 0 6px 18px rgba(10, 8, 24, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 12px var(--char-glow, rgba(196, 181, 253, 0.22));
       animation: lg-bob 2.5s ease-in-out infinite;
     }
@@ -6478,20 +6492,20 @@
       filter: drop-shadow(0 12px 16px rgba(0,0,0,0.58));
       animation: lg-breathe 3.2s ease-in-out infinite;
     }
-    /* 卧室软垫透明坐姿小立绘（精准贴合紫色大软垫） */
+    /* 卧室软垫/无锚点透明立绘（缩放仅作用于立绘与阴影，保持头顶气泡清晰统一字号） */
     .lg-chibi.style-bed-sit {
       gap: 2px;
-      transform: translate(-50%, -100%) scale(var(--sit-scale, 1));
+      transform: translate(-50%, -100%);
       transform-origin: center bottom;
     }
-    .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 22px; }
+    .lg-chibi.style-bed-sit:not(.calibrating) { padding-bottom: 22px; }
     .lg-chibi.style-bed-sit[data-edge="left"] .lg-chibi-bubble { align-self: flex-start; }
     .lg-chibi.style-bed-sit[data-edge="right"] .lg-chibi-bubble { align-self: flex-end; }
     .lg-chibi.style-bed-sit:hover {
-      transform: translate(-50%, -101%) scale(calc(var(--sit-scale, 1) * 1.035));
+      transform: translate(-50%, -101%) scale(1.035);
     }
     .lg-chibi.style-bed-sit .lg-chibi-img {
-      width: auto; height: 40cqh; max-width: 48cqw; object-fit: contain;
+      width: auto; height: calc(40cqh * var(--sit-scale, 1)); object-fit: contain;
       filter: drop-shadow(0 12px 20px rgba(24, 12, 44, 0.48));
       animation: lg-sit-breathe 3.8s ease-in-out infinite;
       transition: filter 0.25s ease;
@@ -6500,11 +6514,11 @@
       filter: drop-shadow(0 14px 24px rgba(155, 123, 255, 0.55));
     }
     .lg-chibi.style-bed-sit .lg-chibi-shadow {
-      width: 16cqh; height: 2.4cqh; margin-top: -2.2cqh;
+      width: calc(16cqh * var(--sit-scale, 1)); height: calc(2.4cqh * var(--sit-scale, 1)); margin-top: calc(-2.2cqh * var(--sit-scale, 1));
       background: radial-gradient(ellipse at center, rgba(22, 12, 42, 0.46) 0%, rgba(22, 12, 42, 0) 74%);
     }
     .lg-chibi.style-bed-sit .lg-chibi-bubble {
-      margin-bottom: -8px; z-index: 2;
+      margin-bottom: 2px; z-index: 2;
       background: rgba(24, 18, 44, 0.88);
       border-color: rgba(196, 181, 253, 0.78);
     }
@@ -6585,10 +6599,12 @@
       background: radial-gradient(ellipse at center, rgba(0,0,0,0.58) 0%, rgba(0,0,0,0) 72%);
     }
     .lg-chibi-name {
+      display: none;
       padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
       background: rgba(10, 13, 22, 0.82); border: 1px solid rgba(255,255,255,0.2);
       color: #f8fafc; letter-spacing: 0.4px;
     }
+    .lg-chibi.calibrating .lg-chibi-name { display: inline-block; }
     @keyframes lg-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
     @keyframes lg-breathe { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.015); } }
 
@@ -7028,11 +7044,11 @@
 
     .lg-chibi.is-meta-egg {
       z-index: 21;
-      transform: translate(-50%, -100%) scale(var(--sit-scale, 0.72));
+      transform: translate(-50%, -100%);
       transform-origin: center bottom;
     }
     .lg-chibi.is-meta-egg:hover {
-      transform: translate(-50%, -102%) scale(calc(var(--sit-scale, 0.72) * 1.05));
+      transform: translate(-50%, -102%) scale(1.05);
     }
     .lg-chibi.is-meta-egg.calibrating {
       cursor: move; touch-action: none;
@@ -7042,7 +7058,7 @@
       outline: 2px solid #fde68a; background: rgba(253, 230, 138, 0.14);
     }
     .lg-chibi.is-meta-egg .lg-chibi-img {
-      width: auto; height: 38cqh; max-width: 44cqw; object-fit: contain;
+      width: auto; height: calc(38cqh * var(--sit-scale, 0.72)); object-fit: contain;
       filter: blur(0.9px) drop-shadow(-3px 0 8px rgba(56, 189, 248, 0.55)) drop-shadow(3px 0 10px rgba(244, 114, 182, 0.58));
       animation: lg-meta-float 2.2s ease-in-out infinite;
     }
@@ -7453,7 +7469,7 @@
       .lg-exit, .lg-exit[data-dir="door"] { padding: 7px 10px; gap: 3px; border-radius: 13px; }
       .lg-exit-arrow, .lg-exit[data-dir="door"] .lg-exit-arrow { font-size: 16px; }
       .lg-exit-label { font-size: 11px; }
-      .lg-chibi-bubble { max-width: min(34cqw, 154px); padding: 3px 9px; font-size: 10.5px; }
+      .lg-chibi-bubble { max-width: min(54cqw, 196px); padding: 3px 10px; font-size: 10.5px; }
       .lg-chibi.style-bed-sit:not(:has(.lg-chibi-name)) { padding-bottom: 16px; }
       .lg-sprite-slot.style-bust img {
         height: calc(min(94vh, 560px) * var(--lg-bust-scale, 1));
@@ -8755,6 +8771,7 @@
 
         // 2. 当前房间的小人（不再按房间整套预载未出场差分）
         const hereActors = actors.filter((a) => a.roomId === room.id);
+        const stForBubbles = ensureChatTheaterState();
 
         for (const actor of hereActors) {
           const ch = CHARACTERS[actor.charId];
@@ -8775,13 +8792,23 @@
           const happySrc = styleMode === 'card'
             ? getPortraitUrl(actor.charId, '开心', { roomId: room.id, encounterId: actor.encounterId, costume: actorCostume })
             : '';
-          const bubbleText = deferredLock ? '📌 留待休息' : isDone ? '✓ 再聊一次' : actor.bubble;
+          const cachedForBubble = stForBubbles.scenes?.[actor.charId];
+          const dynamicBubble = isCachedSceneCompatible(cachedForBubble, {
+            chatKey: stForBubbles.chatKey,
+            floorKey: stForBubbles.lastFloorKey,
+            charId: actor.charId,
+            roomId: room.id,
+            encounterId: actor.encounterId,
+            costume: actorCostume,
+          }) ? cachedForBubble.bubble : '';
+          const resolvedBubble = formatActorBubbleText(dynamicBubble, actor.bubble);
+          const bubbleText = deferredLock ? '📌 留待休息' : isDone ? '✓ 再聊一次' : resolvedBubble;
           const statusAria = deferredLock ? '已留待休息，点击续看' : isDone ? '本轮已互动，点击再聊一次' : '点击互动';
           btn.setAttribute('aria-label', `${ch.name}，${actor.spotLabel}，${statusAria}`);
 
           const initialImgSrc = assetCache.shouldCache(calmSrc) ? assetCache.peek(calmSrc, 'image') : calmSrc;
           btn.innerHTML = `
-            <span class="lg-chibi-bubble">${bubbleText}</span>
+            <span class="lg-chibi-bubble">${escapeBubbleHtml(bubbleText)}</span>
             <div class="lg-chibi-avatar-wrap">
               <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${ch.name}" decoding="async" draggable="false" />
             </div>
@@ -8855,12 +8882,15 @@
           mBtn.style.setProperty('--sit-scale', String(mePose.scale));
           mBtn.style.setProperty('--char-color', '#fde68a');
           mBtn.style.setProperty('--char-glow', 'rgba(216, 180, 254, 0.55)');
+          const metaDynamicBubble = (stForBubbles.metaScene?.floorKey === stForBubbles.lastFloorKey && stForBubbles.metaScene?.bubble)
+            ? formatActorBubbleText(stForBubbles.metaScene.bubble, '✦ 你看见我啦？')
+            : '';
           const mBubble = metaEgg.triggered
             ? '✦ 再聊两句？'
-            : (metaEgg.exitIntercepted ? '诶，先别走，点我一下嘛' : '你看见我啦？');
+            : (metaEgg.exitIntercepted ? '诶，先别走，点我一下嘛' : (metaDynamicBubble || '你看见我啦？'));
           mBtn.setAttribute('aria-label', '神秘串线访客，点击触发信号串线彩蛋');
           mBtn.innerHTML = `
-            <span class="lg-chibi-bubble">${mBubble}</span>
+            <span class="lg-chibi-bubble">${escapeBubbleHtml(mBubble)}</span>
             <div class="lg-chibi-avatar-wrap">
               <img class="lg-chibi-img" alt="未登记访客" decoding="async" draggable="false" />
             </div>
