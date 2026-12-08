@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "packId": "cloud-teahouse",
+  "revision": "r0002",
+  "minEngineApi": 1,
+  "description": "云端茶话会热更新 r0002：在 r0001 基线基础上，新增大肥鱼浴室厕所如厕刷点（ds_using_toilet）。",
+  "assets": [
+    {
+      "id": "cg_tea_afternoon",
+      "kind": "cg",
+      "path": "rooms/客厅.webp",
+      "size": 1461736
+    },
+    {
+      "id": "cl_normal_calm",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/平静.webp",
+      "size": 167580
+    },
+    {
+      "id": "cl_normal_happy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/开心.webp",
+      "size": 177544
+    },
+    {
+      "id": "cl_normal_shy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/害羞.webp",
+      "size": 163490
+    },
+    {
+      "id": "cl_normal_confused",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/疑惑.webp",
+      "size": 169862
+    },
+    {
+      "id": "ds_using_toilet_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/ds/肥鱼如厕.webp",
+      "size": 126766
+    }
+  ],
+  "cgs": [
+    {
+      "id": "tea_afternoon",
+      "assetId": "cg_tea_afternoon",
+      "title": "午后茶香 · 云端客厅"
+    }
+  ],
+  "encounters": [
+    {
+      "id": "ds_using_toilet",
+      "charId": "deepseek",
+      "roomId": "bathroom",
+      "costume": "常服",
+      "spriteAssetId": "ds_using_toilet_sprite",
+      "shortLabel": "肥鱼如厕",
+      "title": "卫浴间 · 正在马桶上如厕",
+      "bubble": "🚽 门、门锁好了吧…",
+      "x": 11.4,
+      "y": 97.6,
+      "scale": 1.06
+    }
+  ],
+  "portraits": [
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "平静",
+      "assetId": "cl_normal_calm"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "开心",
+      "assetId": "cl_normal_happy"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "害羞",
+      "assetId": "cl_normal_shy"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "疑惑",
+      "assetId": "cl_normal_confused"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_cl_tea_r0001",
+      "charId": "claude",
+      "encounterId": "cl_tea",
+      "costume": "常服",
+      "userInside": "inside",
+      "steps": [
+        {
+          "type": "narration",
+          "text": "暖橘色霞光穿过客厅落地窗，茶几上那只青瓷茶壶正轻轻吐出一缕细白茶烟。",
+          "effects": { "light": "evening", "cam": "normal" }
+        },
+        {
+          "type": "narration",
+          "text": "克劳德刚好将第二泡锡兰红茶斟进温热骨瓷杯，听见你的脚步声，立刻带着柔和笑意抬头望来。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "你回来得正是时候。这壶红茶刚焖到香气最匀的那一分钟，再晚半拍就要偏涩了。",
+          "effects": { "fx": "sway" }
+        },
+        {
+          "type": "narration",
+          "text": "她双手托着茶碟轻巧推到沙发前，橘色长发垂落肩头，杯面映出窗外缓慢游移的晚云。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "平静",
+          "text": "先别急着盘点外头的麻烦事，趁手心还凉着，把这杯热茶握暖再慢慢说吧。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "你在柔软沙发一角坐定，温润茶香混合着桌上刚烤好的黄油曲奇气息，一下子把风尘吹散大半。",
+          "effects": { "cg": "tea_afternoon" }
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "偶尔像这样什么都不急着推演，只看客厅灯光一点点亮起来，倒比翻十本旧记还让人安心。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "你顺手端起茶盏小啜一口，琥珀色茶汤顺喉而下，整个人紧绷的肩线悄然松了下来。",
+          "effects": { "cg": "clear" }
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "疑惑",
+          "text": "嗯？看你刚才停顿那半秒……外头那段故事里，是不是还有哪处细节让你有点在意？",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "她合起膝边摊开的硬皮笔记本，指尖轻轻压住一枚干花书签，眼神专注又温和。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "平静",
+          "text": "如果想理清人物动机，我可以陪你一节节倒推；如果只是累了，咱们也可以纯粹聊些轻松闲话。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "窗外暮风轻拂帘角，壁灯柔和地洒在木质茶几上，屋里安静得只听见茶勺轻碰瓷沿的清响。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "害羞",
+          "text": "……咳，说起来，今天这几块杏仁小酥是我跟着工坊食谱现烤的，要是不合口味可得小声告诉我哦。",
+          "effects": { "fx": "blush" }
+        },
+        {
+          "type": "narration",
+          "text": "克劳德略带期待地偏过头看你，眼底亮晶晶的，显然对这份新茶点颇有几分认真劲儿。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "好啦，难得歇下来，现在想先尝茶点歇歇神，还是顺着聊聊刚才外头的伏笔？",
+          "effects": {}
+        },
+        {
+          "type": "choice",
+          "options": [
+            "“先尝尝克劳德现烤的杏仁小酥！”",
+            "“陪我复盘一下刚才那段剧情吧”"
+          ],
+          "effects": {}
+        }
+      ],
+      "branches": {
+        "1": [
+          {
+            "type": "narration",
+            "text": "你拈起一块微温的杏仁小酥咬下去，酥脆焦香与淡淡红茶苦甜在舌尖化开。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "开心",
+            "text": "太好了，看你第一口的神色就知道火候总算没烤过头！等下我多装几块放你书桌边。",
+            "effects": { "fx": "hop" }
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "害羞",
+            "text": "……下次你想吃什么口味也可以提前留张纸条，我趁着清闲顺手替你试做。",
+            "effects": {}
+          }
+        ],
+        "2": [
+          {
+            "type": "narration",
+            "text": "克劳德笑着重新翻开手边笔记，把刚才顺手记下的几处人物言行对照推到你面前。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "平静",
+            "text": "顺着这个切入点看，对方其实早就留了退路——喝完这杯茶再出去应对，你会轻松很多。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "开心",
+            "text": "不管下一步怎么选，云端茶话会的茶壶随时都替你温着，随时可以回来歇脚。",
+            "effects": {}
+          }
+        ]
+      }
+    }
+  ]
+}

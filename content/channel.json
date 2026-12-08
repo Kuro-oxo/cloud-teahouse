@@ -1,10 +1,16 @@
 {
   "schemaVersion": 1,
   "packId": "cloud-teahouse",
-  "revision": "r0001",
+  "revision": "r0002",
   "minEngineApi": 1,
-  "packPath": "content/packs/r0001/pack.json",
+  "packPath": "content/packs/r0002/pack.json",
   "revisions": [
+    {
+      "revision": "r0002",
+      "label": "r0002 · 新增大肥鱼浴室厕所如厕刷点（ds_using_toilet）",
+      "minEngineApi": 1,
+      "packPath": "content/packs/r0002/pack.json"
+    },
     {
       "revision": "r0001",
       "label": "r0001 · 初始热更基线（克劳德常服茶歇预设 + 公开全年龄CG）",
