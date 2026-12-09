@@ -40,7 +40,7 @@
   const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
-  const SCRIPT_VERSION = '1.0.0';
+  const SCRIPT_VERSION = '1.0.1';
   const ENGINE_API = 1;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 4;
@@ -336,6 +336,8 @@
     gm_star_letter: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米拿信.webp', local: '基米拿信.png', fallback: '' },
     gm_dropped_pencil: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米捡东西.webp', local: '基米捡东西.png', fallback: '' },
     gm_shower: { repo: 'dlc', remote: 'sprites/encounters/gemini/基米洗澡.webp', local: '基米洗澡.png', fallback: '' },
+    gm_peeing: { repo: 'dlc', remote: 'sprites/encounters/gemini/基米小便.webp', local: 'nsfw/gemini/小便.png', fallback: '' },
+    gm_masturbate: { repo: 'dlc', remote: 'sprites/encounters/gemini/基米自慰.webp', local: 'nsfw/gemini/自慰.png', fallback: '' },
     gpt_route: { repo: 'sfw', remote: 'sprites/encounters/gpt/龙纸条.webp', local: '龙纸条.png', fallback: '' },
     gpt_cloud: { repo: 'sfw', remote: 'sprites/encounters/gpt/龙气泡.webp', local: '龙气泡.png', fallback: '' },
     gpt_first_aid: { repo: 'sfw', remote: 'sprites/encounters/gpt/龙医疗包.webp', local: '龙医疗包.png', fallback: '' },
@@ -344,6 +346,7 @@
     gpt_blanket: { repo: 'sfw', remote: 'sprites/encounters/gpt/龙软毯.webp', local: '龙软毯.png', fallback: '' },
     gpt_sleep: { repo: 'sfw', remote: 'sprites/encounters/gpt/龙睡衣.webp', local: '龙睡衣.png', fallback: '' },
     gpt_shower: { repo: 'dlc', remote: 'sprites/encounters/gpt/龙洗澡.webp', local: '龙洗澡.png', fallback: '' },
+    gpt_masturbate: { repo: 'dlc', remote: 'sprites/encounters/gpt/龙自慰.webp', local: 'nsfw/gpt/自慰.png', fallback: '' },
     cl_read: { repo: 'sfw', remote: 'sprites/encounters/claude/克客厅翻书.webp', local: '克客厅翻书.png', fallback: '' },
     cl_tea: { repo: 'sfw', remote: 'sprites/encounters/claude/克递茶.webp', local: '克递茶.png', fallback: '' },
     cl_flower: { repo: 'sfw', remote: 'sprites/encounters/claude/克赏花.webp', local: '克赏花.png', fallback: '' },
@@ -1344,11 +1347,17 @@
     { id: 'gm_cushion', srcKey: 'gm_bed_sit', charId: 'gemini', costume: '睡衣', shortLabel: '窗下 · 紫色软垫', bubble: '✨ 软垫分你一半',
       title: '哈基米卧室窗下，穿白色睡裙坐在紫色圆软垫上',
       anchor: [53, 93], defaultPose: { roomId: 'gemini_room', x: 45.5, y: 48.3, scale: 0.74 } },
+    { id: 'gm_peeing', charId: 'gemini', costume: '裸体', shortLabel: '马桶 · 小便', bubble: '💦 呜…别看！',
+      title: '卫浴间马桶前，正在小便',
+      anchor: [50, 99], defaultPose: { roomId: 'bathroom', x: 11.2, y: 92.4, scale: 0.95 } },
+    { id: 'gm_masturbate', charId: 'gemini', costume: '裸体', shortLabel: '玩家卧室 · 自慰', bubble: '💗 唔…被发现了…',
+      title: '玩家卧室里，正偷偷自慰',
+      anchor: [50, 99], defaultPose: { roomId: 'player_room', x: 84, y: 64.2, scale: 0.93 } },
   ]);
   const GEMINI_ENCOUNTER_MAP = Object.fromEntries(GEMINI_ENCOUNTERS.map((e) => [e.id, e]));
 
   function inferEncounterCostume(id) {
-    if (/_shower$/.test(id)) return '裸体';
+    if (/_shower$|_peeing$|_masturbate$/.test(id)) return '裸体';
     if (/_sleep$|_bedroom$/.test(id)) return '睡衣';
     return '常服';
   }
@@ -1373,6 +1382,7 @@
     ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25, '🧶 多搭条护肩毯'],
     ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 25.1, 76.3, 1.29, '🌙 换好睡衣歇着'],
     ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03, '🚿 正在冲龙角…'],
+    ['gpt_masturbate', 'nsfw/gpt/自慰.png', '自己卧室 · 自慰', 'gpt_room', 32.4, 45.7, 0.8, '💗 别、别突然推门…'],
   ]);
   const CLAUDE_ENCOUNTERS = makeNewEncounters('claude', [
     ['cl_read', '克客厅翻书.png', '窗边 · 翻书', 'living_room', 51.2, 41.5, 0.75, '📖 刚读到妙处'],
@@ -3321,7 +3331,7 @@
       uiTheme: { ...DEFAULT_UI_THEME },
       chibiStyle: 'auto',        // 'auto'（有透明坐姿自动去框）| 'card' | 'sprite'
       portraitStyle: 'auto',     // 'auto'（有透明半身自动无框立绘）| 'card' | 'bust'
-      rosterMode: IS_DEV ? 'ds_five_showcase' : 'all_four',
+      rosterMode: IS_DEV ? (new URLSearchParams(HOST_WIN.location?.search || '').get('roster') || PREVIEW_OPTIONS.rosterMode || 'ds_five_showcase') : 'all_four',
       soloGeminiOnly: false,
       roomBgs: {},
       chibiUrls: {},
@@ -3361,7 +3371,7 @@
         ...(PREVIEW_OPTIONS.assetBase ? { assetMode: 'remote', sfwBaseUrl: PREVIEW_OPTIONS.assetBase } : {}),
         ...(PREVIEW_OPTIONS.dlcAssetBase ? { dlcBaseUrl: PREVIEW_OPTIONS.dlcAssetBase } : {}),
         ...(PREVIEW_OPTIONS.forceLocalAssets ? { assetMode: 'local' } : {}),
-        rosterMode: IS_DEV ? parsed.rosterMode || defaults.rosterMode : 'all_four',
+        rosterMode: IS_DEV ? (new URLSearchParams(HOST_WIN.location?.search || '').get('roster') || PREVIEW_OPTIONS.rosterMode || parsed.rosterMode || defaults.rosterMode) : 'all_four',
         soloGeminiOnly: IS_DEV && Boolean(parsed.soloGeminiOnly),
         enableDlc: parsed.enableDlc === undefined ? true : Boolean(parsed.enableDlc),
         contentRevision: sanitizeRevisionInput(parsed.contentRevision) || '',
@@ -3917,10 +3927,17 @@
     return Boolean(item && resolveManifestItemUrl(item));
   }
 
-  function getStageCostumeMoods(charId, costume = '常服') {
+  const MASTURBATION_ONLY_MOODS = new Set(['忍耐', '发情', '高潮', '余韵']);
+
+  function isMasturbationContext(ctx) {
+    return /_masturbate$/i.test(String(ctx?.encounterId || ''));
+  }
+
+  function getStageCostumeMoods(charId, costume = '常服', ctx = null) {
     const map = getStageCostumeMap(charId, costume);
-    if (!map) return Object.keys(CHARACTERS[charId]?.portraits || {});
-    return Object.keys(map);
+    const list = map ? Object.keys(map) : Object.keys(CHARACTERS[charId]?.portraits || {});
+    if (isMasturbationContext(ctx)) return list;
+    return list.filter((m) => !MASTURBATION_ONLY_MOODS.has(m));
   }
 
   function getActiveCharIds() {
@@ -3978,6 +3995,32 @@
   }
 
   function getActiveActors(placements) {
+    if (config.rosterMode === 'all_encounters_showcase') {
+      const list = [];
+      let bathFallback = null;
+      let bathPreferred = null;
+      for (const cid of getActiveCharIds()) {
+        for (const enc of ENCOUNTERS_BY_CHAR[cid] || []) {
+          if (!enc?.src) continue;
+          const pose = getEncounterPose(enc.id);
+          if (!isRoomUnlocked(pose.roomId)) continue;
+          if (pose.roomId === 'bathroom') {
+            if (enc.id === 'gm_peeing' || (!bathPreferred && (enc.id === 'ds_using_toilet' || !/_shower$/.test(enc.id)))) {
+              bathPreferred = enc;
+            } else if (!bathFallback) {
+              bathFallback = enc;
+            }
+            continue;
+          }
+          list.push(enc.anchor ? makeAnchoredActor(enc) : makeEncounterActor(enc));
+        }
+      }
+      const chosenBath = bathPreferred || bathFallback;
+      if (chosenBath) {
+        list.push(chosenBath.anchor ? makeAnchoredActor(chosenBath) : makeEncounterActor(chosenBath));
+      }
+      return list;
+    }
     const showcaseCharId = SHOWCASE_CHAR_IDS[config.rosterMode];
     if (showcaseCharId && showcaseCharId !== 'deepseek') {
       const visible = ENCOUNTERS_BY_CHAR[showcaseCharId].filter((enc) => enc.src && isRoomUnlocked(getEncounterPose(enc.id).roomId));
@@ -4079,9 +4122,10 @@
     if (custom) return custom;
 
     const costume = resolveSceneCostume(charId, ctx);
+    const blockMasturbateMood = MASTURBATION_ONLY_MOODS.has(norm) && !isMasturbationContext(ctx);
     const stageMap = getStageCostumeMap(charId, costume);
     if (stageMap) {
-      const tryMoods = MOOD_SYNONYM_MAP[norm] || [norm];
+      const tryMoods = blockMasturbateMood ? ['动情', '害羞', '平静'] : (MOOD_SYNONYM_MAP[norm] || [norm]);
       for (const m of tryMoods) {
         if (stageMap[m]) {
           const url = resolveManifestItemUrl(stageMap[m], '');
@@ -4098,7 +4142,7 @@
     // 仅当目标衣装完全无图时，回退至常服或历史兜底资源
     const normalMap = costume !== '常服' ? getStageCostumeMap(charId, '常服') : null;
     if (normalMap) {
-      const tryMoods = MOOD_SYNONYM_MAP[norm] || [norm];
+      const tryMoods = blockMasturbateMood ? ['动情', '害羞', '平静'] : (MOOD_SYNONYM_MAP[norm] || [norm]);
       for (const m of tryMoods) {
         if (normalMap[m]) {
           const url = resolveManifestItemUrl(normalMap[m], '');
@@ -5763,7 +5807,7 @@
     const actorLines = targetActors.slice(0, 4).map((a) => {
       const ch = CHARACTERS[a.charId];
       const costume = resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId, costume: a.costume });
-      const moods = getStageCostumeMoods(a.charId, costume).join('/');
+      const moods = getStageCostumeMoods(a.charId, costume, a).join('/');
       const roomName = ROOM_DEFS[a.roomId]?.name || a.roomId;
       const peers = (roomGroups.get(a.roomId) || []).filter((p) => p.charId !== a.charId).map((p) => CHARACTERS[p.charId].name);
       const peerNote = peers.length ? ` 同房室友=[${peers.join('、')}]` : '';
@@ -7752,6 +7796,7 @@
                 <div class="lg-field">
                   <label>出场角色模式</label>
                   <select id="cfg-rosterMode">
+                    <option value="all_encounters_showcase">全部 4 位 AI 娘 · 全刷点同屏预览（找空位用）</option>
                     <option value="ds_five_showcase">仅大肥鱼 8 套全身（摆位微调演示）</option>
                     <option value="gemini_showcase">仅哈基米 · 8 套立绘摆位预览</option>
                     <option value="gpt_showcase">仅防御龙 · 8 套立绘摆位预览</option>

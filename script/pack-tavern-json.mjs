@@ -101,7 +101,7 @@ const payload = {
   enabled: true,
   name: '【命定核心】云端茶话会Galgame',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会 v1.0.0（公开发布第一版）：手机横屏自适应、高质量 WebP 房间背景、92 张半身差分按需加载。主回复尾块缓存、零补请求、留待休息、第四面墙信号串线彩蛋与一键记入/取消记忆。',
+  info: '云端茶话会 v1.0.1',
   button: {
     enabled: true,
     buttons: [],
