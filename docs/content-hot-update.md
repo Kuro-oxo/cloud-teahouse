@@ -1,58 +1,142 @@
-# 云端茶话会 · 内容热更新维护与玩家切版本指南
+# 云端茶话会 · 内容热更新协议与维护指南（API 2）
 
-本仓库采用 **「不可变内容包 + 频道索引 + 版本号直切」** 协议（`ENGINE_API = 1`、`schemaVersion = 1`）。玩家只需导入一次支持热更新的酒馆助手脚本 JSON，后续更新固定预设剧本、新增或替换立绘/公开 CG/BGM、以及按既有规则入住第 5 位及后续 AI 娘，均只需推送纯 JSON 数据与素材文件，**无需重新导入脚本，也不下载执行任何远端 JS**。
+本仓库采用 **「不可变内容包 + 双频道兼容索引（v2/v1）+ 能力门控 + 版本号直切」** 协议（当前脚本能力 `ENGINE_API = 2`、`schemaVersion = 1`）。玩家导入一次酒馆助手脚本 JSON 后，后续扩展多楼层房间、入住新 AI 娘、新增/重命名衣装与立绘差分、添加新 BGM 曲目、发布带稳定分支选项的预设剧本，均只需更新纯 JSON 数据包与对应纯媒体文件（WebP/PNG/JPG/MP3/WAV/OGG/M4A），**无需重导脚本，也绝不下载执行任何远端 JS / HTML / CSS**。
 
-## 1. 玩家如何通过更改版本号热更新或回滚
+---
 
-打开公寓右上角 **「⚙ 设置」 → 「0. 轻量远程素材源 / 内容热更」**：
-
-1. **默认模式（跟随最新）**：版本号输入框留空（或选 `跟随最新（自动）`），脚本会通过 `content/channel.json` 自动拉取最新已验证版本。
-2. **手动改版本号热更 / 回滚**：
-   - 可以从「快速选择已发布版本号」下拉列表选择，或在「手动输入版本号」框里直接输入目标版本号（如 `r0001`、`r0002`）后点击 **「🔄 应用版本 / 检查热更」**。
-   - 即使 `channel.json` 尚未切换，也可直接拉取 `content/packs/<版本号>/pack.json` 验证生效；输入旧版本号可一键无损回滚。
-   - 若填写的版本号不存在、校验失败或需要新版入口脚本（`minEngineApi > ENGINE_API`），客户端会保留当前已生效的 `lastKnownGood` 快照或内置版本，不会出现半旧半新或卡死。
-3. **安全切换边界**：
-   - 若正在播放某段小剧场时后台完成了版本拉取，当前正在看的段落与「留待休息」已锁定段落不会被中途打断，新版本会在本段结束或下次打开茶话会时自动原子生效。
-
-## 2. 目录结构与兼容边界
+## 1. 频道索引协商与能力门控（`channel-v2.json` 与 `channel.json`）
 
 ```text
-manifest.json                     # 保留给旧版入口（如 a79200c）使用，不删旧路径/旧文件
+manifest.json                     # 保留给旧版入口使用，不动既有路径
 content/
-  channel.json                    # 唯一可变入口：指向当前默认 revision 及可选 revisions[] 列表
+  channel.json                    # API 1 入口：只指向 minEngineApi <= 1 的兼容版本（如 r0002），供 v1.0.0~v1.0.1 旧脚本自动更新
+  channel-v2.json                 # API 2 入口：指向按 vx.x.x 命名的累积包（如 v1.0.2），并携带完整 revisions[] 供降级与向后回滚
   packs/
-    r0001/
-      pack.json                   # 不可变快照；发布后绝不原地覆写
-    r0002/
-      pack.json                   # 新版本快照
+    r0001/pack.json               # 不可变历史快照（API 1）
+    r0002/pack.json               # 不可变历史快照（API 1）
+    v1.0.2/pack.json              # 不可变语义化版本快照（API 2）
 ```
 
-- **旧版兼容**：根目录 `manifest.json`、老 PNG/WebP 与既有资产路径保持不动，旧版客户端不会请求 `content/channel.json`，继续正常运行。
-- **SFW / DLC 隔离**：
-  - 主库（`cloud-teahouse`）发布的 `cgs[]` 属于公开全年龄 CG，即使玩家关闭 DLC 开关也能正常播放。
-  - 主库内容包严禁出现 `裸体` 衣装或引用 DLC CG，否则会被本地校验器与客户端同时拒绝。
-  - 当玩家关闭 DLC 开关时，客户端不会向 DLC 仓库发起任何清单、内容包、图片或音频请求。
+### API 2 客户端协商顺序
 
-## 3. 发布新内容版本的标准流程
+1. **优先请求 `content/channel-v2.json`**（仅当未发布即返回 HTTP `404`/`410` 时，才静默回退到 `content/channel.json`）。
+2. 若 `channel-v2.json` 返回非 404 错误（如网络超时、500、代理误返回 HTML 页、JSON 损坏或字段非法），**禁止回退到 `channel.json`**，客户端保持当前已生效的 `lastKnownGood` 并明确上报错误。
+3. 若 `channel-v2.json` 根节点 `minEngineApi > ENGINE_API`（例如未来 API 3 新包已发布，当前仍是 API 2 脚本）：自动从 `revisions[]` 中选择**最新的且 `minEngineApi <= ENGINE_API` 的兼容版本**（即“可用最新版”），提示用户如需最新版可升级脚本。
+4. 若同时启用了 DLC，客户端会在取得主库候选包之后，**基于更新后的主库上下文重校 DLC 包（包含新增房间、角色、衣装、曲目、楼层、CG）再做原子提交**；若开启了对话或暂存更新，则在退出剧情窗口时原子切换。
+5. 所有缓存键（Manifest 缓存、`localStorage` 快照、`IndexedDB` 媒体缓存）均按规整化后的源地址或官方仓库逻辑命名空间 (`gh:sfw` / `gh:dlc`) 严格隔离，切换镜像或测试源绝不串用旧快照或触发虚假尺寸校验失败。
 
-> 切记遵循 **「先发不可变素材与新包 → 本地校验 → 最后更新 `channel.json`」** 的顺序，避免 GitHub Raw 与镜像缓存不同步时出现 404。
+---
 
-1. **新增素材文件**（放在新路径，不覆盖旧版本正在引用的路径）。
-2. **新建不可变内容包** `content/packs/<新版本号>/pack.json`（如 `r0002`）：
-   - 包头：`schemaVersion: 1`、`packId: "cloud-teahouse"`、`revision: "r0002"`、`minEngineApi: 1`。
-   - `assets[]`：声明本包用到的相对路径素材（`kind` 仅允许 `background | sprite | portrait | cg | bgm`，禁止 `..`、绝对路径或外部 URL）。
-   - `cgs[]` / `portraits[]` / `scenes[]`：通过 `assetId` 引用；`scenes[]` 仅作用于明确绑定的 `encounterId` 或房间，不会误盖其他旧刷点。
-   - **新 AI 娘入住**：在包内补充 `characters[]`、`encounters[]`、`portraits[]`（以及可选 `rooms[]` 与 `returnExits[]`）；超过 4 位入住角色时，每轮仍按 4 人上限公平轮换出场并进入主回复尾块候选，无需改动脚本代码。
-3. **运行本地全量校验**：
-   ```powershell
-   node --check script/lounge-galgame.js
-   node script/verify-room-assets.mjs
-   node script/verify-content-packs.mjs
-   ```
-4. **先推送素材与 `content/packs/<新版本号>/pack.json`**（此时内测玩家已可在设置里手动填 `<新版本号>` 抢先体验）。
-5. **确认无误后，再更新 `content/channel.json`** 的 `revision`、`packPath` 与 `revisions[]` 并推送，全量玩家即会自动跟进。
+## 2. API 2 内容包新增数据结构（全部纯数据声明）
 
-## 4. 回滚与能力升级
+除 API 1 已有的 `assets` / `cgs` / `rooms` / `characters` / `encounters` / `portraits` / `scenes` 外，API 2 新增与扩展字段如下（共享唯一校验器：`script/content-pack-validator.mjs`）：
 
-- **内容回滚**：只需将 `content/channel.json` 的 `revision` 和 `packPath` 改回上一个已验证包（如 `r0001`），不要删除或强推历史文件。
-- **入口能力升级**：若未来新增了新的镜头/演出指令、宿主能力或页面结构，属于升级入口脚本，需递增脚本中的 `ENGINE_API`；依赖新能力的内容包须将 `minEngineApi` 设为对应版本，旧入口会自动拒绝该新包并稳态停留在上一个可用版本。
+### 2.1 `bgmTracks[]` 与房间/剧情 BGM
+
+```json5
+bgmTracks: [
+  { id: "bgm_2f_demo", title: "Winter Waltz", assetId: "bgm_2f" }
+],
+rooms: [
+  { id: "winter_garden", bgmTrackId: "bgm_2f_demo", ... }
+],
+scenes: [
+  {
+    id: "glm_winter_tea",
+    bgmTrackId: "bgm_winter_b", // 可选：进入剧本切换专属曲目；退出或 step effects.bgmTrackId="room" 时恢复房间曲目
+    ...
+  }
+]
+```
+
+- 与房间相邻但共享同一 `bgmTrackId`（以及对话切入、房间内换表情）保持**连续不打断**。
+- `step.effects.bgmTrackId` 可设为已注册的 `trackId`，或 `"room"` / `"reset"` / `"clear"` 恢复当前房间 BGM。
+
+### 2.2 `floors[]`、别名、门坐标版本（`layoutRevision` & `exitId`）
+
+```json5
+floors: [
+  { id: "1f", label: "一楼 · 主居区", order: 1 },
+  { id: "2f", label: "二楼 · 观景阁", order: 2 }
+],
+rooms: [
+  {
+    id: "winter_garden",
+    floorId: "2f",
+    mapOrder: 20,
+    layoutRevision: 2, // 仅当该房构图变化导致门位置调整时+1；只失效该房的门校准缓存，其它房间保留不动
+    locationAliases: ["冬日花房", "玻璃温室"], // 供 detectUserInTeahouse 识别地点与进退叙事
+    exits: [
+      { exitId: "to_glm_room", to: "glm_room", label: "智谱房间", dir: "door", x: 72, y: 54, basis: "bg" }
+    ]
+  }
+]
+```
+
+- `validateContentPack` 与 `verify-content-packs.mjs` 均会执行**真实连通性 BFS 校验**：从 `living_room` 出发必须沿着 `exits[]` / `returnExits[]` 真正可达每一个新增房间，禁止存在孤立房间。
+- 底部导航自动按 `floors[]` 分组并默认展开当前所在楼层，避免房间增多后横排挤压。
+
+### 2.3 `costumes[]`（衣装统一映射与回退链）
+
+```json5
+costumes: [
+  {
+    id: "gothic_tea",
+    charId: "glm",
+    label: "哥特茶会裙",
+    aliases: ["哥特茶会", "Tea Dress"],
+    allowedRoomIds: ["winter_garden", "glm_room"] // 可选限制房间
+  }
+]
+```
+
+- 每个新声明的 `costumes[]` 至少需配合自带一张 `mood: "平静"` 的 `portraits[]` 差分；内置衣装 ID 统一归一为 `normal`（常服）、`sleepwear`（睡衣）、`nude`（裸体，严格仅限 DLC 开关开启时可访问）。
+- 运行时立绘解析、预缓存、`img.onerror` 运行时 404 回退严格遵守统一回退链：
+  `目标衣装+目标情绪 -> 同衣装「平静」-> 常服+目标情绪 -> 常服「平静」-> 内置兜底`。
+
+### 2.4 `scenes[]` 稳定分支 ID（`{ id, label }`）
+
+```json5
+steps: [
+  {
+    type: "choice",
+    options: [
+      { id: "opt_accept", label: "接过暖茶细细品尝" },
+      { id: "opt_ask", label: "打听花房的秘密" }
+    ]
+  }
+],
+branches: {
+  "opt_accept": [ ... ],
+  "opt_ask": [ ... ]
+}
+```
+
+- 校验器严格检查悬空分支键、重复匹配同一选项、以及使用 `{ id, label }` 对象选项时是否完整覆盖全部分支（除非显式设置 `fallbackToBuiltin: true`）。旧版字符串数组或按文本/序号匹配保持向后兼容。
+
+---
+
+## 3. 「留待休息」跨版本保护与「往期」5 层回放
+
+- **「留待休息」**：锁定时保存 `steps`、`branches`、`frozenCgs`、`frozenPortraits`、`costumeId`、`frozenTrack`、`charName`、`roomName`、`revision`。升级/回滚版本后优先从冻结快照恢复；若目标房间或角色在新版本下已消失，玩家可通过顶部状态胶囊旁的 **「往期」** 入口以**降级续看**方式读完并正常解除锁定。
+- **「往期」历史小剧场**：主楼层出现小剧场尾块时自动去重收录最近 5 层（含 Swipe 切换覆盖与初打开回填），点击即可只读回放（不修改当前轮次已互动状态、`placements` 或 `deferredRest`），同时严格服从当前 DLC 开关过滤。
+
+---
+
+## 4. 玩家与作者操作指南
+
+- **玩家切换/回滚**：右上角 `⚙ 设置` 中可分别查看并指定/重置**主库与 DLC 的目标版本号**；设置面板即时显示 `请求版本 / 生效版本 / 待生效版本 / 频道版本(v2/v1) / 错误信息`。
+- **作者试演预览（仅开发/预览模式）**：支持 URL 参数或设置面板填入 `author_room` / `author_encounter` / `author_preset`，不影响正常玩家的 `留待休息 -> 兼容尾块 -> 远程预设 -> 内置本地预设` 播放顺序。
+- **不可变发布顺序（务必遵守）**：
+  1. 新增媒体资源放到新路径（不原地覆盖旧版本资产）；
+  2. 新建累积全量不可变快照 `content/packs/<version>/pack.json`（按 `vx.x.x` 语义化版本递增，历史版本可随时被玩家手动指定或回滚）；
+  3. 运行本地全量构建与校验：
+     ```powershell
+     node script/pack-tavern-json.mjs
+     node --check script/lounge-galgame.js
+     node script/verify-room-assets.mjs
+     node script/verify-content-packs.mjs
+     node --test tests/api2-regression.test.mjs
+     ```
+  4. 推送媒体素材与 `content/packs/<revision>/pack.json`；
+  5. 最后更新 `content/channel-v2.json`（及需保持 API 1 兼容的 `content/channel.json`）。

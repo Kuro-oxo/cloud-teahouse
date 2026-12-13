@@ -10,6 +10,17 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSET_DIR = path.resolve(DIR, '..', '新建文件夹');
 const inlineAll = process.argv.includes('--inline-bg') || process.argv.includes('--inline-all');
 
+async function buildEmbeddedValidatorBlock() {
+  const src = (await readFile(path.join(DIR, 'content-pack-validator.mjs'), 'utf8')).replace(/\r\n/g, '\n');
+  const body = src
+    .replace(/^export\s+(const|let|var|function)\s+/gm, '$1 ')
+    .split('\n')
+    .map((line) => (line ? `  ${line}` : ''))
+    .join('\n')
+    .trimEnd();
+  return `  // @shared-validator-begin\n${body}\n  // @shared-validator-end`;
+}
+
 const ROOM_FILES = {
   living_room: '客厅.png',
   corridor_front: '走廊前段.png',
@@ -68,7 +79,22 @@ const EXTRA_ASSETS = {
   fab_orb: '云端茶话会悬浮球.png',
 };
 
-let scriptText = await readFile(path.join(DIR, 'lounge-galgame.js'), 'utf8');
+const loungePath = path.join(DIR, 'lounge-galgame.js');
+let scriptText = (await readFile(loungePath, 'utf8')).replace(/\r\n/g, '\n');
+
+const markerStart = scriptText.indexOf('  // @shared-validator-begin');
+const markerEnd = scriptText.indexOf('  // @shared-validator-end');
+if (markerStart !== -1 && markerEnd > markerStart) {
+  const endLinePos = scriptText.indexOf('\n', markerEnd);
+  const blockEnd = endLinePos === -1 ? scriptText.length : endLinePos;
+  const syncedBlock = await buildEmbeddedValidatorBlock();
+  const nextScriptText = `${scriptText.slice(0, markerStart)}${syncedBlock}${scriptText.slice(blockEnd)}`;
+  if (nextScriptText !== scriptText) {
+    scriptText = nextScriptText;
+    await writeFile(loungePath, scriptText, 'utf8');
+    console.log('已从 content-pack-validator.mjs 同步内嵌校验器到 lounge-galgame.js');
+  }
+}
 
 if (inlineAll) {
   const roomMap = {};
@@ -101,7 +127,7 @@ const payload = {
   enabled: true,
   name: '【命定核心】云端茶话会Galgame',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会 v1.0.1',
+  info: '云端茶话会 v1.0.1 (API 2)',
   button: {
     enabled: true,
     buttons: [],

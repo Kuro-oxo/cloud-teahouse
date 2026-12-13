@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "packId": "cloud-teahouse",
+  "revision": "v1.0.2",
+  "minEngineApi": 2,
+  "packPath": "content/packs/v1.0.2/pack.json",
+  "revisions": [
+    {
+      "revision": "v1.0.2",
+      "label": "v1.0.2 · 启用语义化版本基线（含全部已发布刷点与茶歇剧情）",
+      "minEngineApi": 2,
+      "packPath": "content/packs/v1.0.2/pack.json"
+    },
+    {
+      "revision": "r0002",
+      "label": "r0002 · 新增大肥鱼浴室厕所如厕刷点（ds_using_toilet）",
+      "minEngineApi": 1,
+      "packPath": "content/packs/r0002/pack.json"
+    },
+    {
+      "revision": "r0001",
+      "label": "r0001 · 初始热更基线（克劳德常服茶歇预设 + 公开全年龄CG）",
+      "minEngineApi": 1,
+      "packPath": "content/packs/r0001/pack.json"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "packId": "cloud-teahouse",
+  "revision": "r1002-demo-b",
+  "minEngineApi": 2,
+  "packPath": "content/packs/r1002-demo-b/pack.json",
+  "revisions": [
+    {
+      "revision": "r1002-demo-b",
+      "label": "Fixture B · 星纱礼裙与二楼曲目",
+      "minEngineApi": 2,
+      "packPath": "content/packs/r1002-demo-b/pack.json"
+    },
+    {
+      "revision": "r1001-demo-a",
+      "label": "Fixture A · 二楼花园与智谱入住",
+      "minEngineApi": 2,
+      "packPath": "content/packs/r1001-demo-a/pack.json"
+    }
+  ]
+}

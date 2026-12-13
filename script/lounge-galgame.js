@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * 支持：
  * 1. 公寓多场景探索：客厅 -> 走廊前段 -> 走廊后段（4扇卧室门精确对位）-> 哈基米卧室
- * 2. 每次生成后 4 位 AI 娘自动刷新至公寓不同位置等待点击触发（首轮默认哈基米在卧室软垫等你）
+ * 2. 每次生成后最多 6 位 AI 娘自动刷新至公寓不同位置等待点击触发（首轮默认哈基米在卧室软垫等你）
  * 3. 哈基米专属透明立绘体系：软垫坐姿小立绘 + 8套透明半身表情差分 + 深夜横向安睡CG
  * 4. 商业级 Galgame 演出指令：@cam 推拉镜头、@fx 角色动作、@mood_light 关灯星尘氛围、@cg 全屏事件CG、@choice 分支续演
  * 5. 三种生成模式：酒馆主 API / 独立额外 OpenAI 兼容 API / 离线演示模式
@@ -41,15 +41,41 @@
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
   const SCRIPT_VERSION = '1.0.1';
-  const ENGINE_API = 1;
+  const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
-  const MAX_ROUND_ACTORS = 4;
+  const MAX_ROUND_ACTORS = 6;
+  const AIGIRLS_TALK_FREQ_KEY = 'aigirls_talk_freq';
+  const AIGIRLS_BEAUTY_STORAGE_KEY = 'destined-poem:aigirls:beauty:v1';
+  const AIGIRLS_FREQ_LABELS = { minimal: '超轻（多开兼容）', low: '低', medium: '中', high: '高' };
+
+  function normalizeAigirlsTalkFreq(value, fallback = '') {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (/^(minimal|ultra|ultra[-_]?light|0|超轻|超轻量|超轻量版|静音|静默)$/.test(raw)) return 'minimal';
+    if (/^(low|低|1)$/.test(raw)) return 'low';
+    if (/^(high|高)$/.test(raw)) return 'high';
+    if (/^(medium|mid|中|2|3)$/.test(raw)) return 'medium';
+    return fallback;
+  }
   const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/';
   const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/';
   const DEFAULT_ASSET_PREFIX = IS_PREVIEW ? '../新建文件夹/' : DEFAULT_SFW_BASE;
   const INLINED_ROOM_BGS = /*__INLINED_ROOM_BGS__*/{};
   const INLINED_ASSETS = /*__INLINED_ASSETS__*/{};
   let config = null;
+
+  function getEffectiveRepoBaseUrl(repoKey, modeOverride = '') {
+    const isDlc = repoKey === 'dlc';
+    const mode = modeOverride || config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+    const configured = String(isDlc ? (config?.dlcBaseUrl || '') : (config?.sfwBaseUrl || '')).trim();
+    const defRemote = isDlc ? DEFAULT_DLC_BASE : DEFAULT_SFW_BASE;
+    if (mode === 'local') {
+      if (configured && configured !== defRemote) return configured;
+      if (!isDlc && PREVIEW_OPTIONS.assetBase) return String(PREVIEW_OPTIONS.assetBase);
+      if (isDlc && PREVIEW_OPTIONS.dlcAssetBase) return String(PREVIEW_OPTIONS.dlcAssetBase);
+      return isDlc ? '../repos/cloud-teahouse-dlc/' : '../repos/cloud-teahouse/';
+    }
+    return configured || defRemote;
+  }
 
   function joinAssetUrl(base, relPath) {
     const cleanBase = String(base || '').trim();
@@ -487,7 +513,8 @@
       const raw = HOST_WIN.localStorage.getItem(MANIFEST_CACHE_KEY);
       if (!raw) return null;
       const cache = JSON.parse(raw);
-      const entry = cache?.[`${repoKey}:${joinAssetUrl(baseUrl, '')}`];
+      const normKey = normalizeSourceUrl(baseUrl, repoKey === 'dlc' ? DEFAULT_DLC_BASE : DEFAULT_SFW_BASE);
+      const entry = cache?.[`${repoKey}:${normKey}`];
       return entry && Array.isArray(entry.assets) ? entry : null;
     } catch {
       return null;
@@ -498,7 +525,8 @@
     try {
       const raw = HOST_WIN.localStorage.getItem(MANIFEST_CACHE_KEY);
       const cache = raw ? JSON.parse(raw) : {};
-      cache[`${repoKey}:${joinAssetUrl(baseUrl, '')}`] = {
+      const normKey = normalizeSourceUrl(baseUrl, repoKey === 'dlc' ? DEFAULT_DLC_BASE : DEFAULT_SFW_BASE);
+      cache[`${repoKey}:${normKey}`] = {
         repo: data.repo || repoKey,
         assets: data.assets,
         savedAt: Date.now(),
@@ -508,8 +536,8 @@
   }
 
   function rebuildAssetIndex() {
-    const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
-    const dlcBase = config?.dlcBaseUrl || DEFAULT_DLC_BASE;
+    const sfwBase = getEffectiveRepoBaseUrl('sfw');
+    const dlcBase = getEffectiveRepoBaseUrl('dlc');
     const sfwCached = runtimeManifestState.sfwRaw || loadManifestCache('sfw', sfwBase);
     const dlcCached = isDlcAllowed() ? (runtimeManifestState.dlcRaw || loadManifestCache('dlc', dlcBase)) : null;
 
@@ -623,7 +651,8 @@
 
   function resolveManifestItemUrl(item, fallbackOverride) {
     if (!item) return fallbackOverride !== undefined ? fallbackOverride : '';
-    const isDlc = item.repo === 'dlc';
+    const repoKey = item.repo === 'dlc' ? 'dlc' : 'sfw';
+    const isDlc = repoKey === 'dlc';
     // 先检查 DLC 开关：关闭时无论远程、本地或内联一律返回空
     if (isDlc && !isDlcAllowed()) return '';
     if (item.key && INLINED_ASSETS[item.key]) return INLINED_ASSETS[item.key];
@@ -631,12 +660,14 @@
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     const fb = fallbackOverride !== undefined ? fallbackOverride : (item.fallback || '');
     if (mode === 'local') {
+      if (item.fromPack) {
+        const packRel = item.path || item.remote || item.source || '';
+        return packRel ? joinAssetUrl(getEffectiveRepoBaseUrl(repoKey, 'local'), packRel) : fb;
+      }
       const localRel = item.source || item.local || item.path || '';
       return localRel ? joinAssetUrl('../新建文件夹/', localRel) : fb;
     }
-    const base = isDlc
-      ? (config?.dlcBaseUrl || DEFAULT_DLC_BASE)
-      : (config?.sfwBaseUrl || DEFAULT_SFW_BASE);
+    const base = getEffectiveRepoBaseUrl(repoKey, 'remote');
     const remoteRel = item.path || item.remote || '';
     if (base && remoteRel) return joinAssetUrl(base, remoteRel);
     return fb;
@@ -663,29 +694,49 @@
   }
 
   function getBgmSlotForRoom(roomId) {
-    const dynSlot = activeRegistry?.roomBgmSlots?.[roomId];
-    if (dynSlot && BGM_SLOT_META[dynSlot]) return dynSlot;
+    const dynTrack = activeRegistry?.roomBgmTracks?.[roomId] || activeRegistry?.roomBgmSlots?.[roomId];
+    if (dynTrack && (activeRegistry?.bgmTracks?.[dynTrack] || BGM_SLOT_META[dynTrack])) return dynTrack;
     return ROOM_BGM_SLOT[roomId] || 'lounge';
   }
 
-  function resolveBgmUrl(slot) {
-    const key = String(slot || '').trim().toLowerCase();
-    const meta = BGM_SLOT_META[key];
-    if (!meta) return '';
-    const custom = config?.bgmUrls?.[key];
+  function getBgmTrackMeta(trackId) {
+    const raw = String(trackId || '').trim();
+    if (!raw) return null;
+    const dyn = activeRegistry?.bgmTracks?.[raw];
+    if (dyn) return dyn;
+    const lc = raw.toLowerCase();
+    const builtin = BGM_SLOT_META[lc];
+    if (builtin) return { id: lc, title: builtin.title, label: builtin.label, path: builtin.path, repo: 'sfw' };
+    return null;
+  }
+
+  function resolveBgmUrl(slotOrTrackId) {
+    const rawKey = String(slotOrTrackId || '').trim();
+    if (!rawKey) return '';
+    const lcKey = rawKey.toLowerCase();
+    const custom = config?.bgmUrls?.[rawKey] || config?.bgmUrls?.[lcKey];
     if (custom && String(custom).trim()) return String(custom).trim();
-    const packBgm = activeRegistry?.bgm?.[key];
+
+    const track = activeRegistry?.bgmTracks?.[rawKey];
+    if (track && track.asset) {
+      if (track.asset.repo === 'dlc' && !isDlcAllowed()) return '';
+      const url = resolveManifestItemUrl({ ...track.asset, fromPack: true }, '');
+      if (url) return url;
+    }
+
+    const packBgm = activeRegistry?.bgm?.[lcKey];
     if (packBgm) {
-      const packUrl = resolveManifestItemUrl(packBgm, '');
+      if (packBgm.repo === 'dlc' && !isDlcAllowed()) return '';
+      const packUrl = resolveManifestItemUrl({ ...packBgm, fromPack: true }, '');
       if (packUrl) return packUrl;
     }
-    const indexed = runtimeIndex.bgm?.[key] || { repo: 'sfw', path: meta.path, source: meta.path };
+
+    const meta = BGM_SLOT_META[lcKey];
+    if (!meta) return '';
+    const indexed = runtimeIndex.bgm?.[lcKey] || { repo: 'sfw', path: meta.path, source: meta.path };
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-    if (mode === 'local') {
-      return joinAssetUrl('../repos/cloud-teahouse/', indexed.path || meta.path);
-    }
-    const base = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
-    return joinAssetUrl(base, indexed.path || meta.path);
+    const rel = indexed.path || meta.path;
+    return joinAssetUrl(getEffectiveRepoBaseUrl(indexed.repo === 'dlc' ? 'dlc' : 'sfw', mode), rel);
   }
 
   // =========================================================================
@@ -734,62 +785,87 @@
     }
 
     function parseCacheMeta(url) {
-      const cleanUrl = String(url || '').trim();
-      if (!cleanUrl) return { key: '', kind: 'image', expectedSize: 0, repo: '', relPath: '' };
-      const kind = /^audio\//i.test(cleanUrl) || /\.mp3(?:$|[?#])/i.test(cleanUrl) ? 'audio' : 'image';
+      const rawUrl = String(url || '').trim();
+      if (!rawUrl) return { key: '', kind: 'image', expectedSize: 0, repo: '', relPath: '', officialMirror: false };
+      let cleanUrl = rawUrl;
+      try {
+        const parsed = /^https?:\/\//i.test(rawUrl) ? new URL(rawUrl) : new URL(rawUrl, HOST_WIN?.location?.href || 'http://localhost/');
+        parsed.search = '';
+        parsed.hash = '';
+        cleanUrl = parsed.toString();
+      } catch {
+        cleanUrl = rawUrl.split(/[?#]/)[0];
+      }
+      const kind = /^audio\//i.test(cleanUrl) || /\.(?:mp3|m4a|wav|ogg)(?:$|[?#])/i.test(cleanUrl) ? 'audio' : 'image';
       let repo = '';
       let relPath = '';
+      let matchedBase = '';
+      let officialMirror = false;
 
-      const basePairs = [
-        ['dlc', config?.dlcBaseUrl || ''],
-        ['dlc', DEFAULT_DLC_BASE],
-        ['sfw', config?.sfwBaseUrl || ''],
-        ['sfw', DEFAULT_SFW_BASE],
-      ];
-      for (const [r, rawBase] of basePairs) {
-        const b = String(rawBase || '').trim();
-        if (!b) continue;
-        const prefix = b.endsWith('/') ? b : `${b}/`;
-        if (cleanUrl.startsWith(prefix)) {
-          repo = r;
-          relPath = safeDecodePath(cleanUrl.slice(prefix.length).split(/[?#]/)[0]).replace(/^\/+/, '');
-          break;
-        }
+      const ghRepoMatch = cleanUrl.match(/\/Kuro-oxo\/cloud-teahouse(-dlc)?\/[^/]+\/(.+)$/i);
+      if (ghRepoMatch) {
+        repo = ghRepoMatch[1] ? 'dlc' : 'sfw';
+        relPath = safeDecodePath(ghRepoMatch[2]).replace(/^\/+/, '');
+        officialMirror = true;
       }
+
       if (!relPath) {
-        const m = cleanUrl.match(/\/Kuro-oxo\/cloud-teahouse(-dlc)?\/[^/]+\/([^?#]+)/i);
-        if (m) {
-          repo = m[1] ? 'dlc' : 'sfw';
-          relPath = safeDecodePath(m[2]).replace(/^\/+/, '');
+        const baseCandidates = [
+          ['dlc', config?.dlcBaseUrl || ''],
+          ['dlc', DEFAULT_DLC_BASE],
+          ['sfw', config?.sfwBaseUrl || ''],
+          ['sfw', DEFAULT_SFW_BASE],
+        ];
+        for (const [r, rawBase] of baseCandidates) {
+          const normBase = normalizeSourceUrl(rawBase);
+          if (!normBase) continue;
+          if (cleanUrl.startsWith(normBase)) {
+            repo = r;
+            matchedBase = normBase;
+            relPath = safeDecodePath(cleanUrl.slice(normBase.length)).replace(/^\/+/, '');
+            officialMirror = /\/kuro-oxo\/cloud-teahouse(-dlc)?\//i.test(normBase)
+              || /cloud-teahouse(?:-dlc)?/i.test(normBase) && /^https:\/\/(?:raw\.githubusercontent\.com|cdn\.jsdelivr\.net|ghfast\.top|mirror\.ghproxy\.com)\//i.test(normBase);
+            break;
+          }
         }
       }
 
       let expectedSize = 0;
+      const effectiveRepo = repo || 'sfw';
       if (relPath) {
         const normRel = normalizePathKey(relPath);
-        const byPathItem = runtimeIndex.byPath?.[normRel];
-        if (byPathItem && Number.isFinite(byPathItem.size)) {
-          expectedSize = byPathItem.size;
-        } else {
-          for (const rItem of Object.values(runtimeIndex.rooms || {})) {
-            if (rItem?.mobilePath && normalizePathKey(rItem.mobilePath) === normRel && Number.isFinite(rItem.mobileSize)) {
-              expectedSize = rItem.mobileSize;
-              break;
-            }
-          }
-          if (!expectedSize) {
-            for (const bItem of Object.values(runtimeIndex.bgm || {})) {
-              if (bItem?.path && normalizePathKey(bItem.path) === normRel && Number.isFinite(bItem.size)) {
-                expectedSize = bItem.size;
+        const packSized = activeRegistry?.assetSizes?.[`${effectiveRepo}:${normRel}`];
+        if (Number.isFinite(packSized) && packSized > 0) {
+          expectedSize = packSized;
+        } else if (officialMirror || !matchedBase) {
+          const byPathItem = runtimeIndex.byPath?.[normRel];
+          if (byPathItem && byPathItem.repo === effectiveRepo && Number.isFinite(byPathItem.size)) {
+            expectedSize = byPathItem.size;
+          } else {
+            for (const rItem of Object.values(runtimeIndex.rooms || {})) {
+              if (rItem && rItem.repo === effectiveRepo && rItem.mobilePath && normalizePathKey(rItem.mobilePath) === normRel && Number.isFinite(rItem.mobileSize)) {
+                expectedSize = rItem.mobileSize;
                 break;
+              }
+            }
+            if (!expectedSize) {
+              for (const bItem of Object.values(runtimeIndex.bgm || {})) {
+                if (bItem && bItem.repo === effectiveRepo && bItem.path && normalizePathKey(bItem.path) === normRel && Number.isFinite(bItem.size)) {
+                  expectedSize = bItem.size;
+                  break;
+                }
               }
             }
           }
         }
       }
 
-      const key = relPath ? `${repo || 'sfw'}:${relPath}` : `url:${cleanUrl}`;
-      return { key, kind, expectedSize, repo: repo || 'sfw', relPath };
+      const key = (officialMirror && relPath)
+        ? `gh:${effectiveRepo}:${relPath}`
+        : (matchedBase && relPath)
+          ? `src:${effectiveRepo}:${matchedBase}${relPath}`
+          : `url:${cleanUrl}`;
+      return { key, kind, expectedSize, repo: effectiveRepo, relPath, officialMirror };
     }
 
     function shouldCache(url) {
@@ -895,17 +971,34 @@
       });
     }
 
+    let lastCacheError = '';
+    let writeErrorCount = 0;
+
     async function idbPut(record) {
       const db = await openDb();
-      if (!db) return false;
+      if (!db) {
+        writeErrorCount += 1;
+        lastCacheError = 'IndexedDB 不可用，未能写入本地缓存';
+        return false;
+      }
       return new Promise((resolve) => {
         try {
           const tx = db.transaction(STORE_NAME, 'readwrite');
           const req = tx.objectStore(STORE_NAME).put(record);
           req.onsuccess = () => { knownKeys.add(record.key); resolve(true); };
-          req.onerror = () => resolve(false);
-          tx.onabort = () => resolve(false);
-        } catch {
+          req.onerror = () => {
+            writeErrorCount += 1;
+            lastCacheError = String(req.error?.message || req.error?.name || 'IndexedDB write failed');
+            resolve(false);
+          };
+          tx.onabort = () => {
+            writeErrorCount += 1;
+            lastCacheError = String(tx.error?.message || tx.error?.name || 'IndexedDB tx aborted');
+            resolve(false);
+          };
+        } catch (err) {
+          writeErrorCount += 1;
+          lastCacheError = String(err?.message || err || 'IndexedDB write exception');
           resolve(false);
         }
       });
@@ -977,7 +1070,11 @@
     }
 
     function isKnownCached(url) {
-      if (!shouldCache(url) || !knownKeysLoaded) return false;
+      if (!shouldCache(url)) return false;
+      if (!knownKeysLoaded) {
+        openDb();
+        return false;
+      }
       const meta = parseCacheMeta(url);
       return knownKeys.has(meta.key);
     }
@@ -1123,19 +1220,31 @@
       clearAll,
       revokeAll,
       getLruCounts: () => ({ images: imageLru.size, audio: audioLru.size, known: knownKeys.size }),
+      getDiagnostics: () => ({
+        supported: isSupported(),
+        dbFailed,
+        knownKeysLoaded,
+        knownKeysCount: knownKeys.size,
+        imagesInMemory: imageLru.size,
+        audioInMemory: audioLru.size,
+        writeErrorCount,
+        lastCacheError,
+      }),
     };
   })();
 
   function roomBgCandidates(roomId, compact) {
     const primary = getRoomBg(roomId);
-    if (config.roomBgs?.[roomId]?.trim() || INLINED_ROOM_BGS[roomId] || config.assetMode === 'local') return [primary];
+    if (config.roomBgs?.[roomId]?.trim() || INLINED_ROOM_BGS[roomId]) return [primary];
+    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     const packRoomAsset = activeRegistry?.roomAssets?.[roomId];
     if (packRoomAsset) {
-      const pBase = packRoomAsset.repo === 'dlc' ? (config.dlcBaseUrl || DEFAULT_DLC_BASE) : (config.sfwBaseUrl || DEFAULT_SFW_BASE);
+      const pBase = getEffectiveRepoBaseUrl(packRoomAsset.repo || 'sfw', mode);
       const pMobile = compact && packRoomAsset.mobilePath ? joinAssetUrl(pBase, packRoomAsset.mobilePath) : '';
       const pMain = packRoomAsset.path ? joinAssetUrl(pBase, packRoomAsset.path) : '';
       return [...new Set([pMobile, pMain, primary].filter(Boolean))];
     }
+    if (mode === 'local') return [primary];
     const item = runtimeIndex.rooms[roomId];
     const base = config.sfwBaseUrl || DEFAULT_SFW_BASE;
     const legacy = ROOM_ASSET_SOURCES[roomId] ? joinAssetUrl(base, `rooms/${ROOM_ASSET_SOURCES[roomId]}`) : '';
@@ -2169,19 +2278,35 @@
   const BUILTIN_CORE_ROOM_ORDER = ['living_room', 'corridor_front', 'workshop', 'player_room', 'bathroom', 'corridor_back', 'deepseek_room', 'gemini_room', 'gpt_room', 'claude_room'];
 
   // =========================================================================
-  // 2.5 内容热更新协议（ENGINE_API = 1）：严格校验、原子注册表、版本号切换与安全边界生效
+  // 2.5 内容热更新协议（ENGINE_API = 2）：与 CLI 共用校验器、原子注册表、版本号切换与安全边界生效
   //     - 仅拉取纯 JSON 数据包，绝不拉取或执行远端 JS / HTML / CSS
-  //     - 玩家可在设置中直接输入/选择版本号（revision）切换或回滚内容包
+  //     - 内嵌校验区块由 pack-tavern-json.mjs 自动从 content-pack-validator.mjs 同步，禁止手改脱节
   // =========================================================================
-  const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']);
+  // @shared-validator-begin
+  // 共享内容热更新协议校验与来源归一实现（API 2）
+  // - 纯标准 JS，无 Node 内置依赖，既可由 CLI (verify-content-packs.mjs) 直接导入，
+  //   也由打包器同步内嵌进单一脚本 script/lounge-galgame.js，保证两端零漂移。
+
+  const VALIDATOR_ENGINE_API = 2;
+  const VALIDATOR_SCHEMA_VERSION = 1;
+  const DEFAULT_FLOOR_ID = '1f';
+
+  const FORBIDDEN_PROTO_KEYS = new Set([
+    '__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty',
+  ]);
+
   const VALID_ASSET_KINDS = new Set(['background', 'sprite', 'portrait', 'cg', 'bgm']);
   const VALID_EFFECT_CAMS = new Set(['normal', 'close', 'intimate']);
   const VALID_EFFECT_FXS = new Set(['hop', 'shake', 'blush', 'sway', 'lean']);
   const VALID_EFFECT_LIGHTS = new Set(['evening', 'dim', 'midnight', 'warm_night']);
   const VALID_EXIT_DIRS = new Set(['left', 'right', 'down', 'door']);
+
   const PACK_LIMITS = {
     maxJsonBytes: 524288,
     maxAssets: 400,
+    maxBgmTracks: 64,
+    maxFloors: 16,
+    maxCostumes: 120,
     maxCgs: 80,
     maxCharacters: 32,
     maxRooms: 32,
@@ -2193,6 +2318,82 @@
     maxTextLen: 500,
     maxShortLen: 120,
   };
+
+  const VALIDATOR_BUILTIN_CHAR_IDS = new Set(['deepseek', 'gemini', 'gpt', 'claude']);
+
+  const BUILTIN_FLOORS = [
+    { id: '1f', label: '一楼 · 主居区', order: 1 },
+  ];
+
+  const BUILTIN_BGM_SLOTS = {
+    lounge: { id: 'lounge', label: '客厅 / 走廊 / 公共探索', title: '麗らかな生活', path: 'audio/lounge.mp3' },
+    bedroom: { id: 'bedroom', label: '卧室内 & 卧室对话', title: '輪廻 -Arrange-', path: 'audio/bedroom.mp3' },
+    bathroom: { id: 'bathroom', label: '浴室', title: '朧月夜', path: 'audio/bathroom.mp3' },
+    workshop: { id: 'workshop', label: '工坊', title: 'ほしめぐるまほう', path: 'audio/workshop.mp3' },
+    meta_egg: { id: 'meta_egg', label: '信号串线彩蛋', title: '光ある場所へ', path: 'audio/meta_egg.mp3' },
+  };
+
+  const BUILTIN_ROOM_GRAPH = {
+    living_room: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'lounge' },
+    corridor_front: { exits: ['living_room', 'workshop', 'player_room', 'bathroom', 'corridor_back'], floorId: '1f', bgmTrackId: 'lounge' },
+    workshop: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'workshop' },
+    player_room: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bedroom' },
+    bathroom: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bathroom' },
+    corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front'], floorId: '1f', bgmTrackId: 'lounge' },
+    gemini_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
+    deepseek_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
+    gpt_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
+    claude_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
+  };
+
+  const LEGACY_COSTUME_LIST = ['常服', '睡衣', '裸体'];
+  const LEGACY_COSTUME_LABEL_TO_ID = {
+    常服: 'normal',
+    睡衣: 'sleepwear',
+    裸体: 'nude',
+  };
+  const LEGACY_COSTUME_ID_TO_LABEL = {
+    normal: '常服',
+    sleepwear: '睡衣',
+    nude: '裸体',
+  };
+
+  const BUILTIN_ENCOUNTER_META = {
+    ds_rice: { id: 'ds_rice', charId: 'deepseek', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    ds_sofa: { id: 'ds_sofa', charId: 'deepseek', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    ds_balcony: { id: 'ds_balcony', charId: 'deepseek', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    ds_corridor: { id: 'ds_corridor', charId: 'deepseek', roomId: 'corridor_front', costume: '常服', costumeId: 'normal' },
+    ds_busy: { id: 'ds_busy', charId: 'deepseek', roomId: 'workshop', costume: '常服', costumeId: 'normal' },
+    ds_bedroom: { id: 'ds_bedroom', charId: 'deepseek', roomId: 'deepseek_room', costume: '睡衣', costumeId: 'sleepwear' },
+    ds_player_room: { id: 'ds_player_room', charId: 'deepseek', roomId: 'player_room', costume: '常服', costumeId: 'normal' },
+    ds_shower: { id: 'ds_shower', charId: 'deepseek', roomId: 'bathroom', costume: '裸体', costumeId: 'nude' },
+    gm_cat_corner: { id: 'gm_cat_corner', charId: 'gemini', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    gm_hall_map: { id: 'gm_hall_map', charId: 'gemini', roomId: 'corridor_front', costume: '常服', costumeId: 'normal' },
+    gm_star_door: { id: 'gm_star_door', charId: 'gemini', roomId: 'corridor_back', costume: '常服', costumeId: 'normal' },
+    gm_gear: { id: 'gm_gear', charId: 'gemini', roomId: 'workshop', costume: '常服', costumeId: 'normal' },
+    gm_star_letter: { id: 'gm_star_letter', charId: 'gemini', roomId: 'player_room', costume: '常服', costumeId: 'normal' },
+    gm_dropped_pencil: { id: 'gm_dropped_pencil', charId: 'gemini', roomId: 'gemini_room', costume: '常服', costumeId: 'normal' },
+    gm_shower: { id: 'gm_shower', charId: 'gemini', roomId: 'bathroom', costume: '裸体', costumeId: 'nude' },
+    gm_cushion: { id: 'gm_cushion', charId: 'gemini', roomId: 'gemini_room', costume: '睡衣', costumeId: 'sleepwear' },
+    gpt_route: { id: 'gpt_route', charId: 'gpt', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    gpt_cloud: { id: 'gpt_cloud', charId: 'gpt', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    gpt_first_aid: { id: 'gpt_first_aid', charId: 'gpt', roomId: 'corridor_front', costume: '常服', costumeId: 'normal' },
+    gpt_lamp: { id: 'gpt_lamp', charId: 'gpt', roomId: 'workshop', costume: '常服', costumeId: 'normal' },
+    gpt_invite: { id: 'gpt_invite', charId: 'gpt', roomId: 'corridor_back', costume: '常服', costumeId: 'normal' },
+    gpt_blanket: { id: 'gpt_blanket', charId: 'gpt', roomId: 'player_room', costume: '常服', costumeId: 'normal' },
+    gpt_sleep: { id: 'gpt_sleep', charId: 'gpt', roomId: 'gpt_room', costume: '睡衣', costumeId: 'sleepwear' },
+    gpt_shower: { id: 'gpt_shower', charId: 'gpt', roomId: 'bathroom', costume: '裸体', costumeId: 'nude' },
+    cl_read: { id: 'cl_read', charId: 'claude', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    cl_tea: { id: 'cl_tea', charId: 'claude', roomId: 'living_room', costume: '常服', costumeId: 'normal' },
+    cl_flower: { id: 'cl_flower', charId: 'claude', roomId: 'corridor_front', costume: '常服', costumeId: 'normal' },
+    cl_press: { id: 'cl_press', charId: 'claude', roomId: 'workshop', costume: '常服', costumeId: 'normal' },
+    cl_lend: { id: 'cl_lend', charId: 'claude', roomId: 'corridor_back', costume: '常服', costumeId: 'normal' },
+    cl_bag: { id: 'cl_bag', charId: 'claude', roomId: 'player_room', costume: '常服', costumeId: 'normal' },
+    cl_sleep: { id: 'cl_sleep', charId: 'claude', roomId: 'claude_room', costume: '睡衣', costumeId: 'sleepwear' },
+    cl_shower: { id: 'cl_shower', charId: 'claude', roomId: 'bathroom', costume: '裸体', costumeId: 'nude' },
+  };
+
+  const BUILTIN_DLC_CGS = new Set(['sleep', 'ds_bath_paizuri']);
 
   function isPlainObject(v) {
     return Boolean(v && typeof v === 'object' && !Array.isArray(v));
@@ -2245,31 +2446,64 @@
     return repoKey === 'dlc' ? 'cloud-teahouse-dlc' : 'cloud-teahouse';
   }
 
-  function validateChannelIndex(raw, repoKey = 'sfw') {
-    if (!isPlainObject(raw) || hasForbiddenProtoKeys(raw)) {
-      return { ok: false, code: 'BAD_CHANNEL', error: '频道索引格式无效' };
+  function normalizeSourceUrl(rawUrl, fallback = '', baseHref = '') {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) return String(fallback || '').trim();
+    if (/^(?:local|repo):/i.test(raw)) {
+      const clean = raw.replace(/[?#].*$/, '');
+      return clean.endsWith('/') ? clean : `${clean}/`;
     }
-    if (raw.schemaVersion !== CONTENT_SCHEMA_VERSION) {
-      return { ok: false, code: 'BAD_SCHEMA', error: `不支持的索引 schemaVersion: ${raw.schemaVersion}` };
+    try {
+      if (/^https?:\/\//i.test(raw)) {
+        const u = new URL(raw);
+        u.hash = '';
+        u.search = '';
+        u.hostname = u.hostname.toLowerCase();
+        let href = u.toString();
+        if (!href.endsWith('/')) href += '/';
+        return href;
+      }
+      const effHref = baseHref || (typeof globalThis !== 'undefined' && typeof globalThis.location?.href === 'string' ? globalThis.location.href : '');
+      if (effHref && /^https?:\/\//i.test(effHref)) {
+        const u = new URL(raw, effHref);
+        u.hash = '';
+        u.search = '';
+        u.hostname = u.hostname.toLowerCase();
+        let href = u.toString();
+        if (!href.endsWith('/')) href += '/';
+        return href;
+      }
+    } catch {}
+    const cleaned = raw.split(/[?#]/)[0].replace(/\\/g, '/');
+    return cleaned.endsWith('/') ? cleaned : `${cleaned}/`;
+  }
+
+  function validateChannelIndex(raw, repoKey = 'sfw', { engineApi = VALIDATOR_ENGINE_API } = {}) {
+    if (!isPlainObject(raw) || hasForbiddenProtoKeys(raw)) {
+      return { ok: false, code: 'BAD_CHANNEL', fieldPath: '', error: '频道索引格式无效' };
+    }
+    if (raw.schemaVersion !== VALIDATOR_SCHEMA_VERSION) {
+      return { ok: false, code: 'BAD_SCHEMA', fieldPath: 'schemaVersion', error: `不支持的索引 schemaVersion: ${raw.schemaVersion}` };
     }
     if (raw.packId !== expectedPackIdForRepo(repoKey)) {
-      return { ok: false, code: 'BAD_PACK_ID', error: `索引 packId 不匹配（期望 ${expectedPackIdForRepo(repoKey)}）` };
+      return { ok: false, code: 'BAD_PACK_ID', fieldPath: 'packId', error: `索引 packId 不匹配（期望 ${expectedPackIdForRepo(repoKey)}）` };
     }
     const rev = sanitizeRevisionInput(raw.revision);
     if (!rev) {
-      return { ok: false, code: 'BAD_REVISION', error: '索引 revision 格式无效' };
+      return { ok: false, code: 'BAD_REVISION', fieldPath: 'revision', error: '索引 revision 格式无效' };
     }
     if (!Number.isInteger(raw.minEngineApi) || raw.minEngineApi < 1) {
-      return { ok: false, code: 'BAD_MIN_API', error: '索引 minEngineApi 无效' };
+      return { ok: false, code: 'BAD_MIN_API', fieldPath: 'minEngineApi', error: '索引 minEngineApi 无效' };
     }
     if (!isSafeRelativeAssetPath(raw.packPath, 'pack')) {
-      return { ok: false, code: 'BAD_PACK_PATH', error: '索引 packPath 路径不合法' };
+      return { ok: false, code: 'BAD_PACK_PATH', fieldPath: 'packPath', error: '索引 packPath 路径不合法' };
     }
 
     const revisions = [];
     const seenRev = new Set();
     if (Array.isArray(raw.revisions)) {
-      for (const item of raw.revisions.slice(0, 64)) {
+      for (let i = 0; i < Math.min(raw.revisions.length, 64); i++) {
+        const item = raw.revisions[i];
         if (!isPlainObject(item)) continue;
         const rId = sanitizeRevisionInput(item.revision);
         if (!rId || seenRev.has(rId)) continue;
@@ -2284,19 +2518,17 @@
       revisions.unshift({ revision: rev, label: `${rev}（最新）`, minEngineApi: raw.minEngineApi, packPath: raw.packPath.trim() });
     }
 
-    if (raw.minEngineApi > ENGINE_API) {
-      return {
-        ok: false,
-        code: 'ENGINE_TOO_OLD',
-        error: `最新版本 ${rev} 需要新版脚本（要求引擎 API ≥ ${raw.minEngineApi}，当前 API ${ENGINE_API}）`,
-        revisions,
-      };
-    }
-
+    const rootApiTooNew = raw.minEngineApi > engineApi;
     return {
-      ok: true,
+      ok: !rootApiTooNew,
+      ...(rootApiTooNew ? {
+        code: 'ENGINE_TOO_OLD',
+        fieldPath: 'minEngineApi',
+        error: `最新版本 ${rev} 需要新版脚本（要求引擎 API ≥ ${raw.minEngineApi}，当前 API ${engineApi}）`,
+      } : {}),
+      revisions,
       channel: {
-        schemaVersion: CONTENT_SCHEMA_VERSION,
+        schemaVersion: VALIDATOR_SCHEMA_VERSION,
         packId: raw.packId,
         revision: rev,
         minEngineApi: raw.minEngineApi,
@@ -2306,53 +2538,113 @@
     };
   }
 
-  function validateContentPack(raw, { repoKey = 'sfw', expectedRevision = '', rawByteLength = 0, existingChars = null, existingRooms = null, existingEncounters = null, existingCgs = null } = {}) {
+  function selectCompatibleRevision(channel, engineApi = VALIDATOR_ENGINE_API, requestedRevision = '') {
+    if (!channel || !Array.isArray(channel.revisions)) {
+      return { ok: false, code: 'BAD_CHANNEL', error: '频道缺少 revisions 列表' };
+    }
+    if (requestedRevision) {
+      const hit = channel.revisions.find((r) => r.revision === requestedRevision);
+      if (hit) {
+        if (hit.minEngineApi > engineApi) {
+          return {
+            ok: false,
+            code: 'ENGINE_TOO_OLD',
+            error: `版本 ${requestedRevision} 需要新版脚本（要求引擎 API ≥ ${hit.minEngineApi}，当前 API ${engineApi}）`,
+          };
+        }
+        return { ok: true, revision: hit.revision, packPath: hit.packPath, minEngineApi: hit.minEngineApi, fallbackFromFuture: false };
+      }
+      return { ok: true, revision: requestedRevision, packPath: `content/packs/${requestedRevision}/pack.json`, minEngineApi: 1, fallbackFromFuture: false };
+    }
+
+    if (channel.minEngineApi <= engineApi) {
+      return { ok: true, revision: channel.revision, packPath: channel.packPath, minEngineApi: channel.minEngineApi, fallbackFromFuture: false };
+    }
+    const compat = channel.revisions.find((r) => Number(r.minEngineApi || 1) <= engineApi);
+    if (compat) {
+      return { ok: true, revision: compat.revision, packPath: compat.packPath, minEngineApi: compat.minEngineApi, fallbackFromFuture: true };
+    }
+    return {
+      ok: false,
+      code: 'ENGINE_TOO_OLD',
+      error: `最新版本 ${channel.revision} 需要新版脚本（要求引擎 API ≥ ${channel.minEngineApi}，当前 API ${engineApi}）`,
+    };
+  }
+
+  function validateContentPack(raw, {
+    repoKey = 'sfw',
+    expectedRevision = '',
+    rawByteLength = 0,
+    engineApi = VALIDATOR_ENGINE_API,
+    existingChars = null,
+    existingRooms = null,
+    existingEncounters = null,
+    existingCgs = null,
+    existingCostumes = null,
+    existingBgmTracks = null,
+    existingFloors = null,
+  } = {}) {
+    const fail = (code, error, fieldPath = '') => ({ ok: false, code, fieldPath, error });
+
     if (rawByteLength > PACK_LIMITS.maxJsonBytes) {
-      return { ok: false, code: 'PACK_TOO_LARGE', error: `内容包体积超限（>${PACK_LIMITS.maxJsonBytes} 字节）` };
+      return fail('PACK_TOO_LARGE', `内容包体积超限（>${PACK_LIMITS.maxJsonBytes} 字节）`, '');
     }
     if (!isPlainObject(raw) || hasForbiddenProtoKeys(raw)) {
-      return { ok: false, code: 'BAD_PACK', error: '内容包根对象无效或包含禁止键名' };
+      return fail('BAD_PACK', '内容包根对象无效或包含禁止键名', '');
     }
-    if (raw.schemaVersion !== CONTENT_SCHEMA_VERSION) {
-      return { ok: false, code: 'BAD_SCHEMA', error: `不支持的包 schemaVersion: ${raw.schemaVersion}` };
+    if (raw.schemaVersion !== VALIDATOR_SCHEMA_VERSION) {
+      return fail('BAD_SCHEMA', `不支持的包 schemaVersion: ${raw.schemaVersion}`, 'schemaVersion');
     }
     if (raw.packId !== expectedPackIdForRepo(repoKey)) {
-      return { ok: false, code: 'BAD_PACK_ID', error: `包 packId 不匹配（期望 ${expectedPackIdForRepo(repoKey)}）` };
+      return fail('BAD_PACK_ID', `包 packId 不匹配（期望 ${expectedPackIdForRepo(repoKey)}）`, 'packId');
     }
     const rev = sanitizeRevisionInput(raw.revision);
-    if (!rev) return { ok: false, code: 'BAD_REVISION', error: '包 revision 格式无效' };
+    if (!rev) return fail('BAD_REVISION', '包 revision 格式无效', 'revision');
     if (expectedRevision && rev !== expectedRevision) {
-      return { ok: false, code: 'REVISION_MISMATCH', error: `包内 revision(${rev}) 与目标版本(${expectedRevision})不一致` };
+      return fail('REVISION_MISMATCH', `包内 revision(${rev}) 与目标版本(${expectedRevision})不一致`, 'revision');
     }
     if (!Number.isInteger(raw.minEngineApi) || raw.minEngineApi < 1) {
-      return { ok: false, code: 'BAD_MIN_API', error: '包 minEngineApi 无效' };
+      return fail('BAD_MIN_API', '包 minEngineApi 无效', 'minEngineApi');
     }
-    if (raw.minEngineApi > ENGINE_API) {
-      return { ok: false, code: 'ENGINE_TOO_OLD', error: `版本 ${rev} 需要新版脚本（要求引擎 API ≥ ${raw.minEngineApi}，当前 API ${ENGINE_API}）` };
+    if (raw.minEngineApi > engineApi) {
+      return fail('ENGINE_TOO_OLD', `版本 ${rev} 需要新版脚本（要求引擎 API ≥ ${raw.minEngineApi}，当前 API ${engineApi}）`, 'minEngineApi');
     }
 
     const isSfw = repoKey !== 'dlc';
-    const fail = (code, error) => ({ ok: false, code, error });
 
     // 1. assets[]
     const rawAssets = raw.assets === undefined ? [] : raw.assets;
     if (!Array.isArray(rawAssets) || rawAssets.length > PACK_LIMITS.maxAssets) {
-      return fail('BAD_ASSETS', 'assets 必须为数组且不超过数量上限');
+      return fail('BAD_ASSETS', 'assets 必须为数组且不超过数量上限', 'assets');
     }
     const assetMap = new Map();
     const assets = [];
-    for (const a of rawAssets) {
+    const usedBgmSlots = new Set();
+    for (let i = 0; i < rawAssets.length; i++) {
+      const a = rawAssets[i];
+      const fp = `assets[${i}]`;
       if (!isPlainObject(a) || !isSafePackId(a.id) || assetMap.has(a.id)) {
-        return fail('BAD_ASSET_ID', `素材 ID 无效或重复：${String(a?.id || '')}`);
+        return fail('BAD_ASSET_ID', `素材 ID 无效或重复：${String(a?.id || '')}`, `${fp}.id`);
       }
       if (!VALID_ASSET_KINDS.has(a.kind)) {
-        return fail('BAD_ASSET_KIND', `不支持的素材类型：${String(a.kind || '')}`);
+        return fail('BAD_ASSET_KIND', `不支持的素材类型：${String(a.kind || '')}`, `${fp}.kind`);
       }
       if (!isSafeRelativeAssetPath(a.path, a.kind)) {
-        return fail('BAD_ASSET_PATH', `素材路径不合法：${String(a.path || '')}`);
+        return fail('BAD_ASSET_PATH', `素材路径不合法：${String(a.path || '')}`, `${fp}.path`);
       }
       if (a.mobilePath !== undefined && (a.kind !== 'background' || !isSafeRelativeAssetPath(a.mobilePath, 'background'))) {
-        return fail('BAD_MOBILE_PATH', `移动版背景路径不合法：${String(a.mobilePath || '')}`);
+        return fail('BAD_MOBILE_PATH', `移动版背景路径不合法：${String(a.mobilePath || '')}`, `${fp}.mobilePath`);
+      }
+      let cleanBgmSlot = '';
+      if (a.bgmSlot !== undefined) {
+        if (a.kind !== 'bgm' || typeof a.bgmSlot !== 'string' || !BUILTIN_BGM_SLOTS[a.bgmSlot]) {
+          return fail('BAD_BGM_SLOT', `素材(${a.id}) bgmSlot 无效：${String(a.bgmSlot)}`, `${fp}.bgmSlot`);
+        }
+        if (usedBgmSlots.has(a.bgmSlot)) {
+          return fail('DUPLICATE_BGM_SLOT', `同一内容包内不允许重复绑定 bgmSlot：${a.bgmSlot}`, `${fp}.bgmSlot`);
+        }
+        usedBgmSlots.add(a.bgmSlot);
+        cleanBgmSlot = a.bgmSlot;
       }
       const cleanAsset = {
         id: a.id,
@@ -2366,35 +2658,103 @@
         ...(Number.isFinite(a.h) && a.h > 0 ? { h: Math.round(a.h) } : {}),
         ...(Number.isFinite(a.mobileW) && a.mobileW > 0 ? { mobileW: Math.round(a.mobileW) } : {}),
         ...(Number.isFinite(a.mobileH) && a.mobileH > 0 ? { mobileH: Math.round(a.mobileH) } : {}),
-        ...(a.kind === 'bgm' && typeof a.bgmSlot === 'string' && BGM_SLOT_META[a.bgmSlot] ? { bgmSlot: a.bgmSlot } : {}),
+        ...(cleanBgmSlot ? { bgmSlot: cleanBgmSlot } : {}),
       };
       assetMap.set(cleanAsset.id, cleanAsset);
       assets.push(cleanAsset);
     }
 
-    // 2. cgs[]
+    // 2. bgmTracks[] (API 2)
+    const rawTracks = raw.bgmTracks === undefined ? [] : raw.bgmTracks;
+    if (!Array.isArray(rawTracks) || rawTracks.length > PACK_LIMITS.maxBgmTracks) {
+      return fail('BAD_BGM_TRACKS', 'bgmTracks 必须为数组且不超过数量上限', 'bgmTracks');
+    }
+    const allTrackIds = new Set(Object.keys(existingBgmTracks || BUILTIN_BGM_SLOTS));
+    const seenTrack = new Set();
+    const bgmTracks = [];
+    for (let i = 0; i < rawTracks.length; i++) {
+      const tr = rawTracks[i];
+      const fp = `bgmTracks[${i}]`;
+      if (!isPlainObject(tr) || !isSafePackId(tr.id) || seenTrack.has(tr.id)) {
+        return fail('BAD_BGM_TRACK_ID', `曲目 ID 无效或重复：${String(tr?.id || '')}`, `${fp}.id`);
+      }
+      if (typeof tr.title !== 'string' || !tr.title.trim() || tr.title.trim().length > 64) {
+        return fail('BAD_BGM_TRACK_TITLE', `曲目(${tr.id}) 名称无效`, `${fp}.title`);
+      }
+      const bgmAsset = assetMap.get(tr.assetId);
+      if (!bgmAsset || bgmAsset.kind !== 'bgm') {
+        return fail('BAD_BGM_TRACK_ASSET', `曲目(${tr.id}) 引用的 assetId 不存在或非 bgm`, `${fp}.assetId`);
+      }
+      seenTrack.add(tr.id);
+      allTrackIds.add(tr.id);
+      bgmTracks.push({
+        id: tr.id,
+        title: tr.title.trim(),
+        assetId: tr.assetId,
+        repo: repoKey,
+      });
+    }
+
+    // 3. floors[] (API 2)
+    const rawFloors = raw.floors === undefined ? [] : raw.floors;
+    if (!Array.isArray(rawFloors) || rawFloors.length > PACK_LIMITS.maxFloors) {
+      return fail('BAD_FLOORS', 'floors 必须为数组且不超过数量上限', 'floors');
+    }
+    const allFloorIds = new Set(
+      existingFloors
+        ? (Array.isArray(existingFloors) ? existingFloors.map((f) => f.id) : Object.keys(existingFloors))
+        : BUILTIN_FLOORS.map((f) => f.id),
+    );
+    allFloorIds.add(DEFAULT_FLOOR_ID);
+    const seenFloor = new Set();
+    const floors = [];
+    for (let i = 0; i < rawFloors.length; i++) {
+      const fl = rawFloors[i];
+      const fp = `floors[${i}]`;
+      if (!isPlainObject(fl) || !isSafePackId(fl.id) || seenFloor.has(fl.id)) {
+        return fail('BAD_FLOOR_ID', `楼层 ID 无效或重复：${String(fl?.id || '')}`, `${fp}.id`);
+      }
+      if (typeof fl.label !== 'string' || !fl.label.trim() || fl.label.trim().length > 40) {
+        return fail('BAD_FLOOR_LABEL', `楼层(${fl.id}) 名称无效`, `${fp}.label`);
+      }
+      const order = fl.order === undefined ? (floors.length + 1) : Number(fl.order);
+      if (!Number.isFinite(order) || order < -99 || order > 999) {
+        return fail('BAD_FLOOR_ORDER', `楼层(${fl.id}) order 排序值无效`, `${fp}.order`);
+      }
+      seenFloor.add(fl.id);
+      allFloorIds.add(fl.id);
+      floors.push({ id: fl.id, label: fl.label.trim(), order: Math.round(order) });
+    }
+
+    // 4. cgs[]
     const rawCgs = raw.cgs === undefined ? [] : raw.cgs;
     if (!Array.isArray(rawCgs) || rawCgs.length > PACK_LIMITS.maxCgs) {
-      return fail('BAD_CGS', 'cgs 必须为数组且不超过数量上限');
+      return fail('BAD_CGS', 'cgs 必须为数组且不超过数量上限', 'cgs');
     }
-    const cgIds = new Set(Object.keys(existingCgs || BUILTIN_EVENT_CGS));
+    const cgIds = new Set(
+      existingCgs
+        ? Object.keys(existingCgs)
+        : [...BUILTIN_DLC_CGS],
+    );
     const sfwAllowedCgIds = new Set(
-      Object.entries(existingCgs || BUILTIN_EVENT_CGS)
-        .filter(([, v]) => v && v.repo !== 'dlc')
-        .map(([k]) => k),
+      existingCgs
+        ? Object.entries(existingCgs).filter(([, v]) => v && v.repo !== 'dlc').map(([k]) => k)
+        : [],
     );
     const seenCg = new Set();
     const cgs = [];
-    for (const c of rawCgs) {
+    for (let i = 0; i < rawCgs.length; i++) {
+      const c = rawCgs[i];
+      const fp = `cgs[${i}]`;
       if (!isPlainObject(c) || !isSafePackId(c.id) || seenCg.has(c.id)) {
-        return fail('BAD_CG_ID', `CG ID 无效或重复：${String(c?.id || '')}`);
+        return fail('BAD_CG_ID', `CG ID 无效或重复：${String(c?.id || '')}`, `${fp}.id`);
       }
       const asset = assetMap.get(c.assetId);
       if (!asset || asset.kind !== 'cg') {
-        return fail('BAD_CG_ASSET', `CG(${c.id}) 引用的 assetId 不存在或类型非 cg`);
+        return fail('BAD_CG_ASSET', `CG(${c.id}) 引用的 assetId 不存在或类型非 cg`, `${fp}.assetId`);
       }
       if (typeof c.title !== 'string' || !c.title.trim() || c.title.trim().length > PACK_LIMITS.maxShortLen) {
-        return fail('BAD_CG_TITLE', `CG(${c.id}) 标题无效`);
+        return fail('BAD_CG_TITLE', `CG(${c.id}) 标题无效`, `${fp}.title`);
       }
       seenCg.add(c.id);
       cgIds.add(c.id);
@@ -2402,54 +2762,131 @@
       cgs.push({ id: c.id, assetId: c.assetId, title: c.title.trim(), repo: repoKey });
     }
 
-    // 3. rooms[]
+    // 5. rooms[]
     const rawRooms = raw.rooms === undefined ? [] : raw.rooms;
     if (!Array.isArray(rawRooms) || rawRooms.length > PACK_LIMITS.maxRooms) {
-      return fail('BAD_ROOMS', 'rooms 必须为数组且不超过数量上限');
+      return fail('BAD_ROOMS', 'rooms 必须为数组且不超过数量上限', 'rooms');
     }
-    const baseRoomIds = new Set(Object.keys(existingRooms || BUILTIN_ROOM_DEFS));
+    const baseRoomIds = new Set(Object.keys(existingRooms || BUILTIN_ROOM_GRAPH));
     const allRoomIds = new Set(baseRoomIds);
     const seenRoom = new Set();
-    for (const r of rawRooms) {
+    for (let i = 0; i < rawRooms.length; i++) {
+      const r = rawRooms[i];
       if (!isPlainObject(r) || !isSafeCharKey(r.id) || seenRoom.has(r.id)) {
-        return fail('BAD_ROOM_ID', `房间 ID 无效或重复：${String(r?.id || '')}`);
+        return fail('BAD_ROOM_ID', `房间 ID 无效或重复：${String(r?.id || '')}`, `rooms[${i}].id`);
       }
       seenRoom.add(r.id);
       allRoomIds.add(r.id);
     }
 
-    const incomingToNewRoom = new Set();
+    const graphEdges = new Map();
+    for (const rid of baseRoomIds) {
+      const baseRoom = (existingRooms || BUILTIN_ROOM_GRAPH)[rid];
+      const list = Array.isArray(baseRoom?.exits)
+        ? baseRoom.exits.map((ex) => (typeof ex === 'string' ? ex : ex?.to)).filter(Boolean)
+        : [];
+      graphEdges.set(rid, new Set(list));
+    }
     const rooms = [];
-    for (const r of rawRooms) {
+    for (let i = 0; i < rawRooms.length; i++) {
+      const r = rawRooms[i];
+      const fp = `rooms[${i}]`;
       const isNew = !baseRoomIds.has(r.id);
       if (r.bgAssetId !== undefined) {
         const bgA = assetMap.get(r.bgAssetId);
         if (!bgA || bgA.kind !== 'background') {
-          return fail('BAD_ROOM_BG', `房间(${r.id}) 引用的 bgAssetId 不存在或非 background`);
+          return fail('BAD_ROOM_BG', `房间(${r.id}) 引用的 bgAssetId 不存在或非 background`, `${fp}.bgAssetId`);
         }
       } else if (isNew) {
-        return fail('BAD_ROOM_BG', `新房间(${r.id}) 缺少 bgAssetId`);
+        return fail('BAD_ROOM_BG', `新房间(${r.id}) 缺少 bgAssetId`, `${fp}.bgAssetId`);
       }
       if (isNew && (typeof r.name !== 'string' || !r.name.trim() || r.name.trim().length > 40)) {
-        return fail('BAD_ROOM_NAME', `新房间(${r.id}) 名称无效`);
+        return fail('BAD_ROOM_NAME', `新房间(${r.id}) 名称无效`, `${fp}.name`);
       }
-      if (r.bgmSlot !== undefined && !BGM_SLOT_META[r.bgmSlot]) {
-        return fail('BAD_ROOM_BGM', `房间(${r.id}) bgmSlot 无效`);
+      let resolvedBgmTrackId = '';
+      if (r.bgmSlot !== undefined && r.bgmTrackId !== undefined && r.bgmSlot !== r.bgmTrackId) {
+        return fail('CONFLICTING_ROOM_BGM', `房间(${r.id}) bgmSlot(${r.bgmSlot}) 与 bgmTrackId(${r.bgmTrackId}) 冲突`, fp);
       }
+      if (r.bgmTrackId !== undefined) {
+        if (typeof r.bgmTrackId !== 'string' || !allTrackIds.has(r.bgmTrackId)) {
+          return fail('BAD_ROOM_BGM_TRACK', `房间(${r.id}) bgmTrackId 不存在：${String(r.bgmTrackId)}`, `${fp}.bgmTrackId`);
+        }
+        resolvedBgmTrackId = r.bgmTrackId;
+      } else if (r.bgmSlot !== undefined) {
+        if (typeof r.bgmSlot !== 'string' || !BUILTIN_BGM_SLOTS[r.bgmSlot]) {
+          return fail('BAD_ROOM_BGM', `房间(${r.id}) bgmSlot 无效：${String(r.bgmSlot)}`, `${fp}.bgmSlot`);
+        }
+        resolvedBgmTrackId = r.bgmSlot;
+      }
+
+      let floorId = '';
+      if (r.floorId !== undefined) {
+        if (typeof r.floorId !== 'string' || !allFloorIds.has(r.floorId)) {
+          return fail('BAD_ROOM_FLOOR', `房间(${r.id}) floorId 不存在：${String(r.floorId)}`, `${fp}.floorId`);
+        }
+        floorId = r.floorId;
+      } else if (isNew) {
+        floorId = DEFAULT_FLOOR_ID;
+      }
+
+      let layoutRevision = undefined;
+      if (r.layoutRevision !== undefined) {
+        if (!Number.isInteger(r.layoutRevision) || r.layoutRevision < 1) {
+          return fail('BAD_LAYOUT_REVISION', `房间(${r.id}) layoutRevision 须为正整数`, `${fp}.layoutRevision`);
+        }
+        layoutRevision = r.layoutRevision;
+      }
+
+      let mapOrder = undefined;
+      if (r.mapOrder !== undefined) {
+        const mo = Number(r.mapOrder);
+        if (!Number.isFinite(mo) || mo < -999 || mo > 9999) {
+          return fail('BAD_ROOM_ORDER', `房间(${r.id}) mapOrder 无效`, `${fp}.mapOrder`);
+        }
+        mapOrder = mo;
+      }
+
+      const cleanAliases = [];
+      if (r.locationAliases !== undefined) {
+        if (!Array.isArray(r.locationAliases) || r.locationAliases.length > 24) {
+          return fail('BAD_LOCATION_ALIASES', `房间(${r.id}) locationAliases 无效`, `${fp}.locationAliases`);
+        }
+        for (let ai = 0; ai < r.locationAliases.length; ai++) {
+          const al = r.locationAliases[ai];
+          if (typeof al !== 'string' || !al.trim() || al.trim().length > 40) {
+            return fail('BAD_LOCATION_ALIAS', `房间(${r.id}) 地点别名无效`, `${fp}.locationAliases[${ai}]`);
+          }
+          cleanAliases.push(al.trim());
+        }
+      }
+
       const cleanExits = [];
+      const seenExitIds = new Set();
+      if (!graphEdges.has(r.id)) graphEdges.set(r.id, new Set());
       if (r.exits !== undefined) {
-        if (!Array.isArray(r.exits) || r.exits.length > 16) return fail('BAD_ROOM_EXITS', `房间(${r.id}) exits 无效`);
-        for (const ex of r.exits) {
+        if (!Array.isArray(r.exits) || r.exits.length > 16) {
+          return fail('BAD_ROOM_EXITS', `房间(${r.id}) exits 无效`, `${fp}.exits`);
+        }
+        for (let ei = 0; ei < r.exits.length; ei++) {
+          const ex = r.exits[ei];
+          const efp = `${fp}.exits[${ei}]`;
           if (!isPlainObject(ex) || !allRoomIds.has(ex.to) || ex.to === r.id) {
-            return fail('BAD_ROOM_EXIT_TARGET', `房间(${r.id}) 出口目标房间无效：${String(ex?.to || '')}`);
+            return fail('BAD_ROOM_EXIT_TARGET', `房间(${r.id}) 出口目标房间无效：${String(ex?.to || '')}`, `${efp}.to`);
           }
-          if (!VALID_EXIT_DIRS.has(ex.dir)) return fail('BAD_ROOM_EXIT_DIR', `房间(${r.id}) 出口方向无效`);
-          if (typeof ex.label !== 'string' || !ex.label.trim() || ex.label.trim().length > 40) return fail('BAD_ROOM_EXIT_LABEL', `房间(${r.id}) 出口名称无效`);
+          if (ex.exitId !== undefined) {
+            if (!isSafePackId(ex.exitId) || seenExitIds.has(ex.exitId)) {
+              return fail('BAD_EXIT_ID', `房间(${r.id}) 出口 exitId 无效或重复：${String(ex.exitId)}`, `${efp}.exitId`);
+            }
+            seenExitIds.add(ex.exitId);
+          }
+          if (!VALID_EXIT_DIRS.has(ex.dir)) return fail('BAD_ROOM_EXIT_DIR', `房间(${r.id}) 出口方向无效`, `${efp}.dir`);
+          if (typeof ex.label !== 'string' || !ex.label.trim() || ex.label.trim().length > 40) return fail('BAD_ROOM_EXIT_LABEL', `房间(${r.id}) 出口名称无效`, `${efp}.label`);
           if (!Number.isFinite(ex.x) || !Number.isFinite(ex.y) || ex.x < 0 || ex.x > 100 || ex.y < 0 || ex.y > 100) {
-            return fail('BAD_ROOM_EXIT_POS', `房间(${r.id}) 出口坐标越界`);
+            return fail('BAD_ROOM_EXIT_POS', `房间(${r.id}) 出口坐标越界`, efp);
           }
-          if (!baseRoomIds.has(ex.to)) incomingToNewRoom.add(ex.to);
+          graphEdges.get(r.id).add(ex.to);
           cleanExits.push({
+            ...(ex.exitId ? { exitId: ex.exitId } : {}),
             to: ex.to,
             label: ex.label.trim(),
             dir: ex.dir,
@@ -2460,20 +2897,30 @@
           });
         }
       }
+
       const cleanReturnExits = [];
       if (r.returnExits !== undefined) {
-        if (!Array.isArray(r.returnExits) || r.returnExits.length > 8) return fail('BAD_RETURN_EXITS', `房间(${r.id}) returnExits 无效`);
-        for (const rex of r.returnExits) {
+        if (!Array.isArray(r.returnExits) || r.returnExits.length > 8) {
+          return fail('BAD_RETURN_EXITS', `房间(${r.id}) returnExits 无效`, `${fp}.returnExits`);
+        }
+        for (let ri = 0; ri < r.returnExits.length; ri++) {
+          const rex = r.returnExits[ri];
+          const rfp = `${fp}.returnExits[${ri}]`;
           if (!isPlainObject(rex) || !allRoomIds.has(rex.fromRoomId) || rex.fromRoomId === r.id) {
-            return fail('BAD_RETURN_EXIT_FROM', `房间(${r.id}) returnExits.fromRoomId 无效`);
+            return fail('BAD_RETURN_EXIT_FROM', `房间(${r.id}) returnExits.fromRoomId 无效`, `${rfp}.fromRoomId`);
           }
-          if (!VALID_EXIT_DIRS.has(rex.dir)) return fail('BAD_RETURN_EXIT_DIR', `房间(${r.id}) returnExits.dir 无效`);
-          if (typeof rex.label !== 'string' || !rex.label.trim() || rex.label.trim().length > 40) return fail('BAD_RETURN_EXIT_LABEL', `房间(${r.id}) returnExits.label 无效`);
+          if (rex.exitId !== undefined && !isSafePackId(rex.exitId)) {
+            return fail('BAD_EXIT_ID', `房间(${r.id}) returnExits.exitId 无效`, `${rfp}.exitId`);
+          }
+          if (!VALID_EXIT_DIRS.has(rex.dir)) return fail('BAD_RETURN_EXIT_DIR', `房间(${r.id}) returnExits.dir 无效`, `${rfp}.dir`);
+          if (typeof rex.label !== 'string' || !rex.label.trim() || rex.label.trim().length > 40) return fail('BAD_RETURN_EXIT_LABEL', `房间(${r.id}) returnExits.label 无效`, `${rfp}.label`);
           if (!Number.isFinite(rex.x) || !Number.isFinite(rex.y) || rex.x < 0 || rex.x > 100 || rex.y < 0 || rex.y > 100) {
-            return fail('BAD_RETURN_EXIT_POS', `房间(${r.id}) returnExits 坐标越界`);
+            return fail('BAD_RETURN_EXIT_POS', `房间(${r.id}) returnExits 坐标越界`, rfp);
           }
-          incomingToNewRoom.add(r.id);
+          if (!graphEdges.has(rex.fromRoomId)) graphEdges.set(rex.fromRoomId, new Set());
+          graphEdges.get(rex.fromRoomId).add(r.id);
           cleanReturnExits.push({
+            ...(rex.exitId ? { exitId: rex.exitId } : {}),
             fromRoomId: rex.fromRoomId,
             label: rex.label.trim(),
             dir: rex.dir,
@@ -2484,15 +2931,18 @@
           });
         }
       }
+
       const cleanSpots = [];
       if (r.spots !== undefined) {
-        if (!Array.isArray(r.spots) || r.spots.length > 16) return fail('BAD_ROOM_SPOTS', `房间(${r.id}) spots 无效`);
-        for (const sp of r.spots) {
+        if (!Array.isArray(r.spots) || r.spots.length > 16) return fail('BAD_ROOM_SPOTS', `房间(${r.id}) spots 无效`, `${fp}.spots`);
+        for (let si = 0; si < r.spots.length; si++) {
+          const sp = r.spots[si];
+          const sfp = `${fp}.spots[${si}]`;
           if (!isPlainObject(sp) || !isSafePackId(sp.id) || typeof sp.label !== 'string' || !sp.label.trim()) {
-            return fail('BAD_ROOM_SPOT', `房间(${r.id}) 站位配置无效`);
+            return fail('BAD_ROOM_SPOT', `房间(${r.id}) 站位配置无效`, sfp);
           }
           if (!Number.isFinite(sp.x) || !Number.isFinite(sp.y) || sp.x < 0 || sp.x > 100 || sp.y < 0 || sp.y > 100) {
-            return fail('BAD_ROOM_SPOT_POS', `房间(${r.id}) 站位坐标越界`);
+            return fail('BAD_ROOM_SPOT_POS', `房间(${r.id}) 站位坐标越界`, sfp);
           }
           cleanSpots.push({
             id: sp.id,
@@ -2504,7 +2954,7 @@
         }
       }
       if (isNew && !cleanExits.length) {
-        return fail('DISCONNECTED_ROOM', `新房间(${r.id}) 缺少返回出口 exits`);
+        return fail('DISCONNECTED_ROOM', `新房间(${r.id}) 缺少返回出口 exits`, `${fp}.exits`);
       }
       if (isNew && !cleanSpots.length) {
         cleanSpots.push({ id: `${r.id}_1`, x: 50, y: 76, label: r.name.trim() });
@@ -2515,52 +2965,71 @@
         ...(typeof r.subtitle === 'string' ? { subtitle: r.subtitle.trim().slice(0, 80) } : {}),
         ...(typeof r.desc === 'string' ? { desc: r.desc.trim().slice(0, 200) } : {}),
         ...(r.bgAssetId ? { bgAssetId: r.bgAssetId } : {}),
-        ...(r.bgmSlot ? { bgmSlot: r.bgmSlot } : {}),
+        ...(resolvedBgmTrackId ? { bgmTrackId: resolvedBgmTrackId } : {}),
+        ...(floorId ? { floorId } : {}),
+        ...(mapOrder !== undefined ? { mapOrder } : {}),
+        ...(layoutRevision !== undefined ? { layoutRevision } : {}),
+        ...(cleanAliases.length ? { locationAliases: cleanAliases } : {}),
         ...(cleanExits.length ? { exits: cleanExits } : {}),
         ...(cleanReturnExits.length ? { returnExits: cleanReturnExits } : {}),
         ...(cleanSpots.length ? { spots: cleanSpots } : {}),
       });
     }
-    for (const r of rooms) {
-      if (!baseRoomIds.has(r.id) && !incomingToNewRoom.has(r.id)) {
-        return fail('UNREACHABLE_ROOM', `新房间(${r.id}) 没有任何入口通往该房间`);
+
+    // BFS 真实连通性校验：从玄关入口房间（living_room）必须可达每个新增房间
+    const reachableRooms = new Set();
+    const bfsQueue = baseRoomIds.has('living_room') ? ['living_room'] : [...baseRoomIds].slice(0, 1);
+    while (bfsQueue.length) {
+      const cur = bfsQueue.shift();
+      if (reachableRooms.has(cur)) continue;
+      reachableRooms.add(cur);
+      for (const nextId of graphEdges.get(cur) || []) {
+        if (!reachableRooms.has(nextId)) bfsQueue.push(nextId);
+      }
+    }
+    for (let i = 0; i < rooms.length; i++) {
+      const r = rooms[i];
+      if (!baseRoomIds.has(r.id) && !reachableRooms.has(r.id)) {
+        return fail('UNREACHABLE_ROOM', `新房间(${r.id}) 从一楼客厅出发不可达`, `rooms[${i}]`);
       }
     }
 
-    // 4. characters[]
+    // 6. characters[]
     const rawChars = raw.characters === undefined ? [] : raw.characters;
     if (!Array.isArray(rawChars) || rawChars.length > PACK_LIMITS.maxCharacters) {
-      return fail('BAD_CHARS', 'characters 必须为数组且不超过数量上限');
+      return fail('BAD_CHARS', 'characters 必须为数组且不超过数量上限', 'characters');
     }
-    const baseCharIds = new Set(Object.keys(existingChars || BUILTIN_CHARACTERS));
+    const baseCharIds = new Set(Object.keys(existingChars || Object.fromEntries([...VALIDATOR_BUILTIN_CHAR_IDS].map((id) => [id, { id }]))));
     const allCharIds = new Set(baseCharIds);
     const seenChar = new Set();
     const characters = [];
-    for (const ch of rawChars) {
+    for (let i = 0; i < rawChars.length; i++) {
+      const ch = rawChars[i];
+      const fp = `characters[${i}]`;
       if (!isPlainObject(ch) || !isSafeCharKey(ch.id) || seenChar.has(ch.id)) {
-        return fail('BAD_CHAR_ID', `角色 ID 无效或重复：${String(ch?.id || '')}`);
+        return fail('BAD_CHAR_ID', `角色 ID 无效或重复：${String(ch?.id || '')}`, `${fp}.id`);
       }
       const isNew = !baseCharIds.has(ch.id);
       if (isNew && (typeof ch.name !== 'string' || !ch.name.trim() || ch.name.trim().length > 32)) {
-        return fail('BAD_CHAR_NAME', `新角色(${ch.id}) 中文名无效`);
+        return fail('BAD_CHAR_NAME', `新角色(${ch.id}) 中文名无效`, `${fp}.name`);
       }
       if (ch.homeRoomId !== undefined && ch.homeRoomId !== '' && !allRoomIds.has(ch.homeRoomId)) {
-        return fail('BAD_CHAR_HOME', `角色(${ch.id}) homeRoomId(${ch.homeRoomId}) 不存在`);
+        return fail('BAD_CHAR_HOME', `角色(${ch.id}) homeRoomId(${ch.homeRoomId}) 不存在`, `${fp}.homeRoomId`);
       }
       if (ch.calmPortraitAssetId !== undefined) {
         const pa = assetMap.get(ch.calmPortraitAssetId);
         if (!pa || pa.kind !== 'portrait') {
-          return fail('BAD_CHAR_PORTRAIT', `角色(${ch.id}) calmPortraitAssetId 无效`);
+          return fail('BAD_CHAR_PORTRAIT', `角色(${ch.id}) calmPortraitAssetId 无效`, `${fp}.calmPortraitAssetId`);
         }
       }
       if (ch.chibiAssetId !== undefined) {
         const ca = assetMap.get(ch.chibiAssetId);
         if (!ca || (ca.kind !== 'sprite' && ca.kind !== 'portrait')) {
-          return fail('BAD_CHAR_CHIBI', `角色(${ch.id}) chibiAssetId 无效`);
+          return fail('BAD_CHAR_CHIBI', `角色(${ch.id}) chibiAssetId 无效`, `${fp}.chibiAssetId`);
         }
       }
       if (ch.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(ch.color))) {
-        return fail('BAD_CHAR_COLOR', `角色(${ch.id}) 主题色须为 #RRGGBB`);
+        return fail('BAD_CHAR_COLOR', `角色(${ch.id}) 主题色须为 #RRGGBB`, `${fp}.color`);
       }
       seenChar.add(ch.id);
       allCharIds.add(ch.id);
@@ -2573,64 +3042,181 @@
         ...(typeof ch.realName === 'string' && ch.realName.trim() ? { realName: ch.realName.trim().slice(0, 40) } : {}),
         ...(aliases.length ? { alias: aliases } : {}),
         ...(ch.color ? { color: ch.color.toLowerCase() } : {}),
-        ...(typeof ch.homeRoomId === 'string' ? { homeRoomId: ch.homeRoomId } : {}),
-        ...(typeof ch.signatureMood === 'string' ? { signatureMood: ch.signatureMood.trim().slice(0, 16) } : {}),
-        ...(typeof ch.persona === 'string' ? { persona: ch.persona.trim().slice(0, 260) } : {}),
-        ...(typeof ch.greeting === 'string' ? { greeting: ch.greeting.trim().slice(0, 200) } : {}),
+        ...(ch.homeRoomId !== undefined ? { homeRoomId: ch.homeRoomId } : {}),
+        ...(typeof ch.persona === 'string' && ch.persona.trim() ? { persona: ch.persona.trim().slice(0, 240) } : {}),
+        ...(typeof ch.greeting === 'string' && ch.greeting.trim() ? { greeting: ch.greeting.trim().slice(0, 200) } : {}),
+        ...(typeof ch.signatureMood === 'string' && ch.signatureMood.trim() ? { signatureMood: ch.signatureMood.trim().slice(0, 20) } : {}),
         ...(ch.calmPortraitAssetId ? { calmPortraitAssetId: ch.calmPortraitAssetId } : {}),
         ...(ch.chibiAssetId ? { chibiAssetId: ch.chibiAssetId } : {}),
         ...(Number.isFinite(ch.weight) && ch.weight > 0 && ch.weight <= 10 ? { weight: Number(ch.weight) } : {}),
       });
     }
 
-    // 5. encounters[]
+    // 7. costumes[] (API 2)：角色衣装索引与别名映射
+    const rawCostumes = raw.costumes === undefined ? [] : raw.costumes;
+    if (!Array.isArray(rawCostumes) || rawCostumes.length > PACK_LIMITS.maxCostumes) {
+      return fail('BAD_COSTUMES', 'costumes 必须为数组且不超过数量上限', 'costumes');
+    }
+    const costumeByChar = new Map();
+    const ensureCharCostumeMap = (cid) => {
+      if (!costumeByChar.has(cid)) {
+        const m = new Map();
+        m.set('normal', { id: 'normal', charId: cid, label: '常服', aliases: ['常服'], repo: 'builtin' });
+        m.set('sleepwear', { id: 'sleepwear', charId: cid, label: '睡衣', aliases: ['睡衣'], repo: 'builtin' });
+        m.set('nude', { id: 'nude', charId: cid, label: '裸体', aliases: ['裸体'], repo: 'dlc' });
+        costumeByChar.set(cid, m);
+      }
+      return costumeByChar.get(cid);
+    };
+    for (const cid of allCharIds) ensureCharCostumeMap(cid);
+    if (existingCostumes && typeof existingCostumes === 'object') {
+      for (const [cid, cmap] of Object.entries(existingCostumes)) {
+        if (!cmap || typeof cmap !== 'object') continue;
+        const target = ensureCharCostumeMap(cid);
+        for (const [cId, meta] of Object.entries(cmap)) {
+          if (meta && typeof meta === 'object') target.set(cId, meta);
+        }
+      }
+    }
+    const seenCostumeKeys = new Set();
+    const costumes = [];
+    for (let i = 0; i < rawCostumes.length; i++) {
+      const c = rawCostumes[i];
+      const fp = `costumes[${i}]`;
+      if (!isPlainObject(c) || !isSafePackId(c.id)) {
+        return fail('BAD_COSTUME_ID', `衣装 ID 无效：${String(c?.id || '')}`, `${fp}.id`);
+      }
+      if (!allCharIds.has(c.charId)) {
+        return fail('BAD_COSTUME_CHAR', `衣装(${c.id}) 角色不存在：${String(c.charId || '')}`, `${fp}.charId`);
+      }
+      const ck = `${c.charId}:${c.id}`;
+      if (seenCostumeKeys.has(ck)) {
+        return fail('DUPLICATE_COSTUME_ID', `同一角色(${c.charId})的衣装 ID 重复：${c.id}`, `${fp}.id`);
+      }
+      if (typeof c.label !== 'string' || !c.label.trim() || c.label.trim().length > 32) {
+        return fail('BAD_COSTUME_LABEL', `衣装(${c.id}) 显示名称无效`, `${fp}.label`);
+      }
+      const aliases = Array.isArray(c.aliases)
+        ? c.aliases.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 32)).slice(0, 12)
+        : [];
+      let allowedRoomIds = undefined;
+      if (c.allowedRoomIds !== undefined) {
+        if (!Array.isArray(c.allowedRoomIds) || c.allowedRoomIds.length > 32) {
+          return fail('BAD_COSTUME_ROOMS', `衣装(${c.id}) allowedRoomIds 无效`, `${fp}.allowedRoomIds`);
+        }
+        allowedRoomIds = [];
+        for (let ri = 0; ri < c.allowedRoomIds.length; ri++) {
+          const rid = c.allowedRoomIds[ri];
+          if (typeof rid !== 'string' || !allRoomIds.has(rid)) {
+            return fail('BAD_COSTUME_ROOMS', `衣装(${c.id}) allowedRoomIds 引用未知房间：${String(rid)}`, `${fp}.allowedRoomIds[${ri}]`);
+          }
+          allowedRoomIds.push(rid);
+        }
+      }
+      seenCostumeKeys.add(ck);
+      const cleanCostume = {
+        id: c.id,
+        charId: c.charId,
+        label: c.label.trim(),
+        aliases,
+        ...(allowedRoomIds ? { allowedRoomIds } : {}),
+        repo: repoKey,
+      };
+      ensureCharCostumeMap(c.charId).set(c.id, cleanCostume);
+      costumes.push(cleanCostume);
+    }
+
+    const resolveCostumeRef = (charId, rawId, rawLegacyLabel) => {
+      const map = ensureCharCostumeMap(charId);
+      const byToken = (tok) => {
+        if (typeof tok !== 'string' || !tok.trim()) return null;
+        const t = tok.trim();
+        if (map.has(t)) return map.get(t);
+        const legacyId = LEGACY_COSTUME_LABEL_TO_ID[t];
+        if (legacyId && map.has(legacyId)) return map.get(legacyId);
+        for (const meta of map.values()) {
+          if (meta.label === t || (Array.isArray(meta.aliases) && meta.aliases.includes(t))) return meta;
+        }
+        return null;
+      };
+      const r1 = rawId !== undefined && rawId !== '' ? byToken(rawId) : null;
+      const r2 = rawLegacyLabel !== undefined && rawLegacyLabel !== '' ? byToken(rawLegacyLabel) : null;
+      if (rawId !== undefined && rawId !== '' && !r1) return { ok: false, reason: 'missing_id', token: rawId };
+      if (rawLegacyLabel !== undefined && rawLegacyLabel !== '' && !r2) return { ok: false, reason: 'missing_legacy', token: rawLegacyLabel };
+      if (r1 && r2 && r1.id !== r2.id) return { ok: false, reason: 'conflict', idA: r1.id, idB: r2.id };
+      const hit = r1 || r2;
+      return hit ? { ok: true, costumeId: hit.id, costumeLabel: hit.label, meta: hit } : { ok: true, costumeId: '', costumeLabel: '', meta: null };
+    };
+
+    // 8. encounters[]
     const rawEncounters = raw.encounters === undefined ? [] : raw.encounters;
     if (!Array.isArray(rawEncounters) || rawEncounters.length > PACK_LIMITS.maxEncounters) {
-      return fail('BAD_ENCOUNTERS', 'encounters 必须为数组且不超过数量上限');
+      return fail('BAD_ENCOUNTERS', 'encounters 必须为数组且不超过数量上限', 'encounters');
     }
-    const existingEncMap = existingEncounters || BUILTIN_ENCOUNTER_MAP;
+    const existingEncMap = existingEncounters || BUILTIN_ENCOUNTER_META;
     const mergedEncMeta = new Map(
-      Object.values(existingEncMap).map((e) => [e.id, { charId: e.charId, roomId: e.defaultPose?.roomId || '', costume: e.costume || '常服' }]),
+      Object.values(existingEncMap).map((e) => {
+        const cLabel = e.costume || LEGACY_COSTUME_ID_TO_LABEL[e.costumeId] || '常服';
+        const cId = e.costumeId || LEGACY_COSTUME_LABEL_TO_ID[cLabel] || cLabel;
+        return [e.id, { charId: e.charId, roomId: e.defaultPose?.roomId || e.roomId || '', costume: cLabel, costumeId: cId }];
+      }),
     );
     const seenEnc = new Set();
     const encounters = [];
-    for (const e of rawEncounters) {
+    for (let i = 0; i < rawEncounters.length; i++) {
+      const e = rawEncounters[i];
+      const fp = `encounters[${i}]`;
       if (!isPlainObject(e) || !isSafePackId(e.id) || seenEnc.has(e.id)) {
-        return fail('BAD_ENCOUNTER_ID', `刷点 ID 无效或重复：${String(e?.id || '')}`);
+        return fail('BAD_ENCOUNTER_ID', `刷点 ID 无效或重复：${String(e?.id || '')}`, `${fp}.id`);
       }
       const prevEnc = existingEncMap[e.id] || null;
       const charId = e.charId || prevEnc?.charId || '';
-      const roomId = e.roomId || prevEnc?.defaultPose?.roomId || '';
-      if (!allCharIds.has(charId)) return fail('BAD_ENCOUNTER_CHAR', `刷点(${e.id}) 角色不存在：${String(charId)}`);
-      if (!allRoomIds.has(roomId)) return fail('BAD_ENCOUNTER_ROOM', `刷点(${e.id}) 房间不存在：${String(roomId)}`);
-      const costume = String(e.costume || prevEnc?.costume || '常服').trim();
-      if (!COSTUME_LIST.includes(costume)) return fail('BAD_ENCOUNTER_COSTUME', `刷点(${e.id}) 衣装无效：${costume}`);
-      if (isSfw && costume === '裸体') return fail('SFW_DLC_LEAK', `主库刷点(${e.id}) 禁止使用裸体衣装`);
+      const roomId = e.roomId || prevEnc?.defaultPose?.roomId || prevEnc?.roomId || '';
+      if (!allCharIds.has(charId)) return fail('BAD_ENCOUNTER_CHAR', `刷点(${e.id}) 角色不存在：${String(charId)}`, `${fp}.charId`);
+      if (!allRoomIds.has(roomId)) return fail('BAD_ENCOUNTER_ROOM', `刷点(${e.id}) 房间不存在：${String(roomId)}`, `${fp}.roomId`);
+
+      const cRes = (e.costumeId !== undefined || e.costume !== undefined)
+        ? resolveCostumeRef(charId, e.costumeId, e.costume)
+        : resolveCostumeRef(charId, prevEnc?.costumeId || 'normal', prevEnc?.costume || '常服');
+      if (!cRes.ok) {
+        return fail(
+          cRes.reason === 'conflict' ? 'CONFLICTING_ENCOUNTER_COSTUME' : 'BAD_ENCOUNTER_COSTUME',
+          cRes.reason === 'conflict'
+            ? `刷点(${e.id}) costumeId 与 costume 矛盾`
+            : `刷点(${e.id}) 衣装未定义：${String(cRes.token || '')}`,
+          `${fp}.${e.costumeId !== undefined ? 'costumeId' : 'costume'}`,
+        );
+      }
+      const costumeId = cRes.costumeId || 'normal';
+      const costume = cRes.costumeLabel || '常服';
+      if (isSfw && costumeId === 'nude') return fail('SFW_DLC_LEAK', `主库刷点(${e.id}) 禁止使用裸体衣装`, `${fp}.costume`);
+
       let spriteAssetId = '';
       if (e.spriteAssetId !== undefined && e.spriteAssetId !== '') {
         const spr = assetMap.get(e.spriteAssetId);
-        if (!spr || spr.kind !== 'sprite') return fail('BAD_ENCOUNTER_SPRITE', `刷点(${e.id}) spriteAssetId 不存在或非 sprite`);
+        if (!spr || spr.kind !== 'sprite') return fail('BAD_ENCOUNTER_SPRITE', `刷点(${e.id}) spriteAssetId 不存在或非 sprite`, `${fp}.spriteAssetId`);
         spriteAssetId = e.spriteAssetId;
       } else if (!prevEnc) {
-        return fail('BAD_ENCOUNTER_SPRITE', `新刷点(${e.id}) 缺少有效的 spriteAssetId`);
+        return fail('BAD_ENCOUNTER_SPRITE', `新刷点(${e.id}) 缺少有效的 spriteAssetId`, `${fp}.spriteAssetId`);
       }
       if (!Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(e.scale) || e.x < 0 || e.x > 100 || e.y < 0 || e.y > 110 || e.scale < 0.2 || e.scale > 2.5) {
-        return fail('BAD_ENCOUNTER_POSE', `刷点(${e.id}) 坐标或缩放越界`);
+        return fail('BAD_ENCOUNTER_POSE', `刷点(${e.id}) 坐标或缩放越界`, fp);
       }
       let anchor = null;
       if (e.anchor !== undefined && e.anchor !== null) {
         if (!Array.isArray(e.anchor) || e.anchor.length !== 2 || !Number.isFinite(e.anchor[0]) || !Number.isFinite(e.anchor[1])) {
-          return fail('BAD_ENCOUNTER_ANCHOR', `刷点(${e.id}) anchor 无效`);
+          return fail('BAD_ENCOUNTER_ANCHOR', `刷点(${e.id}) anchor 无效`, `${fp}.anchor`);
         }
         anchor = [Number(e.anchor[0]), Number(e.anchor[1])];
       }
       seenEnc.add(e.id);
-      mergedEncMeta.set(e.id, { charId, roomId, costume });
+      mergedEncMeta.set(e.id, { charId, roomId, costume, costumeId });
       encounters.push({
         id: e.id,
         charId,
         roomId,
         costume,
+        costumeId,
         ...(spriteAssetId ? { spriteAssetId } : {}),
         ...(typeof e.shortLabel === 'string' && e.shortLabel.trim() ? { shortLabel: e.shortLabel.trim().slice(0, 48) } : prevEnc ? {} : { shortLabel: e.id }),
         ...(typeof e.title === 'string' ? { title: e.title.trim().slice(0, 120) } : prevEnc ? {} : { title: '' }),
@@ -2642,53 +3228,77 @@
       });
     }
 
-    // 6. portraits[]
+    // 9. portraits[]
     const rawPortraits = raw.portraits === undefined ? [] : raw.portraits;
     if (!Array.isArray(rawPortraits) || rawPortraits.length > PACK_LIMITS.maxPortraits) {
-      return fail('BAD_PORTRAITS', 'portraits 必须为数组且不超过数量上限');
+      return fail('BAD_PORTRAITS', 'portraits 必须为数组且不超过数量上限', 'portraits');
     }
     const portraits = [];
-    for (const p of rawPortraits) {
+    const declaredCostumeCalmSet = new Set();
+    for (let i = 0; i < rawPortraits.length; i++) {
+      const p = rawPortraits[i];
+      const fp = `portraits[${i}]`;
       if (!isPlainObject(p) || !allCharIds.has(p.charId)) {
-        return fail('BAD_PORTRAIT_CHAR', `立绘角色无效：${String(p?.charId || '')}`);
+        return fail('BAD_PORTRAIT_CHAR', `立绘角色无效：${String(p?.charId || '')}`, `${fp}.charId`);
       }
-      const costume = String(p.costume || '').trim();
-      if (!COSTUME_LIST.includes(costume)) return fail('BAD_PORTRAIT_COSTUME', `立绘衣装无效：${costume}`);
-      if (isSfw && costume === '裸体') return fail('SFW_DLC_LEAK', `主库立绘禁止使用裸体衣装`);
+      const cRes = resolveCostumeRef(p.charId, p.costumeId, p.costume);
+      if (!cRes.ok || !cRes.costumeId) {
+        return fail(
+          cRes.reason === 'conflict' ? 'CONFLICTING_PORTRAIT_COSTUME' : 'BAD_PORTRAIT_COSTUME',
+          cRes.reason === 'conflict'
+            ? `立绘(${p.charId}) costumeId 与 costume 矛盾`
+            : `立绘衣装未定义：${String(p.costumeId || p.costume || '')}`,
+          `${fp}.${p.costumeId !== undefined ? 'costumeId' : 'costume'}`,
+        );
+      }
+      const costumeId = cRes.costumeId;
+      const costume = cRes.costumeLabel;
+      if (isSfw && costumeId === 'nude') return fail('SFW_DLC_LEAK', `主库立绘禁止使用裸体衣装`, `${fp}.costume`);
       const rawMood = String(p.mood || '').trim();
-      if (!rawMood || rawMood.length > 24) return fail('BAD_PORTRAIT_MOOD', '立绘情绪无效');
+      if (!rawMood || rawMood.length > 24) return fail('BAD_PORTRAIT_MOOD', '立绘情绪无效', `${fp}.mood`);
       const asset = assetMap.get(p.assetId);
-      if (!asset || asset.kind !== 'portrait') return fail('BAD_PORTRAIT_ASSET', `立绘引用的 assetId 不存在或非 portrait`);
-      const mood = MOOD_ALIASES[rawMood] || MOOD_ALIASES[rawMood.toLowerCase()] || rawMood;
-      portraits.push({ charId: p.charId, costume, mood, assetId: p.assetId });
+      if (!asset || asset.kind !== 'portrait') return fail('BAD_PORTRAIT_ASSET', `立绘引用的 assetId 不存在或非 portrait`, `${fp}.assetId`);
+      const mood = (rawMood === '正常' || /^(?:calm|normal)$/i.test(rawMood)) ? '平静' : rawMood;
+      if (mood === '平静') declaredCostumeCalmSet.add(`${p.charId}:${costumeId}`);
+      portraits.push({ charId: p.charId, costume, costumeId, mood, assetId: p.assetId });
+    }
+    // 新增自定义衣装必须至少自带一张「平静」半身立绘
+    for (let i = 0; i < costumes.length; i++) {
+      const c = costumes[i];
+      if (!declaredCostumeCalmSet.has(`${c.charId}:${c.id}`)) {
+        return fail('MISSING_COSTUME_CALM_PORTRAIT', `新衣装(${c.charId}/${c.id}) 必须至少配置一张「平静」半身立绘`, `costumes[${i}]`);
+      }
     }
 
-    // 7. scenes[]
-    const validateStepList = (rawSteps, sceneId, sceneCharId) => {
+    // 10. scenes[]
+    const validateStepList = (rawSteps, sceneId, sceneCharId, fieldBase) => {
       if (!Array.isArray(rawSteps) || !rawSteps.length || rawSteps.length > PACK_LIMITS.maxStepsPerScene) {
-        return { ok: false, error: `剧本(${sceneId}) steps 数量无效` };
+        return { ok: false, code: 'BAD_SCENE_STEPS', fieldPath: fieldBase, error: `剧本(${sceneId}) steps 数量无效` };
       }
       const out = [];
-      for (const st of rawSteps) {
-        if (!isPlainObject(st)) return { ok: false, error: `剧本(${sceneId}) 存在无效 step` };
+      const choiceSteps = [];
+      for (let si = 0; si < rawSteps.length; si++) {
+        const st = rawSteps[si];
+        const sfp = `${fieldBase}[${si}]`;
+        if (!isPlainObject(st)) return { ok: false, code: 'BAD_SCENE_STEPS', fieldPath: sfp, error: `剧本(${sceneId}) 存在无效 step` };
         const cleanFx = {};
         if (st.effects !== undefined) {
-          if (!isPlainObject(st.effects)) return { ok: false, error: `剧本(${sceneId}) effects 无效` };
+          if (!isPlainObject(st.effects)) return { ok: false, code: 'BAD_SCENE_EFFECTS', fieldPath: `${sfp}.effects`, error: `剧本(${sceneId}) effects 无效` };
           for (const ek of Object.keys(st.effects)) {
-            if (!['cam', 'fx', 'light', 'cg'].includes(ek)) {
-              return { ok: false, error: `剧本(${sceneId}) 含不支持的指令效果：${ek}` };
+            if (!['cam', 'fx', 'light', 'cg', 'bgmTrackId'].includes(ek)) {
+              return { ok: false, code: 'BAD_SCENE_EFFECT', fieldPath: `${sfp}.effects.${ek}`, error: `剧本(${sceneId}) 含不支持的指令效果：${ek}` };
             }
           }
           if (st.effects.cam !== undefined && st.effects.cam !== '') {
-            if (!VALID_EFFECT_CAMS.has(st.effects.cam)) return { ok: false, error: `剧本(${sceneId}) cam 无效：${st.effects.cam}` };
+            if (!VALID_EFFECT_CAMS.has(st.effects.cam)) return { ok: false, code: 'BAD_SCENE_CAM', fieldPath: `${sfp}.effects.cam`, error: `剧本(${sceneId}) cam 无效：${st.effects.cam}` };
             cleanFx.cam = st.effects.cam;
           }
           if (st.effects.fx !== undefined && st.effects.fx !== '') {
-            if (!VALID_EFFECT_FXS.has(st.effects.fx)) return { ok: false, error: `剧本(${sceneId}) fx 无效：${st.effects.fx}` };
+            if (!VALID_EFFECT_FXS.has(st.effects.fx)) return { ok: false, code: 'BAD_SCENE_FX', fieldPath: `${sfp}.effects.fx`, error: `剧本(${sceneId}) fx 无效：${st.effects.fx}` };
             cleanFx.fx = st.effects.fx;
           }
           if (st.effects.light !== undefined && st.effects.light !== '') {
-            if (!VALID_EFFECT_LIGHTS.has(st.effects.light)) return { ok: false, error: `剧本(${sceneId}) light 无效：${st.effects.light}` };
+            if (!VALID_EFFECT_LIGHTS.has(st.effects.light)) return { ok: false, code: 'BAD_SCENE_LIGHT', fieldPath: `${sfp}.effects.light`, error: `剧本(${sceneId}) light 无效：${st.effects.light}` };
             cleanFx.light = st.effects.light;
           }
           if (st.effects.cg !== undefined && st.effects.cg !== '') {
@@ -2696,94 +3306,189 @@
             if (cgKey === 'clear' || cgKey === 'none') {
               cleanFx.cg = cgKey;
             } else {
-              if (!cgIds.has(cgKey)) return { ok: false, error: `剧本(${sceneId}) 引用未知 CG：${cgKey}` };
-              if (isSfw && !sfwAllowedCgIds.has(cgKey)) return { ok: false, error: `主库剧本(${sceneId}) 禁止依赖 DLC CG：${cgKey}` };
+              if (!cgIds.has(cgKey)) return { ok: false, code: 'BAD_SCENE_CG', fieldPath: `${sfp}.effects.cg`, error: `剧本(${sceneId}) 引用未知 CG：${cgKey}` };
+              if (isSfw && !sfwAllowedCgIds.has(cgKey)) return { ok: false, code: 'SFW_DLC_LEAK', fieldPath: `${sfp}.effects.cg`, error: `主库剧本(${sceneId}) 禁止依赖 DLC CG：${cgKey}` };
               cleanFx.cg = cgKey;
             }
+          }
+          if (st.effects.bgmTrackId !== undefined && st.effects.bgmTrackId !== '') {
+            const bt = String(st.effects.bgmTrackId).trim();
+            if (bt !== 'room' && bt !== 'reset' && bt !== 'clear' && !allTrackIds.has(bt)) {
+              return { ok: false, code: 'BAD_SCENE_BGM_TRACK', fieldPath: `${sfp}.effects.bgmTrackId`, error: `剧本(${sceneId}) 引用未知曲目：${bt}` };
+            }
+            cleanFx.bgmTrackId = bt;
           }
         }
         if (st.type === 'narration') {
           if (typeof st.text !== 'string' || !st.text.trim() || st.text.length > PACK_LIMITS.maxTextLen) {
-            return { ok: false, error: `剧本(${sceneId}) narration 文本无效` };
+            return { ok: false, code: 'BAD_NARRATION_TEXT', fieldPath: `${sfp}.text`, error: `剧本(${sceneId}) narration 文本无效` };
           }
           out.push({ type: 'narration', text: st.text.trim(), effects: cleanFx });
         } else if (st.type === 'line') {
           const speakerId = st.charId ? String(st.charId).trim() : sceneCharId;
-          if (!allCharIds.has(speakerId)) return { ok: false, error: `剧本(${sceneId}) 发言角色不存在：${speakerId}` };
+          if (!allCharIds.has(speakerId)) return { ok: false, code: 'BAD_LINE_CHAR', fieldPath: `${sfp}.charId`, error: `剧本(${sceneId}) 发言角色不存在：${speakerId}` };
           if (typeof st.text !== 'string' || !st.text.trim() || st.text.length > PACK_LIMITS.maxTextLen) {
-            return { ok: false, error: `剧本(${sceneId}) line 文本无效` };
+            return { ok: false, code: 'BAD_LINE_TEXT', fieldPath: `${sfp}.text`, error: `剧本(${sceneId}) line 文本无效` };
           }
           const rawM = String(st.mood || '平静').trim();
-          const mood = MOOD_ALIASES[rawM] || MOOD_ALIASES[rawM.toLowerCase()] || rawM || '平静';
+          const mood = (rawM === '正常' || /^(?:calm|normal)$/i.test(rawM)) ? '平静' : (rawM || '平静');
           out.push({ type: 'line', charId: speakerId, mood, text: st.text.trim(), effects: cleanFx });
         } else if (st.type === 'choice') {
           if (!Array.isArray(st.options) || !st.options.length || st.options.length > 3) {
-            return { ok: false, error: `剧本(${sceneId}) choice options 数量须为 1~3` };
+            return { ok: false, code: 'BAD_CHOICE_OPTIONS', fieldPath: `${sfp}.options`, error: `剧本(${sceneId}) choice options 数量须为 1~3` };
           }
           const opts = [];
-          for (const opt of st.options) {
-            if (typeof opt !== 'string' || !opt.trim() || opt.trim().length > PACK_LIMITS.maxShortLen) {
-              return { ok: false, error: `剧本(${sceneId}) choice 选项文本无效` };
+          const seenOptIds = new Set();
+          let hasObjectOpts = false;
+          let hasStringOpts = false;
+          for (let oi = 0; oi < st.options.length; oi++) {
+            const opt = st.options[oi];
+            const ofp = `${sfp}.options[${oi}]`;
+            if (typeof opt === 'string') {
+              hasStringOpts = true;
+              if (!opt.trim() || opt.trim().length > PACK_LIMITS.maxShortLen) {
+                return { ok: false, code: 'BAD_CHOICE_TEXT', fieldPath: ofp, error: `剧本(${sceneId}) choice 选项文本无效` };
+              }
+              opts.push(opt.trim());
+            } else if (isPlainObject(opt)) {
+              hasObjectOpts = true;
+              if (!isSafePackId(opt.id) || seenOptIds.has(opt.id)) {
+                return { ok: false, code: 'BAD_CHOICE_ID', fieldPath: `${ofp}.id`, error: `剧本(${sceneId}) choice 选项 ID 无效或重复：${String(opt?.id || '')}` };
+              }
+              if (typeof opt.label !== 'string' || !opt.label.trim() || opt.label.trim().length > PACK_LIMITS.maxShortLen) {
+                return { ok: false, code: 'BAD_CHOICE_LABEL', fieldPath: `${ofp}.label`, error: `剧本(${sceneId}) choice 选项 label 无效` };
+              }
+              seenOptIds.add(opt.id);
+              opts.push({ id: opt.id, label: opt.label.trim() });
+            } else {
+              return { ok: false, code: 'BAD_CHOICE_OPTION', fieldPath: ofp, error: `剧本(${sceneId}) choice 选项格式无效` };
             }
-            opts.push(opt.trim());
           }
-          out.push({ type: 'choice', options: opts, effects: cleanFx });
+          if (hasObjectOpts && hasStringOpts) {
+            return { ok: false, code: 'MIXED_CHOICE_FORMAT', fieldPath: `${sfp}.options`, error: `剧本(${sceneId}) 同一 choice 不可混用字符串与对象选项` };
+          }
+          const cStep = { type: 'choice', options: opts, effects: cleanFx };
+          choiceSteps.push(cStep);
+          out.push(cStep);
         } else {
-          return { ok: false, error: `剧本(${sceneId}) 不支持的 step.type：${String(st.type || '')}` };
+          return { ok: false, code: 'BAD_STEP_TYPE', fieldPath: `${sfp}.type`, error: `剧本(${sceneId}) 不支持的 step.type：${String(st.type || '')}` };
         }
       }
-      return { ok: true, steps: out };
+      return { ok: true, steps: out, choiceSteps };
     };
 
     const rawScenes = raw.scenes === undefined ? [] : raw.scenes;
     if (!Array.isArray(rawScenes) || rawScenes.length > PACK_LIMITS.maxScenes) {
-      return fail('BAD_SCENES', 'scenes 必须为数组且不超过数量上限');
+      return fail('BAD_SCENES', 'scenes 必须为数组且不超过数量上限', 'scenes');
     }
     const seenScene = new Set();
     const scenes = [];
-    for (const sc of rawScenes) {
+    for (let i = 0; i < rawScenes.length; i++) {
+      const sc = rawScenes[i];
+      const fp = `scenes[${i}]`;
       if (!isPlainObject(sc) || !isSafePackId(sc.id) || seenScene.has(sc.id)) {
-        return fail('BAD_SCENE_ID', `剧本 ID 无效或重复：${String(sc?.id || '')}`);
+        return fail('BAD_SCENE_ID', `剧本 ID 无效或重复：${String(sc?.id || '')}`, `${fp}.id`);
       }
-      if (!allCharIds.has(sc.charId)) return fail('BAD_SCENE_CHAR', `剧本(${sc.id}) charId 不存在：${String(sc.charId || '')}`);
+      if (!allCharIds.has(sc.charId)) return fail('BAD_SCENE_CHAR', `剧本(${sc.id}) charId 不存在：${String(sc.charId || '')}`, `${fp}.charId`);
+
+      let sceneBgmTrackId = '';
+      if (sc.bgmTrackId !== undefined && sc.bgmTrackId !== '') {
+        if (typeof sc.bgmTrackId !== 'string' || !allTrackIds.has(sc.bgmTrackId)) {
+          return fail('BAD_SCENE_BGM_TRACK', `剧本(${sc.id}) bgmTrackId 不存在：${String(sc.bgmTrackId)}`, `${fp}.bgmTrackId`);
+        }
+        sceneBgmTrackId = sc.bgmTrackId;
+      }
+
       let encounterId = '';
       let roomId = '';
       let costume = '';
+      let costumeId = '';
       if (sc.encounterId !== undefined && sc.encounterId !== '') {
         const encMeta = mergedEncMeta.get(sc.encounterId);
-        if (!encMeta) return fail('BAD_SCENE_ENCOUNTER', `剧本(${sc.id}) encounterId 不存在：${sc.encounterId}`);
-        if (encMeta.charId !== sc.charId) return fail('BAD_SCENE_ENC_CHAR', `剧本(${sc.id}) 角色与绑定刷点不符`);
-        if (sc.costume && sc.costume !== encMeta.costume) return fail('BAD_SCENE_ENC_COSTUME', `剧本(${sc.id}) 衣装与绑定刷点不符`);
+        if (!encMeta) return fail('BAD_SCENE_ENCOUNTER', `剧本(${sc.id}) encounterId 不存在：${sc.encounterId}`, `${fp}.encounterId`);
+        if (encMeta.charId !== sc.charId) return fail('BAD_SCENE_ENC_CHAR', `剧本(${sc.id}) 角色与绑定刷点不符`, `${fp}.charId`);
+        if (sc.costumeId !== undefined || sc.costume !== undefined) {
+          const scCostRes = resolveCostumeRef(sc.charId, sc.costumeId, sc.costume);
+          if (!scCostRes.ok || scCostRes.costumeId !== encMeta.costumeId) {
+            return fail('BAD_SCENE_ENC_COSTUME', `剧本(${sc.id}) 衣装与绑定刷点不符`, fp);
+          }
+        }
         encounterId = sc.encounterId;
         roomId = encMeta.roomId;
         costume = encMeta.costume;
+        costumeId = encMeta.costumeId;
       } else {
         if (sc.roomId !== undefined && sc.roomId !== '') {
-          if (!allRoomIds.has(sc.roomId)) return fail('BAD_SCENE_ROOM', `剧本(${sc.id}) roomId 不存在`);
+          if (!allRoomIds.has(sc.roomId)) return fail('BAD_SCENE_ROOM', `剧本(${sc.id}) roomId 不存在`, `${fp}.roomId`);
           roomId = sc.roomId;
         }
-        if (sc.costume !== undefined && sc.costume !== '') {
-          if (!COSTUME_LIST.includes(sc.costume)) return fail('BAD_SCENE_COSTUME', `剧本(${sc.id}) costume 无效`);
-          costume = sc.costume;
+        if (sc.costumeId !== undefined || sc.costume !== undefined) {
+          const scCostRes = resolveCostumeRef(sc.charId, sc.costumeId, sc.costume);
+          if (!scCostRes.ok || !scCostRes.costumeId) {
+            return fail('BAD_SCENE_COSTUME', `剧本(${sc.id}) costume 无效`, fp);
+          }
+          costume = scCostRes.costumeLabel;
+          costumeId = scCostRes.costumeId;
         }
       }
-      if (isSfw && costume === '裸体') return fail('SFW_DLC_LEAK', `主库剧本(${sc.id}) 禁止绑定裸体衣装`);
+      if (isSfw && costumeId === 'nude') return fail('SFW_DLC_LEAK', `主库剧本(${sc.id}) 禁止绑定裸体衣装`, fp);
       const userInside = sc.userInside === 'inside' || sc.userInside === 'outside' ? sc.userInside : 'any';
-      const stepRes = validateStepList(sc.steps, sc.id, sc.charId);
-      if (!stepRes.ok) return fail('BAD_SCENE_STEPS', stepRes.error);
+      const stepRes = validateStepList(sc.steps, sc.id, sc.charId, `${fp}.steps`);
+      if (!stepRes.ok) return fail(stepRes.code, stepRes.error, stepRes.fieldPath);
+
+      // 校验分支键无悬空/重复；使用对象选项({id, label})且未显式允许fallback时校验完整覆盖
+      const allOptions = [];
+      const sceneOptIdSet = new Set();
+      for (const cs of stepRes.choiceSteps) {
+        cs.options.forEach((opt, idx) => {
+          if (typeof opt === 'string') {
+            allOptions.push({ id: '', label: opt, indexKey: String(idx + 1), isStable: false });
+          } else {
+            if (sceneOptIdSet.has(opt.id)) {
+              return;
+            }
+            sceneOptIdSet.add(opt.id);
+            allOptions.push({ id: opt.id, label: opt.label, indexKey: String(idx + 1), isStable: true });
+          }
+        });
+      }
+      const rawOptCount = stepRes.choiceSteps.reduce((n, cs) => n + cs.options.length, 0);
+      if (sceneOptIdSet.size && allOptions.length !== rawOptCount) {
+        return fail('DUPLICATE_CHOICE_ID', `剧本(${sc.id}) 多个 choice 步骤间存在重复的选项 id`, `${fp}.steps`);
+      }
 
       const cleanBranches = {};
+      const fallbackToBuiltin = sc.fallbackToBuiltin === true;
+      const matchedOptionIdx = new Set();
       if (sc.branches !== undefined) {
-        if (!isPlainObject(sc.branches)) return fail('BAD_SCENE_BRANCHES', `剧本(${sc.id}) branches 必须为对象`);
+        if (!isPlainObject(sc.branches)) return fail('BAD_SCENE_BRANCHES', `剧本(${sc.id}) branches 必须为对象`, `${fp}.branches`);
         const bKeys = Object.keys(sc.branches);
-        if (bKeys.length > PACK_LIMITS.maxBranchesPerScene) return fail('BAD_SCENE_BRANCHES', `剧本(${sc.id}) 分支数量超限`);
+        if (bKeys.length > PACK_LIMITS.maxBranchesPerScene) return fail('BAD_SCENE_BRANCHES', `剧本(${sc.id}) 分支数量超限`, `${fp}.branches`);
         for (const bk of bKeys) {
-          if (!bk.trim() || FORBIDDEN_PROTO_KEYS.has(bk)) return fail('BAD_BRANCH_KEY', `剧本(${sc.id}) 分支键无效`);
-          const brRes = validateStepList(sc.branches[bk], `${sc.id}#${bk}`, sc.charId);
-          if (!brRes.ok) return fail('BAD_BRANCH_STEPS', brRes.error);
+          if (!bk.trim() || FORBIDDEN_PROTO_KEYS.has(bk)) return fail('BAD_BRANCH_KEY', `剧本(${sc.id}) 分支键无效`, `${fp}.branches.${bk}`);
+          const optIdx = allOptions.findIndex((o) => (o.id && o.id === bk) || o.label === bk || o.indexKey === bk);
+          if (optIdx < 0) {
+            return fail('DANGLING_BRANCH', `剧本(${sc.id}) 存在悬空分支键：${bk}`, `${fp}.branches.${bk}`);
+          }
+          if (matchedOptionIdx.has(optIdx)) {
+            return fail('DUPLICATE_BRANCH', `剧本(${sc.id}) 分支键(${bk})与同选项的另一分支重复`, `${fp}.branches.${bk}`);
+          }
+          matchedOptionIdx.add(optIdx);
+          const brRes = validateStepList(sc.branches[bk], `${sc.id}#${bk}`, sc.charId, `${fp}.branches.${bk}`);
+          if (!brRes.ok) return fail('BAD_BRANCH_STEPS', brRes.error, brRes.fieldPath);
           cleanBranches[bk] = brRes.steps;
         }
       }
+      const usesStableChoices = allOptions.some((o) => o.isStable);
+      if (usesStableChoices && !fallbackToBuiltin) {
+        for (let oi = 0; oi < allOptions.length; oi++) {
+          if (!matchedOptionIdx.has(oi)) {
+            const miss = allOptions[oi];
+            return fail('MISSING_BRANCH', `剧本(${sc.id}) 选项(${miss.id || miss.label})缺少对应分支，且未设 fallbackToBuiltin:true`, `${fp}.branches`);
+          }
+        }
+      }
+
       seenScene.add(sc.id);
       scenes.push({
         id: sc.id,
@@ -2791,7 +3496,10 @@
         encounterId,
         roomId,
         costume,
+        costumeId,
+        ...(sceneBgmTrackId ? { bgmTrackId: sceneBgmTrackId } : {}),
         userInside,
+        ...(fallbackToBuiltin ? { fallbackToBuiltin: true } : {}),
         steps: stepRes.steps,
         branches: cleanBranches,
         repo: repoKey,
@@ -2801,23 +3509,29 @@
 
     return {
       ok: true,
+      code: 'OK',
+      fieldPath: '',
       pack: {
-        schemaVersion: CONTENT_SCHEMA_VERSION,
+        schemaVersion: VALIDATOR_SCHEMA_VERSION,
         packId: raw.packId,
         revision: rev,
         minEngineApi: raw.minEngineApi,
         description: typeof raw.description === 'string' ? raw.description.trim().slice(0, 160) : '',
         repo: repoKey,
         assets,
+        bgmTracks,
+        floors,
         cgs,
         rooms,
         characters,
+        costumes,
         encounters,
         portraits,
         scenes,
       },
     };
   }
+  // @shared-validator-end
 
   function makeRegistryProxy(getter) {
     return new Proxy({}, {
@@ -2842,11 +3556,46 @@
     }
     const charIds = [...BUILTIN_CHAR_IDS];
 
+    const floorMap = {
+      '1f': { id: '1f', label: '一楼 · 主居区', order: 1 },
+    };
+
+    const costumesByChar = {};
+    const ensureCharCostumes = (cid) => {
+      if (!costumesByChar[cid]) {
+        costumesByChar[cid] = {
+          normal: { id: 'normal', charId: cid, label: '常服', aliases: ['常服', 'normal'], repo: 'builtin' },
+          sleepwear: { id: 'sleepwear', charId: cid, label: '睡衣', aliases: ['睡衣', 'sleepwear'], repo: 'builtin' },
+          nude: { id: 'nude', charId: cid, label: '裸体', aliases: ['裸体', 'nude'], repo: 'dlc' },
+        };
+      }
+      return costumesByChar[cid];
+    };
+    for (const cid of charIds) ensureCharCostumes(cid);
+
+    const resolveCharCostumeMeta = (cid, rawIdOrLabel) => {
+      const cmap = ensureCharCostumes(cid);
+      const tok = String(rawIdOrLabel || '').trim();
+      if (!tok) return cmap.normal;
+      if (cmap[tok]) return cmap[tok];
+      const legacyId = LEGACY_COSTUME_LABEL_TO_ID[tok];
+      if (legacyId && cmap[legacyId]) return cmap[legacyId];
+      for (const meta of Object.values(cmap)) {
+        if (meta.label === tok || (Array.isArray(meta.aliases) && meta.aliases.includes(tok))) return meta;
+      }
+      return null;
+    };
+
     const rooms = {};
-    for (const rid of BUILTIN_CORE_ROOM_ORDER) {
+    for (let bi = 0; bi < BUILTIN_CORE_ROOM_ORDER.length; bi++) {
+      const rid = BUILTIN_CORE_ROOM_ORDER[bi];
       const base = BUILTIN_ROOM_DEFS[rid];
       rooms[rid] = {
         ...base,
+        floorId: '1f',
+        mapOrder: bi + 1,
+        layoutRevision: 1,
+        locationAliases: [],
         exits: (base.exits || []).map((ex) => ({ ...ex })),
         spots: (base.spots || []).map((sp) => ({ ...sp })),
       };
@@ -2858,14 +3607,24 @@
     }
     const roomOrder = [...BUILTIN_CORE_ROOM_ORDER];
     const roomAssets = {};
-    const roomBgmSlots = {};
+    const roomBgmTracks = {};
+    const assetSizes = {};
     const bedroomIds = new Set(['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'player_room']);
 
     const encountersByChar = {};
     for (const [cid, list] of Object.entries(BUILTIN_ENCOUNTERS_BY_CHAR)) {
-      encountersByChar[cid] = [...list];
+      encountersByChar[cid] = list.map((enc) => ({
+        ...enc,
+        costumeId: enc.costumeId || LEGACY_COSTUME_LABEL_TO_ID[enc.costume] || 'normal',
+      }));
     }
-    const encounterMap = { ...BUILTIN_ENCOUNTER_MAP };
+    const encounterMap = {};
+    for (const [eid, enc] of Object.entries(BUILTIN_ENCOUNTER_MAP)) {
+      encounterMap[eid] = {
+        ...enc,
+        costumeId: enc.costumeId || LEGACY_COSTUME_LABEL_TO_ID[enc.costume] || 'normal',
+      };
+    }
 
     const cgs = { ...BUILTIN_EVENT_CGS };
     for (const [cgId, dyn] of Object.entries(runtimeIndex.cgs || {})) {
@@ -2879,33 +3638,94 @@
     }
 
     const portraits = {};
+    const portraitsByCostumeId = {};
     const bgm = {};
+    const bgmTracks = {};
+    for (const [slotId, meta] of Object.entries(BGM_SLOT_META)) {
+      bgmTracks[slotId] = {
+        id: slotId,
+        title: meta.title || meta.label || slotId,
+        label: meta.label || slotId,
+        path: meta.path,
+        repo: 'sfw',
+        asset: null,
+      };
+    }
     const scenes = [];
+
+    const indexPortraitItem = (cid, rawCostumeId, rawCostumeLabel, mood, assetItem) => {
+      if (!portraitsByCostumeId[cid]) portraitsByCostumeId[cid] = {};
+      if (!portraitsByCostumeId[cid][rawCostumeId]) portraitsByCostumeId[cid][rawCostumeId] = {};
+      portraitsByCostumeId[cid][rawCostumeId][mood] = assetItem;
+
+      const labelKey = rawCostumeLabel || rawCostumeId;
+      if (!portraits[cid]) portraits[cid] = {};
+      if (!portraits[cid][labelKey]) portraits[cid][labelKey] = {};
+      portraits[cid][labelKey][mood] = assetItem;
+    };
 
     const applyPack = (pack, repoKey) => {
       if (!pack) return;
       if (repoKey === 'dlc' && !isDlcAllowed()) return;
       const assetById = new Map();
       for (const a of pack.assets || []) {
-        const item = { ...a, repo: repoKey, source: a.path };
+        const item = { ...a, repo: repoKey, source: a.path, fromPack: true };
         assetById.set(a.id, item);
+        if (item.path && Number.isFinite(item.size) && item.size > 0) {
+          assetSizes[`${repoKey}:${normalizePathKey(item.path)}`] = item.size;
+        }
+        if (item.mobilePath && Number.isFinite(item.mobileSize) && item.mobileSize > 0) {
+          assetSizes[`${repoKey}:${normalizePathKey(item.mobilePath)}`] = item.mobileSize;
+        }
         if (a.kind === 'bgm' && a.bgmSlot) {
           bgm[a.bgmSlot] = item;
+          bgmTracks[a.bgmSlot] = {
+            ...(bgmTracks[a.bgmSlot] || { id: a.bgmSlot, title: a.bgmSlot }),
+            assetId: a.id,
+            repo: repoKey,
+            path: item.path,
+            asset: item,
+          };
         }
+      }
+
+      // 0. BgmTracks & Floors (API 2)
+      for (const tr of pack.bgmTracks || []) {
+        const asset = assetById.get(tr.assetId) || null;
+        bgmTracks[tr.id] = {
+          id: tr.id,
+          title: tr.title,
+          assetId: tr.assetId,
+          repo: repoKey,
+          path: asset?.path || '',
+          asset,
+        };
+      }
+      for (const fl of pack.floors || []) {
+        floorMap[fl.id] = { id: fl.id, label: fl.label, order: fl.order };
       }
 
       // 1. Rooms
       for (const r of pack.rooms || []) {
         const bgItem = r.bgAssetId ? assetById.get(r.bgAssetId) : null;
         if (bgItem) roomAssets[r.id] = bgItem;
-        if (r.bgmSlot) roomBgmSlots[r.id] = r.bgmSlot;
+        const nextRoomTrack = r.bgmTrackId || r.bgmSlot || '';
+        if (nextRoomTrack) roomBgmTracks[r.id] = nextRoomTrack;
         if (rooms[r.id]) {
           if (r.name) rooms[r.id].name = r.name;
           if (r.subtitle) rooms[r.id].subtitle = r.subtitle;
           if (r.desc) rooms[r.id].desc = r.desc;
+          if (r.floorId) rooms[r.id].floorId = r.floorId;
+          if (Number.isInteger(r.layoutRevision)) rooms[r.id].layoutRevision = r.layoutRevision;
+          if (Number.isFinite(r.mapOrder)) rooms[r.id].mapOrder = r.mapOrder;
+          if (Array.isArray(r.locationAliases) && r.locationAliases.length) {
+            rooms[r.id].locationAliases = [...new Set([...(rooms[r.id].locationAliases || []), ...r.locationAliases])];
+          }
           if (r.exits?.length) {
             for (const ex of r.exits) {
-              const idx = rooms[r.id].exits.findIndex((cur) => cur.to === ex.to);
+              const idx = ex.exitId
+                ? rooms[r.id].exits.findIndex((cur) => cur.exitId === ex.exitId)
+                : rooms[r.id].exits.findIndex((cur) => !cur.exitId && cur.to === ex.to);
               if (idx >= 0) {
                 const merged = { ...rooms[r.id].exits[idx], ...ex };
                 if (ex.basis === 'bg') delete merged.basis;
@@ -2924,6 +3744,10 @@
             name: r.name || r.id,
             subtitle: r.subtitle || '云端茶话会 · 扩展房间',
             desc: r.desc || '',
+            floorId: r.floorId || DEFAULT_FLOOR_ID,
+            mapOrder: Number.isFinite(r.mapOrder) ? r.mapOrder : (100 + roomOrder.length),
+            layoutRevision: Number.isInteger(r.layoutRevision) ? r.layoutRevision : 1,
+            locationAliases: Array.isArray(r.locationAliases) ? [...r.locationAliases] : [],
             fallbackGradient: 'linear-gradient(135deg, #211d30 0%, #372d4c 50%, #161422 100%)',
             exits: (r.exits || []).map((ex) => ({ ...ex })),
             spots: (r.spots || []).map((sp) => ({ ...sp })),
@@ -2942,6 +3766,7 @@
           const fromRoom = rooms[rex.fromRoomId];
           if (!fromRoom) continue;
           const nextExit = {
+            ...(rex.exitId ? { exitId: rex.exitId } : {}),
             to: r.id,
             label: rex.label,
             dir: rex.dir,
@@ -2950,7 +3775,9 @@
             ...(rex.basis === 'viewport' ? { basis: 'viewport' } : {}),
             ...(rex.accent ? { accent: rex.accent } : {}),
           };
-          const existingIdx = fromRoom.exits.findIndex((ex) => ex.to === r.id);
+          const existingIdx = rex.exitId
+            ? fromRoom.exits.findIndex((ex) => ex.exitId === rex.exitId)
+            : fromRoom.exits.findIndex((ex) => !ex.exitId && ex.to === r.id);
           if (existingIdx >= 0) {
             const merged = { ...fromRoom.exits[existingIdx], ...nextExit };
             if (rex.basis === 'bg') delete merged.basis;
@@ -2961,22 +3788,34 @@
         }
       }
 
-      // 2. Portraits (indexed before characters so character fallback can reference them)
+      // 2. Characters + Costumes (characters first so custom costumes register cleanly)
+      for (const ch of pack.characters || []) ensureCharCostumes(ch.id);
+      for (const c of pack.costumes || []) {
+        ensureCharCostumes(c.charId)[c.id] = {
+          id: c.id,
+          charId: c.charId,
+          label: c.label,
+          aliases: [...new Set([c.id, c.label, ...(c.aliases || [])].filter(Boolean))],
+          ...(c.allowedRoomIds ? { allowedRoomIds: [...c.allowedRoomIds] } : {}),
+          repo: repoKey,
+        };
+      }
+
+      // 3. Portraits (indexed before character fallbacks)
       for (const p of pack.portraits || []) {
         const assetItem = assetById.get(p.assetId);
         if (!assetItem) continue;
-        if (!portraits[p.charId]) portraits[p.charId] = {};
-        if (!portraits[p.charId][p.costume]) portraits[p.charId][p.costume] = {};
-        portraits[p.charId][p.costume][p.mood] = assetItem;
+        const cMeta = resolveCharCostumeMeta(p.charId, p.costumeId || p.costume);
+        const cId = p.costumeId || cMeta?.id || LEGACY_COSTUME_LABEL_TO_ID[p.costume] || p.costume || 'normal';
+        const cLabel = cMeta?.label || p.costume || LEGACY_COSTUME_ID_TO_LABEL[cId] || cId;
+        indexPortraitItem(p.charId, cId, cLabel, p.mood, assetItem);
       }
 
-      // 3. Characters
+      // 4. Characters
       for (const ch of pack.characters || []) {
         const calmItem = ch.calmPortraitAssetId ? assetById.get(ch.calmPortraitAssetId) : null;
-        if (calmItem) {
-          if (!portraits[ch.id]) portraits[ch.id] = {};
-          if (!portraits[ch.id]['常服']) portraits[ch.id]['常服'] = {};
-          if (!portraits[ch.id]['常服']['平静']) portraits[ch.id]['常服']['平静'] = calmItem;
+        if (calmItem && !portraitsByCostumeId[ch.id]?.normal?.['平静']) {
+          indexPortraitItem(ch.id, 'normal', '常服', '平静', calmItem);
         }
         const chibiItem = ch.chibiAssetId ? assetById.get(ch.chibiAssetId) : calmItem;
         const prev = characters[ch.id];
@@ -3012,13 +3851,13 @@
           };
           Object.defineProperty(newChar, 'hasTransparentBust', {
             enumerable: true,
-            get() { return Boolean(hasStageBust(ch.id, '常服') || calmItem); },
+            get() { return Boolean(hasStageBust(ch.id, 'normal') || calmItem); },
           });
           Object.defineProperty(newChar, 'chibi', {
             enumerable: true,
             get() {
               if (chibiItem) return resolveManifestItemUrl(chibiItem, '');
-              const stageCalm = getStageCostumeMap(ch.id, '常服')?.['平静'];
+              const stageCalm = getStageCostumeMap(ch.id, 'normal')?.['平静'];
               return stageCalm ? resolveManifestItemUrl(stageCalm, '') : '';
             },
           });
@@ -3031,7 +3870,7 @@
         }
       }
 
-      // 4. Encounters（支持新增刷点，也支持仅凭 id 热更新现有刷点的坐标/缩放/房间/气泡而不必重复上传立绘）
+      // 5. Encounters（支持新增刷点，也支持仅凭 id 热更新现有刷点的坐标/缩放/房间/气泡）
       for (const e of pack.encounters || []) {
         const prevEnc = encounterMap[e.id] || null;
         const sprItem = e.spriteAssetId ? assetById.get(e.spriteAssetId) : null;
@@ -3039,10 +3878,14 @@
         const resolvedAnchor = e.anchor
           ? [...e.anchor]
           : (prevEnc ? (prevEnc.anchor ? [...prevEnc.anchor] : null) : [50, 99]);
+        const cMeta = resolveCharCostumeMeta(e.charId, e.costumeId || e.costume || prevEnc?.costumeId || prevEnc?.costume || 'normal');
+        const cId = e.costumeId || cMeta?.id || prevEnc?.costumeId || 'normal';
+        const cLabel = cMeta?.label || e.costume || prevEnc?.costume || '常服';
         const encObj = {
           id: e.id,
           charId: e.charId,
-          costume: e.costume || prevEnc?.costume || '常服',
+          costume: cLabel,
+          costumeId: cId,
           shortLabel: e.shortLabel || prevEnc?.shortLabel || e.id,
           title: e.title !== undefined ? e.title : (prevEnc?.title || e.shortLabel || e.id),
           bubble: e.bubble || prevEnc?.bubble || '💬 点击互动',
@@ -3066,7 +3909,7 @@
         encounterMap[e.id] = encObj;
       }
 
-      // 5. CGs
+      // 6. CGs
       for (const c of pack.cgs || []) {
         const cgAsset = assetById.get(c.assetId);
         if (!cgAsset) continue;
@@ -3078,7 +3921,7 @@
         };
       }
 
-      // 6. Scenes
+      // 7. Scenes
       for (const sc of pack.scenes || []) {
         scenes.push(sc);
       }
@@ -3087,29 +3930,43 @@
     applyPack(sfwPack, 'sfw');
     applyPack(dlcPack, 'dlc');
 
-    const findPresetScene = ({ charId, roomId = '', encounterId = '', costume = '', userInside = true } = {}) => {
+    const floorList = Object.values(floorMap).sort((a, b) => a.order - b.order);
+    const floorOrderMap = new Map(floorList.map((f, idx) => [f.id, idx]));
+    const origRoomIdx = new Map(roomOrder.map((rid, idx) => [rid, idx]));
+    roomOrder.sort((a, b) => {
+      const fa = floorOrderMap.get(rooms[a]?.floorId || '1f') ?? 0;
+      const fb = floorOrderMap.get(rooms[b]?.floorId || '1f') ?? 0;
+      if (fa !== fb) return fa - fb;
+      const ma = Number.isFinite(rooms[a]?.mapOrder) ? rooms[a].mapOrder : (origRoomIdx.get(a) ?? 0);
+      const mb = Number.isFinite(rooms[b]?.mapOrder) ? rooms[b].mapOrder : (origRoomIdx.get(b) ?? 0);
+      if (ma !== mb) return ma - mb;
+      return (origRoomIdx.get(a) ?? 0) - (origRoomIdx.get(b) ?? 0);
+    });
+
+    const findPresetScene = ({ charId, roomId = '', encounterId = '', costume = '', costumeId = '', userInside = true } = {}) => {
       if (!scenes.length || !charId) return null;
       const desiredState = userInside ? 'inside' : 'outside';
+      const targetCMeta = resolveCharCostumeMeta(charId, costumeId || costume);
+      const targetCostumeId = targetCMeta?.id || costumeId || LEGACY_COSTUME_LABEL_TO_ID[costume] || costume || '';
       let best = null;
       let bestScore = -1;
       for (const sc of scenes) {
         if (sc.charId !== charId) continue;
         if (sc.repo === 'dlc' && !isDlcAllowed()) continue;
         if (sc.userInside !== 'any' && sc.userInside !== desiredState) continue;
-        if (sc.costume && costume && sc.costume !== costume) continue;
+        const scCostumeId = sc.costumeId || resolveCharCostumeMeta(charId, sc.costume)?.id || sc.costume || '';
+        if (scCostumeId && targetCostumeId && scCostumeId !== targetCostumeId) continue;
         if (sc.encounterId) {
           if (sc.encounterId !== encounterId) continue;
         } else if (sc.roomId) {
           if (sc.roomId !== roomId) continue;
-          // 远程纯房间剧本只在不冲突的同房点位生效；有专属刷点时仍优先精确刷点剧本
         } else if (encounterId) {
-          // 禁止无绑定通用剧本盲目覆盖旧刷点
           continue;
         }
         let score = 0;
         if (sc.encounterId && sc.encounterId === encounterId) score += 100;
         else if (sc.roomId && sc.roomId === roomId) score += 40;
-        if (sc.costume && sc.costume === costume) score += 20;
+        if (scCostumeId && scCostumeId === targetCostumeId) score += 20;
         if (sc.userInside === desiredState) score += 10;
         if (sc.repo === 'dlc') score += 5;
         if (score >= bestScore) {
@@ -3125,13 +3982,20 @@
       charIds,
       rooms,
       roomOrder,
+      floors: floorMap,
+      floorList,
       roomAssets,
-      roomBgmSlots,
+      roomBgmTracks,
+      roomBgmSlots: roomBgmTracks,
+      bgmTracks,
+      assetSizes,
+      costumesByChar,
       bedroomIds,
       encountersByChar,
       encounterMap,
       cgs,
       portraits,
+      portraitsByCostumeId,
       bgm,
       scenes,
       findPresetScene,
@@ -3312,17 +4176,24 @@
   }
 
   function loadConfig() {
+    const searchParams = IS_DEV ? new URLSearchParams(HOST_WIN.location?.search || '') : null;
+    const urlAuthorRoom = IS_DEV ? (searchParams.get('author_room') || '') : '';
+    const urlAuthorEncounter = IS_DEV ? (searchParams.get('author_encounter') || '') : '';
+    const urlAuthorPreset = IS_DEV ? (searchParams.get('author_preset') || '') : '';
     const defaults = {
       assetMode: PREVIEW_OPTIONS.forceLocalAssets ? 'local' : (PREVIEW_OPTIONS.assetBase || !IS_PREVIEW ? 'remote' : 'local'),
       sfwBaseUrl: PREVIEW_OPTIONS.assetBase || DEFAULT_SFW_BASE,
       enableDlc: true,           // 默认开启 NSFW 扩展素材库，可在设置里随时取消勾选屏蔽
       dlcBaseUrl: PREVIEW_OPTIONS.dlcAssetBase || DEFAULT_DLC_BASE,
-      contentRevision: '',       // '' / 'auto' 跟随 channel.json 最新；也可直接填版本号（如 r0001 / r0002）热更或回滚
-      dlcContentRevision: '',    // 可选 DLC 指定版本号，留空跟随 DLC channel.json
+      contentRevision: '',       // '' / 'auto' 跟随 channel-v2.json / channel.json 最新；也可填版本号切换或回滚
+      dlcContentRevision: '',    // 可选 DLC 指定版本号，留空跟随 DLC channel
+      authorPreview: IS_DEV ? { roomId: urlAuthorRoom, encounterId: urlAuthorEncounter, presetId: urlAuthorPreset } : { roomId: '', encounterId: '', presetId: '' },
       enableAssetCache: true,    // 默认开启 IndexedDB 持久化本地缓存（低内存 LRU，重开秒开）
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       enableMetaEgg: true,       // 默认开启客厅信号串线彩蛋（设置中可随时开关）
       metaEggPresetDone: false,  // 首次点进茶话会必触发预设破壁演出，之后改为结合上下文的 AI 尾块
+      ultraLightMode: false,     // 开启时把全局变量 aigirls_talk_freq 设为 'minimal'（多开核心兼容：正文几乎静默，小剧场完整保留）
+      preUltraTalkFreq: 'medium',// 开启超轻量前记住的原始说话频率，关闭时还原
       refreshEveryFloors: 1,     // 每 N 条 AI 回复刷新一次茶话会站位与剧场（默认 1，范围 1..99）
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
       bgmEnabled: true,          // 默认开启场景 BGM（对话不打断）
@@ -3376,10 +4247,20 @@
         enableDlc: parsed.enableDlc === undefined ? true : Boolean(parsed.enableDlc),
         contentRevision: sanitizeRevisionInput(parsed.contentRevision) || '',
         dlcContentRevision: sanitizeRevisionInput(parsed.dlcContentRevision) || '',
+        authorPreview: IS_DEV ? {
+          roomId: urlAuthorRoom || (parsed.authorPreview?.roomId || ''),
+          encounterId: urlAuthorEncounter || (parsed.authorPreview?.encounterId || ''),
+          presetId: urlAuthorPreset || (parsed.authorPreview?.presetId || ''),
+        } : { roomId: '', encounterId: '', presetId: '' },
         enableAssetCache: parsed.enableAssetCache !== false,
         enableTailPrompt: parsed.enableTailPrompt !== false,
         enableMetaEgg: parsed.enableMetaEgg !== false,
         metaEggPresetDone: Boolean(parsed.metaEggPresetDone),
+        ultraLightMode: Boolean(parsed.ultraLightMode),
+        preUltraTalkFreq: (() => {
+          const prev = normalizeAigirlsTalkFreq(parsed.preUltraTalkFreq, 'medium');
+          return prev === 'minimal' ? 'medium' : prev;
+        })(),
         refreshEveryFloors: sanitizeRefreshEveryFloors(parsed.refreshEveryFloors),
         forceLandscape: parsed.forceLandscape !== false,
         bgmEnabled: parsed.bgmEnabled !== false,
@@ -3420,6 +4301,7 @@
   // 3.1 内容热更新加载器（频道索引 + 指定版本号拉取 + 校验快照 + 安全边界切换）
   // =========================================================================
   let isDialoguePlayingFn = () => false;
+  let manifestRefreshEpoch = 0;
   let contentRefreshEpoch = 0;
   let activeContentPacks = { sfw: null, dlc: null };
   let pendingContentUpdate = null;
@@ -3428,12 +4310,18 @@
 
   const runtimeContentState = {
     engineApi: ENGINE_API,
+    requestedSfwRevision: '',
     sfwRevision: 'builtin',
     sfwSource: 'builtin',       // 'builtin' | 'snapshot' | 'remote' | 'pinned'
+    sfwSourceUrl: '',
+    sfwChannelUsed: 'none',     // 'v2' | 'v1' | 'none'
     sfwError: '',
     sfwRevisions: [],
+    requestedDlcRevision: '',
     dlcRevision: 'disabled',
     dlcSource: 'disabled',
+    dlcSourceUrl: '',
+    dlcChannelUsed: 'none',
     dlcError: '',
     dlcRevisions: [],
     pendingSfwRevision: '',
@@ -3443,15 +4331,12 @@
     lastCheckOk: false,
   };
 
-  function normalizeBaseUrlKey(url) {
-    return joinAssetUrl(String(url || '').trim(), '').toLowerCase();
-  }
-
   function contentSnapshotKey(repoKey, baseUrl) {
-    return `${CONTENT_SNAPSHOT_PREFIX}${repoKey}:${normalizeBaseUrlKey(baseUrl)}`;
+    const def = repoKey === 'dlc' ? DEFAULT_DLC_BASE : DEFAULT_SFW_BASE;
+    return `${CONTENT_SNAPSHOT_PREFIX}${repoKey}:${normalizeSourceUrl(baseUrl, def)}`;
   }
 
-  function loadSavedContentSnapshot(repoKey, baseUrl, desiredRevision = '') {
+  function loadSavedContentSnapshot(repoKey, baseUrl, desiredRevision = '', existingContext = null) {
     try {
       const raw = HOST_WIN.localStorage.getItem(contentSnapshotKey(repoKey, baseUrl));
       if (!raw) return null;
@@ -3462,6 +4347,8 @@
         repoKey,
         expectedRevision: desiredRevision || parsed.revision || '',
         rawByteLength: raw.length,
+        engineApi: ENGINE_API,
+        ...(existingContext || {}),
       });
       if (!res.ok) return null;
       return {
@@ -3488,7 +4375,7 @@
     } catch {}
   }
 
-  function commitRegistryAndState({ sfwPack, dlcPack, sfwSource, dlcSource, sfwRevisions, dlcRevisions, manifestSfwRaw, manifestDlcRaw } = {}) {
+  function commitRegistryAndState({ sfwPack, dlcPack, sfwSource, dlcSource, sfwSourceUrl, dlcSourceUrl, sfwChannelUsed, dlcChannelUsed, sfwRequestedRevision, dlcRequestedRevision, sfwRevisions, dlcRevisions, manifestSfwRaw, manifestDlcRaw } = {}) {
     if (manifestSfwRaw !== undefined) runtimeManifestState.sfwRaw = manifestSfwRaw;
     if (manifestDlcRaw !== undefined) runtimeManifestState.dlcRaw = manifestDlcRaw;
     if (manifestSfwRaw !== undefined || manifestDlcRaw !== undefined) rebuildAssetIndex();
@@ -3503,18 +4390,27 @@
     });
 
     runtimeContentState.sfwRevision = activeRegistry.revisions.sfw;
+    if (sfwRequestedRevision !== undefined) runtimeContentState.requestedSfwRevision = sfwRequestedRevision;
     if (sfwSource !== undefined) runtimeContentState.sfwSource = sfwSource;
     else if (!activeContentPacks.sfw) runtimeContentState.sfwSource = 'builtin';
+    if (sfwSourceUrl !== undefined) runtimeContentState.sfwSourceUrl = sfwSourceUrl;
+    if (sfwChannelUsed !== undefined) runtimeContentState.sfwChannelUsed = sfwChannelUsed;
     if (Array.isArray(sfwRevisions)) runtimeContentState.sfwRevisions = sfwRevisions;
 
     runtimeContentState.dlcRevision = activeRegistry.revisions.dlc;
     if (!isDlcAllowed()) {
+      runtimeContentState.requestedDlcRevision = '';
       runtimeContentState.dlcSource = 'disabled';
+      runtimeContentState.dlcSourceUrl = '';
+      runtimeContentState.dlcChannelUsed = 'none';
       runtimeContentState.dlcError = '';
       runtimeContentState.dlcRevisions = [];
     } else {
+      if (dlcRequestedRevision !== undefined) runtimeContentState.requestedDlcRevision = dlcRequestedRevision;
       if (dlcSource !== undefined) runtimeContentState.dlcSource = dlcSource;
       else if (!activeContentPacks.dlc) runtimeContentState.dlcSource = 'builtin';
+      if (dlcSourceUrl !== undefined) runtimeContentState.dlcSourceUrl = dlcSourceUrl;
+      if (dlcChannelUsed !== undefined) runtimeContentState.dlcChannelUsed = dlcChannelUsed;
       if (Array.isArray(dlcRevisions)) runtimeContentState.dlcRevisions = dlcRevisions;
     }
 
@@ -3523,17 +4419,35 @@
     return activeRegistry;
   }
 
+  function buildDlcValidationContext(sfwPack) {
+    const sfwRefReg = buildContentRegistry({ sfwPack: sfwPack || null, dlcPack: null });
+    return {
+      existingChars: sfwRefReg.characters,
+      existingRooms: sfwRefReg.rooms,
+      existingEncounters: sfwRefReg.encounterMap,
+      existingCgs: sfwRefReg.cgs,
+      existingCostumes: sfwRefReg.costumesByChar,
+      existingBgmTracks: sfwRefReg.bgmTracks,
+      existingFloors: sfwRefReg.floorList,
+    };
+  }
+
   function hydrateContentFromSnapshots() {
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
-    const sfwBase = mode === 'local' ? 'local:sfw' : (config?.sfwBaseUrl || DEFAULT_SFW_BASE);
-    const dlcBase = mode === 'local' ? 'local:dlc' : (config?.dlcBaseUrl || DEFAULT_DLC_BASE);
+    const sfwBase = getEffectiveRepoBaseUrl('sfw', mode);
+    const dlcBase = getEffectiveRepoBaseUrl('dlc', mode);
     const sfwSnap = loadSavedContentSnapshot('sfw', sfwBase, config?.contentRevision || '');
-    const dlcSnap = isDlcAllowed() ? loadSavedContentSnapshot('dlc', dlcBase, config?.dlcContentRevision || '') : null;
+    const dlcCtx = buildDlcValidationContext(sfwSnap?.pack || null);
+    const dlcSnap = isDlcAllowed() ? loadSavedContentSnapshot('dlc', dlcBase, config?.dlcContentRevision || '', dlcCtx) : null;
     commitRegistryAndState({
       sfwPack: sfwSnap?.pack || null,
       dlcPack: dlcSnap?.pack || null,
       sfwSource: sfwSnap ? (config?.contentRevision ? 'pinned' : 'snapshot') : 'builtin',
+      sfwSourceUrl: normalizeSourceUrl(sfwBase, DEFAULT_SFW_BASE),
+      sfwRequestedRevision: config?.contentRevision || sfwSnap?.revision || '',
       dlcSource: !isDlcAllowed() ? 'disabled' : (dlcSnap ? (config?.dlcContentRevision ? 'pinned' : 'snapshot') : 'builtin'),
+      dlcSourceUrl: isDlcAllowed() ? normalizeSourceUrl(dlcBase, DEFAULT_DLC_BASE) : '',
+      dlcRequestedRevision: isDlcAllowed() ? (config?.dlcContentRevision || dlcSnap?.revision || '') : '',
       sfwRevisions: sfwSnap?.revisions || [],
       dlcRevisions: dlcSnap?.revisions || [],
     });
@@ -3542,17 +4456,24 @@
   hydrateContentFromSnapshots();
 
   function invalidateInflightContentRefreshes() {
+    manifestRefreshEpoch += 1;
     contentRefreshEpoch += 1;
     pendingContentUpdate = null;
     runtimeContentState.pendingSfwRevision = '';
     runtimeContentState.pendingDlcRevision = '';
+    runtimeContentState.sfwError = '';
+    runtimeContentState.dlcError = '';
+    runtimeContentState.sfwChannelUsed = 'none';
+    runtimeContentState.dlcChannelUsed = 'none';
+    runtimeContentState.lastCheckedAt = 0;
+    runtimeContentState.lastCheckOk = false;
     inflightContentRefresh = null;
     inflightContentEpoch = -1;
-    if (!isDlcAllowed()) {
-      runtimeManifestState.dlcRaw = null;
-      runtimeManifestState.dlcError = '';
-      activeContentPacks.dlc = null;
-    }
+    runtimeManifestState.sfwRaw = null;
+    runtimeManifestState.sfwError = '';
+    runtimeManifestState.dlcRaw = null;
+    runtimeManifestState.dlcError = '';
+    activeContentPacks = { sfw: null, dlc: null };
     rebuildAssetIndex();
     hydrateContentFromSnapshots();
   }
@@ -3611,18 +4532,19 @@
   }
 
   async function refreshRuntimeManifests(force = false) {
-    const myEpoch = contentRefreshEpoch;
+    const myManifestEpoch = manifestRefreshEpoch;
+    const myContentEpoch = contentRefreshEpoch;
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     const fetchOne = async (repoKey, url, cacheKeyUrl) => {
       try {
         if (typeof fetch !== 'function' || !url) return null;
         const { data: json } = await fetchJsonStrict(url, { cache: force ? 'reload' : 'default', timeoutMs: 12000 });
-        if (myEpoch !== contentRefreshEpoch) return null;
+        if (myManifestEpoch !== manifestRefreshEpoch || myContentEpoch !== contentRefreshEpoch) return null;
         if (!json || !Array.isArray(json.assets)) throw new Error('manifest 格式无效（缺少 assets 数组）');
         saveManifestCache(repoKey, cacheKeyUrl, json);
         return json;
       } catch (err) {
-        if (myEpoch === contentRefreshEpoch) {
+        if (myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) {
           if (repoKey === 'sfw') runtimeManifestState.sfwError = err?.message || '加载失败';
           else runtimeManifestState.dlcError = err?.message || '加载失败';
         }
@@ -3639,34 +4561,21 @@
     if (isFileProto) {
       return runtimeManifestState;
     }
-    if (mode === 'remote') {
-      const sfwBase = config?.sfwBaseUrl || DEFAULT_SFW_BASE;
-      tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
-        if (res && myEpoch === contentRefreshEpoch) patch.manifestSfwRaw = res;
+    const sfwBase = getEffectiveRepoBaseUrl('sfw', mode);
+    tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
+      if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestSfwRaw = res;
+    }));
+    if (isDlcAllowed()) {
+      const dlcBase = getEffectiveRepoBaseUrl('dlc', mode);
+      tasks.push(fetchOne('dlc', joinAssetUrl(dlcBase, 'manifest.json'), dlcBase).then((res) => {
+        if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestDlcRaw = res;
       }));
-      if (isDlcAllowed()) {
-        const dlcBase = config?.dlcBaseUrl || DEFAULT_DLC_BASE;
-        tasks.push(fetchOne('dlc', joinAssetUrl(dlcBase, 'manifest.json'), dlcBase).then((res) => {
-          if (res && myEpoch === contentRefreshEpoch) patch.manifestDlcRaw = res;
-        }));
-      } else {
-        patch.manifestDlcRaw = null;
-      }
-    } else if (!String(HOST_WIN.location?.href || '').startsWith('file:')) {
-      tasks.push(fetchOne('sfw', '../repos/cloud-teahouse/manifest.json', 'local:sfw').then((res) => {
-        if (res && myEpoch === contentRefreshEpoch) patch.manifestSfwRaw = res;
-      }));
-      if (isDlcAllowed()) {
-        tasks.push(fetchOne('dlc', '../repos/cloud-teahouse-dlc/manifest.json', 'local:dlc').then((res) => {
-          if (res && myEpoch === contentRefreshEpoch) patch.manifestDlcRaw = res;
-        }));
-      } else {
-        patch.manifestDlcRaw = null;
-      }
+    } else {
+      patch.manifestDlcRaw = null;
     }
 
     await Promise.allSettled(tasks);
-    if (myEpoch !== contentRefreshEpoch) return runtimeManifestState;
+    if (myManifestEpoch !== manifestRefreshEpoch || myContentEpoch !== contentRefreshEpoch) return runtimeManifestState;
     if (patch.manifestSfwRaw !== undefined) {
       try {
         if (runtimeManifestState.sfwRaw && JSON.stringify(patch.manifestSfwRaw) === JSON.stringify(runtimeManifestState.sfwRaw)) {
@@ -3712,67 +4621,119 @@
       runtimeContentState.sfwError = '';
       runtimeContentState.dlcError = '';
 
-      const fetchRepoPack = async (repoKey, baseUrl, cacheBaseKey, pinnedRaw, existingContext = null) => {
+      const fetchRepoPack = async (repoKey, baseUrl, pinnedRaw, existingContext = null) => {
         const pinned = pinnedRaw !== undefined ? sanitizeRevisionInput(pinnedRaw) : sanitizeRevisionInput(repoKey === 'dlc' ? config?.dlcContentRevision : config?.contentRevision);
+        const normSource = normalizeSourceUrl(baseUrl, repoKey === 'dlc' ? DEFAULT_DLC_BASE : DEFAULT_SFW_BASE);
+        if (repoKey === 'sfw') {
+          runtimeContentState.requestedSfwRevision = pinned || 'auto';
+          runtimeContentState.sfwSourceUrl = normSource;
+        } else {
+          runtimeContentState.requestedDlcRevision = pinned || 'auto';
+          runtimeContentState.dlcSourceUrl = normSource;
+        }
         if (pinned === null) {
-          return { ok: false, error: '版本号格式无效（仅支持字母、数字、点、横杠与下划线）' };
+          return { ok: false, error: '版本号格式无效（仅支持字母、数字、点、横杠与下划线）', channelUsed: 'none', sourceUrl: normSource };
         }
 
         let channelRevisions = [];
         let targetRev = pinned;
         let targetPackPath = '';
+        let channelUsed = 'none';
 
-        // 无论自动还是手动指定版本，都尝试轻读 channel.json 获取可选版本列表（手动指定版本时即使 channel 404 也可直连固定路径）
-        let channelErr = '';
-        try {
-          const chRawUrl = joinAssetUrl(baseUrl, 'content/channel.json');
+        const fetchChannelJson = async (relChannelPath) => {
+          const chRawUrl = joinAssetUrl(baseUrl, relChannelPath);
           const chBustUrl = /^https?:/i.test(chRawUrl) ? `${chRawUrl}${chRawUrl.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / 60000)}` : chRawUrl;
-          const { data: chJson } = await fetchJsonStrict(chBustUrl, { cache: 'no-store', timeoutMs: 12000 });
-          if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
-          const chRes = validateChannelIndex(chJson, repoKey);
+          return fetchJsonStrict(chBustUrl, { cache: 'no-store', timeoutMs: 12000 });
+        };
+
+        const processChannelResponse = (chJson, labelTag) => {
+          const chRes = validateChannelIndex(chJson, repoKey, { engineApi: ENGINE_API });
           if (Array.isArray(chRes.revisions)) channelRevisions = chRes.revisions;
-          if (chRes.ok) {
-            channelRevisions = chRes.channel.revisions;
-            if (!targetRev) {
-              targetRev = chRes.channel.revision;
-              targetPackPath = chRes.channel.packPath;
-            } else {
-              const hit = channelRevisions.find((r) => r.revision === targetRev);
-              if (hit) {
-                if (hit.minEngineApi > ENGINE_API) {
-                  return { ok: false, error: `版本 ${targetRev} 需要新版脚本（要求引擎 API ≥ ${hit.minEngineApi}，当前 API ${ENGINE_API}）`, revisions: channelRevisions };
-                }
-                targetPackPath = hit.packPath;
-              }
-            }
-          } else {
-            channelErr = chRes.error || '频道索引无效';
-            if (!targetRev) return { ok: false, error: channelErr, revisions: channelRevisions };
+          if (!chRes.ok && chRes.code !== 'ENGINE_TOO_OLD') {
+            return { ok: false, error: `${labelTag} 无效：${chRes.error || '格式错误'}`, revisions: channelRevisions };
           }
-        } catch (err) {
+          const sel = selectCompatibleRevision(chRes.channel, ENGINE_API, pinned);
+          if (!sel.ok) {
+            return { ok: false, error: sel.error || '暂无兼容当前引擎的版本', revisions: channelRevisions };
+          }
+          targetRev = sel.revision;
+          targetPackPath = sel.packPath;
+          return { ok: true, revisions: channelRevisions };
+        };
+
+        // API 2 优先尝试 content/channel-v2.json；仅当 404 时回退到 content/channel.json
+        let tryV1 = false;
+        try {
+          const { data: v2Json } = await fetchChannelJson('content/channel-v2.json');
           if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
-          channelErr = err?.httpStatus === 404 ? '未发布热更索引' : (err?.message || '索引请求失败');
-          if (!targetRev) return { ok: false, error: channelErr, notFound: err?.httpStatus === 404 };
+          channelUsed = 'v2';
+          const v2Res = processChannelResponse(v2Json, 'channel-v2.json');
+          if (!v2Res.ok) {
+            return { ok: false, error: v2Res.error, revisions: channelRevisions, channelUsed, sourceUrl: normSource };
+          }
+        } catch (v2Err) {
+          if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
+          if (v2Err?.httpStatus === 404 || v2Err?.httpStatus === 410) {
+            tryV1 = true;
+          } else {
+            // 非 404 错误（网络中断/500/JSON损坏/错包）不回退 v1，保留当前 lastKnownGood
+            return { ok: false, error: `channel-v2.json 请求失败：${v2Err?.message || '未知错误'}`, channelUsed: 'v2', sourceUrl: normSource };
+          }
+        }
+
+        if (tryV1) {
+          try {
+            const { data: v1Json } = await fetchChannelJson('content/channel.json');
+            if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
+            channelUsed = 'v1';
+            const v1Res = processChannelResponse(v1Json, 'channel.json');
+            if (!v1Res.ok) {
+              return { ok: false, error: v1Res.error, revisions: channelRevisions, channelUsed, sourceUrl: normSource };
+            }
+          } catch (v1Err) {
+            if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
+            const notFound = v1Err?.httpStatus === 404 || v1Err?.httpStatus === 410;
+            const channelErr = notFound ? '未发布热更索引' : (`channel.json 请求失败：${v1Err?.message || '未知错误'}`);
+            if (!targetRev) {
+              return { ok: false, error: channelErr, notFound, channelUsed: 'none', sourceUrl: normSource };
+            }
+          }
         }
 
         if (!targetPackPath) {
           targetPackPath = `content/packs/${targetRev}/pack.json`;
         }
 
-        // 若目标版本已与当前激活包一致且非强制检查，跳过重复拉取 pack.json
+        // 若目标版本已与当前激活包一致且未发生源切换或强刷，直接复用并刷新校验上下文
         const currentPack = repoKey === 'dlc' ? activeContentPacks.dlc : activeContentPacks.sfw;
-        if (!force && currentPack && currentPack.revision === targetRev) {
-          saveContentSnapshot(repoKey, cacheBaseKey, currentPack, channelRevisions);
+        const currentSourceUrl = repoKey === 'dlc' ? runtimeContentState.dlcSourceUrl : runtimeContentState.sfwSourceUrl;
+        if (!force && currentPack && currentPack.revision === targetRev && (!currentSourceUrl || currentSourceUrl === normSource)) {
+          if (existingContext) {
+            const recheck = validateContentPack(currentPack, {
+              repoKey,
+              expectedRevision: targetRev,
+              rawByteLength: PACK_LIMITS.maxJsonBytes > 0 ? 1 : 0,
+              engineApi: ENGINE_API,
+              ...existingContext,
+            });
+            if (!recheck.ok) {
+              return { ok: false, error: `当前已激活 DLC 与新主库不兼容：${recheck.error}`, revisions: channelRevisions, channelUsed, sourceUrl: normSource };
+            }
+          }
+          saveContentSnapshot(repoKey, baseUrl, currentPack, channelRevisions);
           return {
             ok: true,
             unchanged: true,
             pack: currentPack,
             source: pinned ? 'pinned' : 'remote',
+            sourceUrl: normSource,
+            channelUsed,
+            requestedRevision: pinned || targetRev,
             revisions: channelRevisions,
           };
         }
 
-        // 拉取不可变版本包 content/packs/<revision>/pack.json 并严格校验
+        // 拉取不可变版本包并严格校验
         try {
           const { data: packJson, byteLength } = await fetchJsonStrict(joinAssetUrl(baseUrl, targetPackPath), { cache: 'default', timeoutMs: 12000 });
           if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
@@ -3780,31 +4741,34 @@
             repoKey,
             expectedRevision: targetRev,
             rawByteLength: byteLength,
+            engineApi: ENGINE_API,
             ...(existingContext || {}),
           });
           if (!valRes.ok) {
-            return { ok: false, error: valRes.error, revisions: channelRevisions };
+            const detail = valRes.fieldPath ? ` (${valRes.fieldPath})` : '';
+            return { ok: false, error: `${valRes.error}${detail}`, revisions: channelRevisions, channelUsed, sourceUrl: normSource };
           }
-          saveContentSnapshot(repoKey, cacheBaseKey, valRes.pack, channelRevisions);
+          saveContentSnapshot(repoKey, baseUrl, valRes.pack, channelRevisions);
           return {
             ok: true,
             pack: valRes.pack,
             source: pinned ? 'pinned' : 'remote',
+            sourceUrl: normSource,
+            channelUsed,
+            requestedRevision: pinned || valRes.pack.revision,
             revisions: channelRevisions,
           };
         } catch (err) {
           if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
           const msg = err?.httpStatus === 404 ? `版本号 ${targetRev} 不存在（404）` : (err?.message || '内容包拉取失败');
-          return { ok: false, error: msg, revisions: channelRevisions };
+          return { ok: false, error: msg, revisions: channelRevisions, channelUsed, sourceUrl: normSource };
         }
       };
 
-      const sfwBase = mode === 'local' ? '../repos/cloud-teahouse/' : (config?.sfwBaseUrl || DEFAULT_SFW_BASE);
-      const sfwCacheKey = mode === 'local' ? 'local:sfw' : sfwBase;
-      const dlcBase = mode === 'local' ? '../repos/cloud-teahouse-dlc/' : (config?.dlcBaseUrl || DEFAULT_DLC_BASE);
-      const dlcCacheKey = mode === 'local' ? 'local:dlc' : dlcBase;
+      const sfwBase = getEffectiveRepoBaseUrl('sfw', mode);
+      const dlcBase = getEffectiveRepoBaseUrl('dlc', mode);
 
-      const sfwResult = await fetchRepoPack('sfw', sfwBase, sfwCacheKey, targetSfwRevision);
+      const sfwResult = await fetchRepoPack('sfw', sfwBase, targetSfwRevision);
       if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true, state: { ...runtimeContentState } };
 
       const patch = {};
@@ -3813,8 +4777,12 @@
           sfwResult.unchanged
           && activeContentPacks.sfw
           && activeContentPacks.sfw.revision === sfwResult.pack?.revision
-          && runtimeContentState.sfwSource === sfwResult.source,
+          && runtimeContentState.sfwSource === sfwResult.source
+          && runtimeContentState.sfwSourceUrl === sfwResult.sourceUrl,
         );
+        patch.sfwChannelUsed = sfwResult.channelUsed;
+        patch.sfwSourceUrl = sfwResult.sourceUrl;
+        patch.sfwRequestedRevision = sfwResult.requestedRevision;
         if (!sfwSame) {
           patch.sfwPack = sfwResult.pack;
           patch.sfwSource = sfwResult.source;
@@ -3822,31 +4790,32 @@
         } else if (Array.isArray(sfwResult.revisions) && sfwResult.revisions.length) {
           runtimeContentState.sfwRevisions = sfwResult.revisions;
         }
+        runtimeContentState.sfwChannelUsed = sfwResult.channelUsed || runtimeContentState.sfwChannelUsed;
       } else if (!sfwResult.stale) {
         if (!sfwResult.notFound) runtimeContentState.sfwError = sfwResult.error || '更新失败';
+        if (sfwResult.channelUsed) runtimeContentState.sfwChannelUsed = sfwResult.channelUsed;
         if (Array.isArray(sfwResult.revisions) && sfwResult.revisions.length) {
           runtimeContentState.sfwRevisions = sfwResult.revisions;
         }
       }
 
       let dlcResult = { ok: true, skipped: true };
+      const nextSfwPack = patch.sfwPack !== undefined ? patch.sfwPack : activeContentPacks.sfw;
       if (isDlcAllowed()) {
-        // 先基于最新 sfwPack 构建参考上下文，使 DLC 包可以合法引用主库新增角色/房间
-        const sfwRefReg = buildContentRegistry({ sfwPack: patch.sfwPack || activeContentPacks.sfw, dlcPack: null });
-        dlcResult = await fetchRepoPack('dlc', dlcBase, dlcCacheKey, targetDlcRevision, {
-          existingChars: sfwRefReg.characters,
-          existingRooms: sfwRefReg.rooms,
-          existingEncounters: sfwRefReg.encounterMap,
-          existingCgs: sfwRefReg.cgs,
-        });
+        const dlcCtx = buildDlcValidationContext(nextSfwPack);
+        dlcResult = await fetchRepoPack('dlc', dlcBase, targetDlcRevision, dlcCtx);
         if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true, state: { ...runtimeContentState } };
         if (dlcResult.ok) {
           const dlcSame = Boolean(
             dlcResult.unchanged
             && activeContentPacks.dlc
             && activeContentPacks.dlc.revision === dlcResult.pack?.revision
-            && runtimeContentState.dlcSource === dlcResult.source,
+            && runtimeContentState.dlcSource === dlcResult.source
+            && runtimeContentState.dlcSourceUrl === dlcResult.sourceUrl,
           );
+          patch.dlcChannelUsed = dlcResult.channelUsed;
+          patch.dlcSourceUrl = dlcResult.sourceUrl;
+          patch.dlcRequestedRevision = dlcResult.requestedRevision;
           if (!dlcSame) {
             patch.dlcPack = dlcResult.pack;
             patch.dlcSource = dlcResult.source;
@@ -3854,10 +4823,27 @@
           } else if (Array.isArray(dlcResult.revisions) && dlcResult.revisions.length) {
             runtimeContentState.dlcRevisions = dlcResult.revisions;
           }
+          runtimeContentState.dlcChannelUsed = dlcResult.channelUsed || runtimeContentState.dlcChannelUsed;
         } else if (!dlcResult.stale) {
           if (!dlcResult.notFound) runtimeContentState.dlcError = dlcResult.error || 'DLC 更新失败';
+          if (dlcResult.channelUsed) runtimeContentState.dlcChannelUsed = dlcResult.channelUsed;
           if (Array.isArray(dlcResult.revisions) && dlcResult.revisions.length) {
             runtimeContentState.dlcRevisions = dlcResult.revisions;
+          }
+          // 若 SFW 更新了但旧 DLC 已不兼容（非单纯 404 未发布），回落至与新主库兼容的无 DLC 包状态以免破坏原子一致性
+          if (patch.sfwPack && activeContentPacks.dlc) {
+            const recheckOldDlc = validateContentPack(activeContentPacks.dlc, {
+              repoKey: 'dlc',
+              expectedRevision: activeContentPacks.dlc.revision,
+              rawByteLength: 1,
+              engineApi: ENGINE_API,
+              ...dlcCtx,
+            });
+            if (!recheckOldDlc.ok) {
+              patch.dlcPack = null;
+              patch.dlcSource = 'builtin';
+              runtimeContentState.dlcError = `旧 DLC(${activeContentPacks.dlc.revision}) 与新主库(${patch.sfwPack.revision})不兼容：${recheckOldDlc.error}`;
+            }
           }
         }
       } else if (activeContentPacks.dlc !== null || runtimeContentState.dlcSource !== 'disabled' || runtimeContentState.dlcRevisions.length > 0) {
@@ -3898,26 +4884,67 @@
     }
   }
 
-  function resolveSceneCostume(charId, ctx = null) {
-    let costume = ctx?.costume || '';
-    if (!costume && ctx?.encounterId && ENCOUNTER_MAP[ctx.encounterId]) {
-      costume = ENCOUNTER_MAP[ctx.encounterId].costume || '常服';
+  function resolveCostumeMeta(charId, rawToken = '', roomId = '') {
+    const cmap = activeRegistry?.costumesByChar?.[charId] || {
+      normal: { id: 'normal', charId, label: '常服', aliases: ['常服', 'normal'], repo: 'builtin' },
+      sleepwear: { id: 'sleepwear', charId, label: '睡衣', aliases: ['睡衣', 'sleepwear'], repo: 'builtin' },
+      nude: { id: 'nude', charId, label: '裸体', aliases: ['裸体', 'nude'], repo: 'dlc' },
+    };
+    const tok = String(rawToken || '').trim();
+    let hit = null;
+    if (tok) {
+      hit = cmap[tok]
+        || (LEGACY_COSTUME_LABEL_TO_ID[tok] ? cmap[LEGACY_COSTUME_LABEL_TO_ID[tok]] : null)
+        || Object.values(cmap).find((m) => m.label === tok || (Array.isArray(m.aliases) && m.aliases.includes(tok)))
+        || null;
     }
-    if (!costume) {
-      if (ctx?.roomId && ctx.roomId === CHARACTERS[charId]?.homeRoom) costume = '睡衣';
-      else if (ctx?.roomId === 'bathroom' && isDlcAllowed()) costume = '裸体';
-      else costume = '常服';
+    if (!hit) hit = cmap.normal || { id: 'normal', charId, label: '常服', repo: 'builtin' };
+    if ((hit.repo === 'dlc' || hit.id === 'nude') && !isDlcAllowed()) {
+      return cmap.normal || { id: 'normal', charId, label: '常服', repo: 'builtin' };
     }
-    if (costume === '裸体' && !isDlcAllowed()) return '常服';
-    return costume;
+    if (roomId && Array.isArray(hit.allowedRoomIds) && hit.allowedRoomIds.length > 0 && !hit.allowedRoomIds.includes(roomId)) {
+      return cmap.normal || { id: 'normal', charId, label: '常服', repo: 'builtin' };
+    }
+    return hit;
   }
 
-  function getStageCostumeMap(charId, costume) {
-    if (costume === '裸体' && !isDlcAllowed()) return null;
-    const baseMap = runtimeIndex.stageBusts?.[charId]?.[costume] || null;
-    const packMap = activeRegistry?.portraits?.[charId]?.[costume] || null;
-    if (baseMap && packMap) return { ...baseMap, ...packMap };
-    return packMap || baseMap || null;
+  function resolveSceneCostumeInfo(charId, ctx = null) {
+    let raw = ctx?.costumeId || ctx?.costume || '';
+    if (!raw && ctx?.encounterId && ENCOUNTER_MAP[ctx.encounterId]) {
+      raw = ENCOUNTER_MAP[ctx.encounterId].costumeId || ENCOUNTER_MAP[ctx.encounterId].costume || 'normal';
+    }
+    if (!raw) {
+      if (ctx?.roomId && ctx.roomId === CHARACTERS[charId]?.homeRoom) raw = 'sleepwear';
+      else if (ctx?.roomId === 'bathroom' && isDlcAllowed()) raw = 'nude';
+      else raw = 'normal';
+    }
+    const meta = resolveCostumeMeta(charId, raw, ctx?.roomId || '');
+    return {
+      costumeId: meta.id || 'normal',
+      costumeLabel: meta.label || '常服',
+      repo: meta.repo || 'builtin',
+    };
+  }
+
+  function resolveSceneCostume(charId, ctx = null) {
+    return resolveSceneCostumeInfo(charId, ctx).costumeLabel;
+  }
+
+  function getStageCostumeMap(charId, costumeOrId) {
+    const meta = resolveCostumeMeta(charId, costumeOrId || 'normal');
+    if (!meta) return null;
+    if ((meta.repo === 'dlc' || meta.id === 'nude') && !isDlcAllowed()) return null;
+    const byId = runtimeIndex.stageBusts?.[charId]?.[meta.id] || null;
+    const byLabel = meta.label ? (runtimeIndex.stageBusts?.[charId]?.[meta.label] || null) : null;
+    const packById = activeRegistry?.portraitsByCostumeId?.[charId]?.[meta.id] || null;
+    const packByLabel = meta.label ? (activeRegistry?.portraits?.[charId]?.[meta.label] || null) : null;
+    if (!byId && !byLabel && !packById && !packByLabel) return null;
+    return {
+      ...(byId || {}),
+      ...(byLabel || {}),
+      ...(packByLabel || {}),
+      ...(packById || {}),
+    };
   }
 
   function hasStageBust(charId, costume = '常服') {
@@ -3960,12 +4987,19 @@
   }
 
   function makeAnchoredActor(enc) {
+    const cInfo = resolveSceneCostumeInfo(enc.charId || 'gemini', {
+      encounterId: enc.id,
+      costumeId: enc.costumeId,
+      costume: enc.costume,
+      roomId: getEncounterPose(enc.id).roomId,
+    });
     return {
       ...getEncounterPose(enc.id),
       actorKey: enc.id,
       charId: enc.charId || 'gemini',
       encounterId: enc.id,
-      costume: enc.costume || '常服',
+      costume: cInfo.costumeLabel,
+      costumeId: cInfo.costumeId,
       spotLabel: enc.shortLabel,
       bubble: enc.bubble,
       spriteUrl: enc.src,
@@ -3977,11 +5011,18 @@
   function makeEncounterActor(enc) {
     if (enc.anchor) return makeAnchoredActor(enc);
     const pose = getEncounterPose(enc.id);
+    const cInfo = resolveSceneCostumeInfo(enc.charId || 'deepseek', {
+      encounterId: enc.id,
+      costumeId: enc.costumeId,
+      costume: enc.costume,
+      roomId: pose.roomId,
+    });
     return {
       actorKey: enc.id,
       charId: enc.charId || 'deepseek',
       encounterId: enc.id,
-      costume: enc.costume || '常服',
+      costume: cInfo.costumeLabel,
+      costumeId: cInfo.costumeId,
       roomId: pose.roomId,
       x: pose.x,
       y: pose.y,
@@ -4044,12 +5085,18 @@
       const roomId = lock?.roomId || p.roomId;
       const isBedSit = isBedSittingSprite(cid, roomId);
       const bp = config.bedPose || { x: p?.x ?? 50, y: p?.y ?? 80, scale: 1 };
-      const costume = lock?.costume || p?.costume || resolveSceneCostume(cid, { roomId, encounterId: refEncId });
+      const cInfo = resolveSceneCostumeInfo(cid, {
+        roomId,
+        encounterId: refEncId,
+        costumeId: lock?.costumeId || p?.costumeId || '',
+        costume: lock?.costume || p?.costume || '',
+      });
       out.push({
         actorKey: lock?.actorKey || cid,
         charId: cid,
         encounterId: encounter?.charId === cid ? refEncId : '',
-        costume,
+        costume: cInfo.costumeLabel,
+        costumeId: cInfo.costumeId,
         roomId,
         x: isBedSit ? bp.x : (lock?.x ?? p?.x ?? 50),
         y: isBedSit ? bp.y : (lock?.y ?? p?.y ?? 80),
@@ -4091,8 +5138,9 @@
 
   function isDeepseekBathBust(charId, ctx = null) {
     if (charId !== 'deepseek' || !isDlcAllowed()) return false;
-    const isBath = ctx?.costume === '裸体' || ctx?.encounterId === 'ds_shower' || ctx?.roomId === 'bathroom';
-    return Boolean(isBath && (hasStageBust('deepseek', '裸体') || resolveAsset('ds_bath_surprised')));
+    const cInfo = resolveSceneCostumeInfo(charId, ctx);
+    const isBath = cInfo.costumeId === 'nude' || ctx?.encounterId === 'ds_shower' || ctx?.roomId === 'bathroom';
+    return Boolean(isBath && (hasStageBust('deepseek', 'nude') || resolveAsset('ds_bath_surprised')));
   }
 
   function getEffectivePortraitStyle(charId, ctx = null) {
@@ -4114,57 +5162,55 @@
     return CHARACTERS[charId]?.chibi || (stageCalm ? resolveManifestItemUrl(stageCalm, '') : '');
   }
 
-  function getPortraitUrl(charId, mood = '平静', ctx = null) {
+  function getPortraitCandidateUrls(charId, mood = '平静', ctx = null) {
     const ch = CHARACTERS[charId];
-    if (!ch) return '';
+    if (!ch) return [];
     const norm = MOOD_ALIASES[mood] || MOOD_ALIASES[String(mood || '').toLowerCase()] || mood || '平静';
+    const out = [];
+    const pushUrl = (u) => {
+      if (u && typeof u === 'string' && !out.includes(u)) out.push(u);
+    };
+
     const custom = config.portraitOverrides?.[charId]?.[norm];
-    if (custom) return custom;
+    if (custom) pushUrl(custom);
 
-    const costume = resolveSceneCostume(charId, ctx);
+    const cInfo = resolveSceneCostumeInfo(charId, ctx);
     const blockMasturbateMood = MASTURBATION_ONLY_MOODS.has(norm) && !isMasturbationContext(ctx);
-    const stageMap = getStageCostumeMap(charId, costume);
-    if (stageMap) {
-      const tryMoods = blockMasturbateMood ? ['动情', '害羞', '平静'] : (MOOD_SYNONYM_MAP[norm] || [norm]);
+    const tryMoods = blockMasturbateMood ? ['动情', '害羞', '平静'] : (MOOD_SYNONYM_MAP[norm] || [norm]);
+
+    const pushStageMoods = (stageMap) => {
+      if (!stageMap) return;
       for (const m of tryMoods) {
-        if (stageMap[m]) {
-          const url = resolveManifestItemUrl(stageMap[m], '');
-          if (url) return url;
-        }
+        if (stageMap[m]) pushUrl(resolveManifestItemUrl(stageMap[m], ''));
       }
-      // 同一衣装缺指定情绪时，固定回退到同一衣装的「平静」图
-      if (stageMap['平静']) {
-        const calmUrl = resolveManifestItemUrl(stageMap['平静'], '');
-        if (calmUrl) return calmUrl;
-      }
+      if (stageMap['平静']) pushUrl(resolveManifestItemUrl(stageMap['平静'], ''));
+    };
+
+    // 1. 目标衣装指定情绪 -> 2. 同衣装「平静」
+    pushStageMoods(getStageCostumeMap(charId, cInfo.costumeId));
+
+    // 3. 常服指定情绪 -> 4. 常服「平静」
+    if (cInfo.costumeId !== 'normal') {
+      pushStageMoods(getStageCostumeMap(charId, 'normal'));
     }
 
-    // 仅当目标衣装完全无图时，回退至常服或历史兜底资源
-    const normalMap = costume !== '常服' ? getStageCostumeMap(charId, '常服') : null;
-    if (normalMap) {
-      const tryMoods = blockMasturbateMood ? ['动情', '害羞', '平静'] : (MOOD_SYNONYM_MAP[norm] || [norm]);
-      for (const m of tryMoods) {
-        if (normalMap[m]) {
-          const url = resolveManifestItemUrl(normalMap[m], '');
-          if (url) return url;
-        }
-      }
-      if (normalMap['平静']) {
-        const calmUrl = resolveManifestItemUrl(normalMap['平静'], '');
-        if (calmUrl) return calmUrl;
-      }
-    }
-
+    // 5. 内置历史兜底立绘
     if (isDeepseekBathBust(charId, ctx)) {
-      if (DEEPSEEK_BATH_BUST_PORTRAITS[norm]) return DEEPSEEK_BATH_BUST_PORTRAITS[norm];
+      if (DEEPSEEK_BATH_BUST_PORTRAITS[norm]) pushUrl(DEEPSEEK_BATH_BUST_PORTRAITS[norm]);
       const bathMapped = DEEPSEEK_BATH_MOOD_FALLBACK[norm];
-      if (bathMapped && DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped]) return DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped];
-      return DEEPSEEK_BATH_BUST_PORTRAITS['惊讶'] || '';
+      if (bathMapped && DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped]) pushUrl(DEEPSEEK_BATH_BUST_PORTRAITS[bathMapped]);
+      if (DEEPSEEK_BATH_BUST_PORTRAITS['惊讶']) pushUrl(DEEPSEEK_BATH_BUST_PORTRAITS['惊讶']);
     }
-    if (ch.portraits[norm]) return ch.portraits[norm];
+    if (ch.portraits?.[norm]) pushUrl(ch.portraits[norm]);
     const mapped = ch.moodFallback?.[norm];
-    if (mapped && ch.portraits[mapped]) return ch.portraits[mapped];
-    return ch.portraits['平静'] || ch.chibi;
+    if (mapped && ch.portraits?.[mapped]) pushUrl(ch.portraits[mapped]);
+    if (ch.portraits?.['平静']) pushUrl(ch.portraits['平静']);
+    if (ch.chibi) pushUrl(ch.chibi);
+    return out;
+  }
+
+  function getPortraitUrl(charId, mood = '平静', ctx = null) {
+    return getPortraitCandidateUrls(charId, mood, ctx)[0] || '';
   }
 
   function resolveSpeakerCtx(speakerId, baseCtx = {}) {
@@ -4172,17 +5218,24 @@
     if (speakerId === baseCtx.charId) return baseCtx;
     const roommateCostume = baseCtx.roommateCostumes?.[speakerId] || '';
     const roommateEnc = baseCtx.roommateEncounters?.[speakerId] || '';
+    const cInfo = resolveSceneCostumeInfo(speakerId, {
+      roomId: baseCtx.roomId || '',
+      encounterId: roommateEnc,
+      costume: roommateCostume,
+    });
     return {
       roomId: baseCtx.roomId || '',
       encounterId: roommateEnc,
-      costume: roommateCostume || resolveSceneCostume(speakerId, { roomId: baseCtx.roomId, encounterId: roommateEnc }),
+      costume: cInfo.costumeLabel,
+      costumeId: cInfo.costumeId,
     };
   }
 
   function collectSceneAssetUrls(steps, baseCtx, branches = null) {
     const urls = new Set();
-    const opening = getPortraitUrl(baseCtx.charId, '平静', baseCtx);
-    if (opening) urls.add(opening);
+    const cands = getPortraitCandidateUrls(baseCtx.charId, '平静', baseCtx);
+    if (cands[0]) urls.add(cands[0]);
+    if (cands[1]) urls.add(cands[1]);
 
     const walkSteps = (list) => {
       if (!Array.isArray(list)) return;
@@ -4190,8 +5243,9 @@
         if (!step) continue;
         if (step.type === 'line' && step.charId) {
           const sCtx = resolveSpeakerCtx(step.charId, baseCtx);
-          const u = getPortraitUrl(step.charId, step.mood || '平静', sCtx);
-          if (u) urls.add(u);
+          const listU = getPortraitCandidateUrls(step.charId, step.mood || '平静', sCtx);
+          if (listU[0]) urls.add(listU[0]);
+          if (listU[1]) urls.add(listU[1]);
         }
         if (step.effects?.cg) {
           const cgUrl = EVENT_CGS[step.effects.cg]?.src;
@@ -4245,6 +5299,88 @@
       if (typeof HOST_WIN.TavernHelper?.[name] === 'function') return HOST_WIN.TavernHelper[name];
     } catch {}
     return null;
+  }
+
+  function readAigirlsTalkFreqState() {
+    let hostFreq = '';
+    let hasHostRead = false;
+    const getVars = getHelper('getVariables');
+    const assignVars = getHelper('insertOrAssignVariables');
+    if (getVars) {
+      try {
+        const g = getVars({ type: 'global' });
+        if (g && typeof g === 'object') {
+          hasHostRead = true;
+          hostFreq = normalizeAigirlsTalkFreq(g[AIGIRLS_TALK_FREQ_KEY], '');
+        }
+      } catch {}
+    }
+    let localBeautyFreq = '';
+    try {
+      const rawBeauty = HOST_WIN.localStorage.getItem(AIGIRLS_BEAUTY_STORAGE_KEY);
+      if (rawBeauty) {
+        const parsedBeauty = JSON.parse(rawBeauty);
+        localBeautyFreq = normalizeAigirlsTalkFreq(parsedBeauty?.talkFreq, '');
+      }
+    } catch {}
+    const fallbackFreq = config?.ultraLightMode
+      ? 'minimal'
+      : (normalizeAigirlsTalkFreq(config?.preUltraTalkFreq, 'medium') || 'medium');
+    const effectiveFreq = hostFreq || localBeautyFreq || fallbackFreq;
+    return {
+      effectiveFreq,
+      isUltraLight: effectiveFreq === 'minimal',
+      hostFreq,
+      hasHostRead,
+      hasHostApi: Boolean(assignVars),
+    };
+  }
+
+  function setAigirlsUltraLightMode(enabled) {
+    const enable = Boolean(enabled);
+    const before = readAigirlsTalkFreqState();
+    if (enable && before.effectiveFreq && before.effectiveFreq !== 'minimal') {
+      config.preUltraTalkFreq = before.effectiveFreq;
+    }
+    const restored = normalizeAigirlsTalkFreq(config.preUltraTalkFreq, 'medium');
+    const nextFreq = enable ? 'minimal' : (restored === 'minimal' ? 'medium' : restored);
+    config.ultraLightMode = enable;
+    saveConfig(config);
+
+    // 同步 AI 娘终端「美化总控」的本地存储键，保持双端状态一致
+    try {
+      const rawBeauty = HOST_WIN.localStorage.getItem(AIGIRLS_BEAUTY_STORAGE_KEY);
+      const prevBeauty = rawBeauty ? JSON.parse(rawBeauty) : {};
+      const baseBeauty = prevBeauty && typeof prevBeauty === 'object' && !Array.isArray(prevBeauty) ? prevBeauty : {};
+      HOST_WIN.localStorage.setItem(AIGIRLS_BEAUTY_STORAGE_KEY, JSON.stringify({ ...baseBeauty, talkFreq: nextFreq }));
+    } catch {}
+
+    let syncedToHost = false;
+    let syncError = '';
+    const assignVars = getHelper('insertOrAssignVariables');
+    const getVars = getHelper('getVariables');
+    if (assignVars) {
+      try {
+        assignVars({ [AIGIRLS_TALK_FREQ_KEY]: nextFreq }, { type: 'global' });
+        if (getVars) {
+          const confirmed = normalizeAigirlsTalkFreq(getVars({ type: 'global' })?.[AIGIRLS_TALK_FREQ_KEY], '');
+          if (confirmed !== nextFreq) {
+            throw new Error('未能确认酒馆全局变量已写入');
+          }
+        }
+        syncedToHost = true;
+      } catch (err) {
+        syncError = err?.message || '写入酒馆全局变量失败';
+      }
+    }
+
+    return {
+      nextFreq,
+      isUltraLight: enable,
+      hasHostApi: Boolean(assignVars),
+      syncedToHost,
+      syncError,
+    };
   }
 
   function getSTContext() {
@@ -4448,12 +5584,87 @@
       lastRefreshAiCount: 0,
       lastRefreshMsgId: -1,
       lastRefreshSwipeId: -1,
+      historyBackfilled: false,
+      floorHistory: [],   // 最多保留最近 5 层含小剧场的楼层快照
       tense: false,
       tensionReason: '',
-      scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, tension, title, steps, branches, source, floorKey } }
+      scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, costumeId, tension, title, steps, branches, source, floorKey } }
       metaScene: null,    // { chatKey, roomId, steps, source, floorKey } 后续信号串线彩蛋缓存
-      deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, resumeIndex, lockedAt, floorKey } }
+      deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, costumeId, roomName, charName, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, frozenTrack, resumeIndex, lockedAt, floorKey } }
     };
+  }
+
+  function sanitizeFloorHistoryList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const scenes = Array.isArray(item.scenes) ? item.scenes.filter((s) => s && s.charId && Array.isArray(s.steps) && s.steps.length) : [];
+      const metaScene = item.metaScene && Array.isArray(item.metaScene.steps) && item.metaScene.steps.length ? item.metaScene : null;
+      if (!scenes.length && !metaScene) continue;
+      out.push({
+        msgId: Number.isFinite(item.msgId) ? Math.round(item.msgId) : -1,
+        floorNumber: Number.isFinite(item.floorNumber) ? Math.max(1, Math.round(item.floorNumber)) : 1,
+        floorKey: String(item.floorKey || ''),
+        swipeId: Number.isFinite(item.swipeId) ? Math.max(0, Math.round(item.swipeId)) : 0,
+        previewText: String(item.previewText || '').slice(0, 120),
+        savedAt: Number(item.savedAt || Date.now()),
+        scenes,
+        metaScene,
+      });
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+
+  function recordFloorHistoryEntry(st, { msgId = -1, floorNumber = 0, floorKey = '', swipeId = 0, rawText = '', parsed = null } = {}) {
+    if (!st || !parsed || !parsed.found) return false;
+    const existingHead = Array.isArray(st.floorHistory) ? st.floorHistory[0] : null;
+    if (existingHead && floorKey && existingHead.floorKey === String(floorKey)) return false;
+    const validScenes = (parsed.scenes || []).filter((sc) => sc && Array.isArray(sc.steps) && sc.steps.length);
+    const validMeta = parsed.metaScene && Array.isArray(parsed.metaScene.steps) && parsed.metaScene.steps.length ? parsed.metaScene : null;
+    if (!validScenes.length && !validMeta) return false;
+
+    const previewText = stripTailBlocks(rawText).replace(/\s+/g, ' ').trim().slice(0, 76);
+    const snapshotScenes = validScenes.map((sc) => {
+      const ch = CHARACTERS[sc.charId];
+      const rm = ROOM_DEFS[sc.roomId];
+      return {
+        ...sc,
+        charName: ch?.name || sc.charId,
+        charColor: ch?.color || '#a78bfa',
+        roomName: rm?.name || sc.roomId || '',
+        source: 'history',
+      };
+    });
+
+    const resolvedFloorNum = Number.isFinite(floorNumber) && floorNumber > 0
+      ? Math.round(floorNumber)
+      : (Number.isFinite(msgId) && msgId >= 0 ? msgId + 1 : 1);
+
+    const entry = {
+      msgId: Number.isFinite(msgId) ? Math.round(msgId) : -1,
+      floorNumber: resolvedFloorNum,
+      floorKey: String(floorKey || ''),
+      swipeId: Number.isFinite(swipeId) ? Math.max(0, Math.round(swipeId)) : 0,
+      previewText,
+      savedAt: Date.now(),
+      scenes: snapshotScenes,
+      metaScene: validMeta ? { ...validMeta, source: 'history' } : null,
+    };
+
+    const list = sanitizeFloorHistoryList(st.floorHistory);
+    const filtered = list.filter((cur) => {
+      if (entry.msgId >= 0 && cur.msgId >= 0) return cur.msgId !== entry.msgId;
+      return entry.floorKey ? cur.floorKey !== entry.floorKey : true;
+    });
+    filtered.unshift(entry);
+    filtered.sort((a, b) => {
+      if (a.msgId >= 0 && b.msgId >= 0 && a.msgId !== b.msgId) return b.msgId - a.msgId;
+      return (b.savedAt || 0) - (a.savedAt || 0);
+    });
+    st.floorHistory = filtered.slice(0, 5);
+    return true;
   }
 
   function loadTheaterState(chatKey = getCurrentChatKey()) {
@@ -4472,6 +5683,8 @@
           lastRefreshAiCount: Number.isFinite(parsed?.lastRefreshAiCount) ? Math.max(0, Math.round(parsed.lastRefreshAiCount)) : 0,
           lastRefreshMsgId: Number.isFinite(parsed?.lastRefreshMsgId) ? Math.round(parsed.lastRefreshMsgId) : -1,
           lastRefreshSwipeId: Number.isFinite(parsed?.lastRefreshSwipeId) ? Math.round(parsed.lastRefreshSwipeId) : -1,
+          historyBackfilled: Boolean(parsed?.historyBackfilled),
+          floorHistory: sanitizeFloorHistoryList(parsed?.floorHistory),
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
           metaScene: parsed?.metaScene && typeof parsed.metaScene === 'object' && Array.isArray(parsed.metaScene.steps) ? parsed.metaScene : null,
           deferredRest: parsed?.deferredRest && typeof parsed.deferredRest === 'object' ? parsed.deferredRest : {},
@@ -4578,6 +5791,27 @@
     return { tense: false, reason: '' };
   }
 
+  function buildDynamicInteriorPattern() {
+    const baseTokens = [
+      '云端茶话会', '茶话会', '茶话客厅', '茶话工坊',
+      '哈基米卧室', '大肥鱼卧室', '肥鱼卧室', '防御龙卧室', '龙卧室', '克劳德卧室', '玩家卧室',
+      '走廊前段', '走廊后段', '浴室厕所',
+    ];
+    const dynTokens = [];
+    for (const r of Object.values(ROOM_DEFS || {})) {
+      if (r?.name) dynTokens.push(String(r.name).trim());
+      if (Array.isArray(r?.locationAliases)) {
+        for (const al of r.locationAliases) {
+          if (typeof al === 'string' && al.trim()) dynTokens.push(al.trim());
+        }
+      }
+    }
+    const all = [...new Set([...baseTokens, ...dynTokens].filter(Boolean))]
+      .sort((a, b) => b.length - a.length)
+      .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return all.join('|');
+  }
+
   function detectUserInTeahouse(recentMsgs = null) {
     if (IS_PREVIEW) {
       return { inside: true, source: 'preview', location: '云端茶话会' };
@@ -4590,7 +5824,8 @@
       || sd?.['地点']
       || '',
     ).trim();
-    const interiorRe = /云端茶话会|茶话会|茶话客厅|茶话工坊|哈基米卧室|大肥鱼卧室|肥鱼卧室|防御龙卧室|龙卧室|克劳德卧室|玩家卧室|走廊前段|走廊后段|浴室厕所/;
+    const joinedInterior = buildDynamicInteriorPattern();
+    const interiorRe = new RegExp(joinedInterior);
 
     const msgs = Array.isArray(recentMsgs) ? recentMsgs : readRecentMessages(2);
     const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
@@ -4598,7 +5833,8 @@
     const latestBody = stripTailBlocks(latestAi?.text || '');
     const windowText = `${String(latestUser?.text || '').slice(-300)}\n${latestBody.slice(-900)}`;
 
-    const enterMatches = [...windowText.matchAll(/(?:回到|返回|走进|进入|踏入|来到|坐在|留在|待在|身处)(?:了)?(?:「)?(?:云端茶话会|茶话会|茶话客厅|茶话工坊|玩家卧室|走廊前段|走廊后段)/g)];
+    const enterRe = new RegExp(`(?:回到|返回|走进|进入|踏入|来到|坐在|留在|待在|身处)(?:了)?(?:「)?(?:${joinedInterior})`, 'g');
+    const enterMatches = [...windowText.matchAll(enterRe)];
     const leaveMatches = [...windowText.matchAll(/(?:离开|走出|退出|踏出)(?:了)?(?:「)?(?:云端茶话会|茶话会|公寓)|回到(?:外界|现实|街头|城里|外头)/g)];
     const lastEnter = enterMatches.length ? enterMatches[enterMatches.length - 1].index : -1;
     const lastLeave = leaveMatches.length ? leaveMatches[leaveMatches.length - 1].index : -1;
@@ -5402,6 +6638,14 @@
     return extraLead[charId].join('\n');
   }
 
+  function stripDirectivePrefix(raw) {
+    let s = String(raw || '').trim();
+    s = s.replace(/^[>\-*•#\s]+/, '').trim();
+    if (/^\*\*[\s\S]+\*\*$/.test(s)) s = s.slice(2, -2).trim();
+    if (/^`[\s\S]+`$/.test(s)) s = s.slice(1, -1).trim();
+    return s;
+  }
+
   function parseScriptText(rawText, fallbackCharId, { dlcAllowed = isDlcAllowed() } = {}) {
     const lines = String(rawText || '')
       .replace(/```[\s\S]*?```/g, (m) => m.replace(/```[a-z]*\n?/gi, '').replace(/```/g, ''))
@@ -5418,28 +6662,49 @@
       return fx;
     };
 
-    for (const line of lines) {
-      if (/^@cam\s+/i.test(line)) {
-        pendingEffects.cam = line.replace(/^@cam\s+/i, '').trim().toLowerCase();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const dirLine = stripDirectivePrefix(line);
+      if (/^@cam(?:[\s:：=]+|$)/i.test(dirLine)) {
+        pendingEffects.cam = dirLine.replace(/^@cam[\s:：=]*/i, '').trim().toLowerCase();
         continue;
       }
-      if (/^@fx\s+/i.test(line)) {
-        pendingEffects.fx = line.replace(/^@fx\s+/i, '').trim().toLowerCase();
+      if (/^@fx(?:[\s:：=]+|$)/i.test(dirLine)) {
+        pendingEffects.fx = dirLine.replace(/^@fx[\s:：=]*/i, '').trim().toLowerCase();
         continue;
       }
-      if (/^@mood_light\s+/i.test(line)) {
-        pendingEffects.light = line.replace(/^@mood_light\s+/i, '').trim().toLowerCase();
+      if (/^@mood_light(?:[\s:：=]+|$)/i.test(dirLine)) {
+        pendingEffects.light = dirLine.replace(/^@mood_light[\s:：=]*/i, '').trim().toLowerCase();
         continue;
       }
-      if (/^@cg\s+/i.test(line)) {
-        const cgKey = line.replace(/^@cg\s+/i, '').trim().toLowerCase();
+      if (/^@cg(?:[\s:：=]+|$)/i.test(dirLine)) {
+        const cgKey = dirLine.replace(/^@cg[\s:：=]*/i, '').trim().toLowerCase();
         if (isCgPlayable(cgKey, dlcAllowed)) {
           pendingEffects.cg = cgKey;
         }
         continue;
       }
-      if (/^@choice\s+/i.test(line)) {
-        const opts = line.replace(/^@choice\s+/i, '').split(/[|｜]/).map((s) => s.trim()).filter(Boolean).slice(0, 3);
+      const xmlChoice = dirLine.match(/^<choice\b[^>]*>([\s\S]*?)<\/choice>$/i);
+      if (/^@choice(?:\b|[\s:：=])/i.test(dirLine) || xmlChoice) {
+        const payload = xmlChoice ? xmlChoice[1].trim() : dirLine.replace(/^@choice[\s:：=]*/i, '').trim();
+        let opts = payload
+          .split(/[|｜]/)
+          .map((s) => s.replace(/^(?:选项\s*)?[1-3][.)、:：\s]+/, '').trim())
+          .filter(Boolean)
+          .slice(0, 3);
+        if (!opts.length) {
+          const collected = [];
+          while (i + 1 < lines.length && collected.length < 3) {
+            const nextDir = stripDirectivePrefix(lines[i + 1]);
+            if (/^@(?:scene|end|branch|choice|cam|fx|mood_light|cg)\b/i.test(nextDir)) break;
+            const optMatch = lines[i + 1].trim().match(/^(?:[1-3][.)、:：\s]+|[-*•]\s+)(.+)$/);
+            if (!optMatch) break;
+            const optText = optMatch[1].trim();
+            if (optText) collected.push(optText);
+            i += 1;
+          }
+          opts = collected;
+        }
         if (opts.length) steps.push({ type: 'choice', options: opts, effects: consumeEffects() });
         continue;
       }
@@ -5501,12 +6766,30 @@
     const mainLines = [];
     const rawBranches = new Map();
     let curBranchKey = null;
+    let sawChoice = false;
 
     for (const rawLine of String(bodyText || '').split(/\r?\n/)) {
       const trimmed = rawLine.trim();
-      if (!trimmed || /^@end\b/i.test(trimmed)) continue;
-      if (/^@branch\b/i.test(trimmed)) {
-        curBranchKey = trimmed.replace(/^@branch\s*/i, '').trim() || String(rawBranches.size + 1);
+      const dirLine = stripDirectivePrefix(rawLine);
+      if (!trimmed || /^@end\b/i.test(dirLine)) continue;
+      if (/^@choice(?:\b|[\s:：=])|^<choice\b/i.test(dirLine)) {
+        sawChoice = true;
+      }
+      const atBranch = dirLine.match(/^@branch\s*([1-9]\d*)?(?:[\s:：=\-|｜]*(.*))?$/i);
+      const xmlBranch = !atBranch && dirLine.match(/^<branch\b[^>]*?(?:id=|index=)?["']?([^"'>\s]+)["']?[^>]*>$/i);
+      const cnBranch = !atBranch && !xmlBranch && sawChoice && dirLine.match(/^(?:【\s*)?(?:分支|选项|branch)\s*([1-9]\d*)(?:\s*】|\s*[:：.\-|｜]|$)/i);
+      if (atBranch || xmlBranch || cnBranch) {
+        let key = '';
+        if (atBranch) {
+          key = (atBranch[1] || atBranch[2] || '').trim();
+          const numPrefix = key.match(/^([1-9]\d*)(?:\s*[:：.\-|｜\s].*)?$/);
+          if (numPrefix) key = numPrefix[1];
+        } else if (xmlBranch) {
+          key = String(xmlBranch[1] || '').trim();
+        } else if (cnBranch) {
+          key = String(cnBranch[1] || '').trim();
+        }
+        curBranchKey = key || String(rawBranches.size + 1);
         if (!rawBranches.has(curBranchKey)) rawBranches.set(curBranchKey, []);
         continue;
       }
@@ -5536,19 +6819,21 @@
     return new Set(spokenIds).size === 1;
   }
 
-  function isCachedSceneCompatible(cachedScene, { chatKey, floorKey, charId, roomId, encounterId, costume }) {
+  function isCachedSceneCompatible(cachedScene, { chatKey, floorKey, charId, roomId, encounterId, costume, costumeId }) {
     if (!cachedScene || !Array.isArray(cachedScene.steps) || !cachedScene.steps.length) return false;
     if (cachedScene.charId !== charId) return false;
     if (cachedScene.chatKey && chatKey && cachedScene.chatKey !== chatKey) return false;
     if (floorKey && cachedScene.floorKey !== floorKey) return false;
+    const targetCId = resolveCostumeMeta(charId, costumeId || costume || '').id;
+    const cachedCId = resolveCostumeMeta(charId, cachedScene.costumeId || cachedScene.costume || '').id;
     if (encounterId) {
       if (cachedScene.encounterId && cachedScene.encounterId !== encounterId) return false;
       if (cachedScene.roomId && cachedScene.roomId !== roomId) return false;
-      if (cachedScene.costume && costume && cachedScene.costume !== costume) return false;
+      if ((cachedScene.costumeId || cachedScene.costume) && targetCId && cachedCId !== targetCId) return false;
     } else {
       if (cachedScene.encounterId) return false;
       if (cachedScene.roomId && cachedScene.roomId !== roomId) return false;
-      if (cachedScene.costume && costume && cachedScene.costume !== costume) return false;
+      if ((cachedScene.costumeId || cachedScene.costume) && targetCId && cachedCId !== targetCId) return false;
     }
     if (isSceneSpeakerSwapped(cachedScene.steps, charId)) return false;
     return true;
@@ -5718,36 +7003,54 @@
 
       const rawEnc = String(blk.attrs.encounter || '').trim();
       const rawRoom = String(blk.attrs.room || '').trim();
-      const rawCostume = String(blk.attrs.costume || '').trim();
+      const rawCostume = String(blk.attrs.costume || blk.attrs.costumeid || '').trim();
       let encounterId = '';
       let roomId = '';
       let costume = '';
+      let costumeId = '';
 
       if (rawEnc && rawEnc.toLowerCase() !== 'none') {
         const enc = ENCOUNTER_MAP[rawEnc];
         if (!enc || enc.charId !== charId || !enc.src) continue;
         const encPose = getEncounterPose(enc.id);
         const authRoomId = encPose.roomId;
-        const authCostume = enc.costume || '常服';
+        const authMeta = resolveCostumeMeta(charId, enc.costumeId || enc.costume || 'normal', authRoomId);
         if (rawRoom && rawRoom !== authRoomId) continue;
-        if (rawCostume && rawCostume !== authCostume) continue;
+        if (rawCostume) {
+          const tailC = resolveCostumeMeta(charId, rawCostume, authRoomId);
+          if (tailC.id !== authMeta.id) continue;
+        }
         encounterId = enc.id;
         roomId = authRoomId;
-        costume = authCostume;
+        costume = authMeta.label || '常服';
+        costumeId = authMeta.id || 'normal';
       } else {
         if (rawRoom && !ROOM_DEFS[rawRoom]) continue;
         roomId = rawRoom || CHARACTERS[charId]?.homeRoom || 'living_room';
         if (rawCostume) {
-          if (!VALID_COSTUMES.has(rawCostume)) continue;
-          if (rawCostume === '裸体' && (!dlcAllowed || roomId !== 'bathroom')) continue;
-          if (rawCostume === '睡衣' && !isBedroomRoomId(roomId)) continue;
-          costume = rawCostume;
+          const cmap = activeRegistry?.costumesByChar?.[charId];
+          const tok = rawCostume.trim();
+          const legacyId = LEGACY_COSTUME_LABEL_TO_ID[tok];
+          const rawMeta = cmap
+            ? (cmap[tok] || (legacyId ? cmap[legacyId] : null) || Object.values(cmap).find((m) => m.label === tok || (Array.isArray(m.aliases) && m.aliases.includes(tok))) || null)
+            : null;
+          if (!rawMeta && !VALID_COSTUMES.has(tok) && !legacyId) continue;
+          const resolvedId = rawMeta?.id || legacyId || 'normal';
+          const isDlcCostume = Boolean((rawMeta && rawMeta.repo === 'dlc') || resolvedId === 'nude');
+          if (isDlcCostume && (!dlcAllowed || (resolvedId === 'nude' && roomId !== 'bathroom'))) continue;
+          if (resolvedId === 'sleepwear' && !isBedroomRoomId(roomId)) continue;
+          if (rawMeta?.allowedRoomIds?.length && !rawMeta.allowedRoomIds.includes(roomId)) continue;
+          costumeId = resolvedId;
+          costume = rawMeta?.label || LEGACY_COSTUME_ID_TO_LABEL[resolvedId] || tok;
         } else {
-          costume = resolveSceneCostume(charId, { roomId, encounterId: '' });
+          const cInfo = resolveSceneCostumeInfo(charId, { roomId, encounterId: '' });
+          costume = cInfo.costumeLabel;
+          costumeId = cInfo.costumeId;
         }
       }
 
-      if (costume === '裸体' && !dlcAllowed) continue;
+      const finalCMeta = resolveCostumeMeta(charId, costumeId || costume, roomId);
+      if ((finalCMeta.repo === 'dlc' || finalCMeta.id === 'nude') && !dlcAllowed) continue;
       const sceneTension = outerTension || blk.attrs.tension === '1' || blk.attrs.tension === 'true' || blk.attrs.tension === 'high';
       if (sceneTension) anyTension = true;
       const { steps, branches } = splitSceneBranches(blk.body, charId, dlcAllowed);
@@ -5758,6 +7061,7 @@
         roomId,
         encounterId,
         costume,
+        costumeId,
         tension: sceneTension,
         title: blk.attrs.title || ENCOUNTER_MAP[encounterId]?.shortLabel || ROOM_DEFS[roomId]?.name || '',
         bubble: sanitizeDynamicBubble(blk.attrs.bubble),
@@ -5804,7 +7108,7 @@
         return `- ${rid}(${roomName})：${names} 同处一室 → 这些角色段落中必须写出彼此互相对话、搭腔或多人对手戏！`;
       });
 
-    const actorLines = targetActors.slice(0, 4).map((a) => {
+    const actorLines = targetActors.slice(0, MAX_ROUND_ACTORS).map((a) => {
       const ch = CHARACTERS[a.charId];
       const costume = resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId, costume: a.costume });
       const moods = getStageCostumeMoods(a.charId, costume, a).join('/');
@@ -5854,6 +7158,7 @@
       `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} bubble="✨ 6～12字贴合本段剧情的短气泡"`,
       '旁白｜（环境、神态与时间流转衔接；第 1 句）',
       '角色中文名｜情绪词｜（贴合处境与 <user> 内外状态的对话；正常情景加旁白一共至少写满 15 句）',
+      '（若需分支选项，在主段末尾紧接写 `@choice 选项1｜选项2`，再换行写 `@branch 1` 与对应后续台词、`@branch 2` 与对应后续台词，最后统一写 `@end`）',
       '@end',
       '</details>',
       '</云端茶话会剧场尾块规范>',
@@ -5862,7 +7167,7 @@
   }
 
   // =========================================================================
-  // 5. 每次生成后的 4 小人位置分配逻辑（保护「留待休息」锁定位点）
+  // 5. 每次生成后的小人位置分配逻辑（上限 MAX_ROUND_ACTORS，保护「留待休息」锁定位点）
   // =========================================================================
   function hashSeed(str) {
     let h = 2166136261 >>> 0;
@@ -5883,7 +7188,7 @@
   }
 
   /**
-   * 将 4 位 AI 娘分配到已解锁房间的不同站位上，并保留玩家点过「留待休息」的锁定站位与衣装。
+   * 将本轮出场 AI 娘分配到已解锁房间的不同站位上，并保留玩家点过「留待休息」的锁定站位与衣装。
    */
   function rollPlacements(seedText, { pinGeminiInBedroom = false, preserveDeferred = true } = {}) {
     const rng = makeRng(hashSeed(seedText));
@@ -5946,7 +7251,7 @@
     const allCandidateIds = getActiveCharIds();
     const isShowcase = Boolean(SHOWCASE_CHAR_IDS[config?.rosterMode]);
     let remainingIds = allCandidateIds.filter((cid) => !lockedChars.has(cid));
-    // 入住人数与单轮出场上限（MAX_ROUND_ACTORS = 4）分离：超 4 人时按种子轮换抽选，确保第五位及后续新角色能自然轮换出场
+    // 入住人数与单轮出场上限（MAX_ROUND_ACTORS = 6）分离：超出时按种子轮换抽选，确保后续新角色也能自然轮换出场
     if (!isShowcase && config?.rosterMode !== 'gemini_solo') {
       const slotsLeft = Math.max(0, MAX_ROUND_ACTORS - lockedChars.size);
       if (remainingIds.length > slotsLeft) {
@@ -6252,6 +7557,29 @@
       content: ''; width: 5px; height: 5px; border-radius: 50%;
       background: #fde68a; box-shadow: 0 0 6px rgba(253, 230, 138, 0.85);
     }
+    .lg-history-pill-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      font: 600 10.5px/1.2 inherit; padding: 2px 9px; border-radius: 999px;
+      background: rgba(167, 139, 250, 0.14);
+      border: 1px solid rgba(216, 180, 254, 0.34);
+      color: #f3e8ff; letter-spacing: 0.2px; cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+    }
+    .lg-history-pill-btn:hover {
+      background: rgba(196, 181, 253, 0.28);
+      border-color: rgba(233, 213, 255, 0.68);
+      transform: translateY(-0.5px);
+    }
+    .lg-history-pill-btn.has-items {
+      border-color: rgba(253, 230, 138, 0.54);
+      color: #fef3c7;
+    }
+    .lg-history-pill-btn.has-orphan {
+      border-color: rgba(251, 191, 36, 0.78);
+      background: rgba(180, 83, 9, 0.36);
+      color: #fef3c7;
+    }
 
     .lg-top-actions {
       position: relative;
@@ -6383,6 +7711,20 @@
     }
     .lg-mm-dot.done { opacity: 0.32; box-shadow: none; }
     .lg-mm-sep { color: rgba(226, 214, 255, 0.26); font-size: 10px; }
+    .lg-mm-floor-tabs {
+      display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+      padding-right: 4px; border-right: 1px solid rgba(226, 214, 255, 0.18); margin-right: 2px;
+    }
+    .lg-mm-floor-btn {
+      padding: 4px 8px; border-radius: 999px; border: 1px solid rgba(226, 214, 255, 0.24);
+      background: rgba(255, 255, 255, 0.06); color: rgba(238, 232, 255, 0.82);
+      font: 700 10.5px/1.2 inherit; cursor: pointer; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .lg-mm-floor-btn:hover { background: rgba(216, 180, 254, 0.2); color: #fff; }
+    .lg-mm-floor-btn.active {
+      background: rgba(196, 181, 253, 0.28); border-color: rgba(253, 230, 138, 0.56); color: #fef3c7;
+    }
 
     /* 场景箭头与门入口热点（暮云星纱浮标） */
     .lg-hotspots { position: absolute; inset: 0; z-index: 15; pointer-events: none; }
@@ -7406,6 +8748,39 @@
     .lg-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .lg-cache-box {
       display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere;
+    }
+    .lg-history-floor {
+      border: 1px solid rgba(226, 214, 255, 0.18); border-radius: 14px;
+      background: rgba(14, 12, 30, 0.72); padding: 11px 13px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .lg-history-floor.is-orphan {
+      border-color: rgba(251, 191, 36, 0.45);
+      background: rgba(46, 26, 14, 0.52);
+    }
+    .lg-history-floor-hd {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12.5px; font-weight: 700; color: #f3e8ff;
+    }
+    .lg-history-snippet {
+      font-size: 11.5px; color: rgba(219, 212, 245, 0.72); line-height: 1.45;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .lg-history-cards { display: flex; flex-wrap: wrap; gap: 7px; }
+    .lg-history-card {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 11px; border-radius: 11px;
+      border: 1px solid rgba(226, 214, 255, 0.24);
+      background: rgba(34, 28, 62, 0.78); color: #fbf9ff;
+      font: 600 12px/1.3 inherit; cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .lg-history-card:hover {
+      background: rgba(67, 56, 118, 0.88);
+      border-color: var(--card-accent, rgba(233, 213, 255, 0.65));
+      transform: translateY(-1px);
+    }
+    .lg-history-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
       padding: 10px 12px; border-radius: 12px;
       background: rgba(196, 181, 253, 0.06); border: 1px solid rgba(216, 180, 254, 0.22);
       font-size: 12px; color: #ebe4ff;
@@ -7572,7 +8947,8 @@
             <div class="lg-loc-title">
               <span class="lg-loc-star" aria-hidden="true">✦</span>
               <span id="lg-room-name">茶话客厅</span>
-              <span class="lg-round-badge" id="lg-round-badge">待互动 4/4</span>
+              <span class="lg-round-badge" id="lg-round-badge">待互动 --</span>
+              <button class="lg-history-pill-btn" id="btn-floor-history" type="button" title="查看最近 5 层历史小剧场">往期</button>
             </div>
             <div class="lg-loc-sub" id="lg-room-sub">云端茶话会 · 公共起居区</div>
             <div class="lg-tension-pill" id="lg-tension-pill"></div>
@@ -7702,22 +9078,63 @@
                 <button class="lg-mini-btn" id="btn-refresh-manifest" type="button">🔄 刷新清单</button>
               </div>
               <div class="lg-cache-box">
-                <span id="cfg-content-info">内容热更：内置四人（引擎协议 API v1）</span>
+                <span id="cfg-content-info">内容热更：内置四人（引擎协议 API v2）</span>
+                <span id="cfg-dlc-content-info" style="font-size:11.5px;color:rgba(249,168,212,0.86);">DLC 热更：未开启</span>
                 <div class="lg-grid-2">
                   <div class="lg-field">
-                    <label>快速选择已发布版本号</label>
+                    <label>主库快速选择版本号</label>
                     <select id="cfg-contentRevisionSelect">
                       <option value="">跟随最新（自动）</option>
                     </select>
                   </div>
                   <div class="lg-field">
-                    <label>手动输入版本号（如 r0001 / r0002）</label>
+                    <label>主库手动输入版本号（如 v1.0.2 / v1.1.0）</label>
                     <input id="cfg-contentRevision" type="text" placeholder="留空或 auto 跟随最新">
                   </div>
                 </div>
                 <div class="lg-cache-actions">
-                  <button class="lg-mini-btn primary" id="btn-apply-content-revision" type="button" title="按上方版本号拉取并校验内容包，不重导脚本即可热更或回滚">🔄 应用版本 / 检查热更</button>
-                  <button class="lg-mini-btn" id="btn-reset-content-revision" type="button" title="取消版本锁定并重新跟随最新版本">↩ 跟随最新</button>
+                  <button class="lg-mini-btn primary" id="btn-apply-content-revision" type="button" title="按上方版本号拉取并校验主库内容包，不重导脚本即可热更或回滚">🔄 应用主库版本 / 检查热更</button>
+                  <button class="lg-mini-btn" id="btn-reset-content-revision" type="button" title="取消主库版本锁定并重新跟随最新版本">↩ 主库跟随最新</button>
+                </div>
+                <div id="cfg-dlc-revision-wrap" style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(244,114,182,0.24);">
+                  <div class="lg-grid-2">
+                    <div class="lg-field">
+                      <label>DLC 快速选择版本号</label>
+                      <select id="cfg-dlcContentRevisionSelect">
+                        <option value="">跟随最新（自动）</option>
+                      </select>
+                    </div>
+                    <div class="lg-field">
+                      <label>DLC 手动输入版本号</label>
+                      <input id="cfg-dlcContentRevision" type="text" placeholder="留空或 auto 跟随最新">
+                    </div>
+                  </div>
+                  <div class="lg-cache-actions" style="margin-top:4px;">
+                    <button class="lg-mini-btn" id="btn-apply-dlc-revision" type="button">🔄 应用 DLC 版本</button>
+                    <button class="lg-mini-btn" id="btn-reset-dlc-revision" type="button">↩ DLC 跟随最新</button>
+                  </div>
+                </div>
+              </div>
+              <div class="lg-cache-box" ${IS_DEV ? '' : 'hidden'}>
+                <span style="font-size:12px;font-weight:700;color:#bae6fd;">作者试演模式（仅开发者/预览可见，不影响玩家读取顺序）</span>
+                <div class="lg-grid-2">
+                  <div class="lg-field">
+                    <label>指定试演房间（author_room）</label>
+                    <input id="cfg-authorRoom" type="text" placeholder="如 winter_garden">
+                  </div>
+                  <div class="lg-field">
+                    <label>指定试演刷点（author_encounter）</label>
+                    <input id="cfg-authorEncounter" type="text" placeholder="如 glm_tea">
+                  </div>
+                </div>
+                <div class="lg-grid-2">
+                  <div class="lg-field">
+                    <label>指定直达剧本（author_preset）</label>
+                    <input id="cfg-authorPreset" type="text" placeholder="如 glm_winter_tea">
+                  </div>
+                  <div class="lg-cache-actions" style="align-self:end;">
+                    <button class="lg-mini-btn primary" id="btn-apply-author-preview" type="button">▶ 立即试演预览</button>
+                  </div>
                 </div>
               </div>
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
@@ -7736,6 +9153,13 @@
               </div>
 
               <div class="lg-sec-title">1. 小剧场尾块与播放策略（点角色只读缓存，零额外请求）</div>
+              <div class="lg-cache-box" id="cfg-ultraLight-box" style="margin-bottom:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <span style="font-size:12.5px;font-weight:700;color:#e0e7ff;">多开核心兼容 · 超轻量版模式（正文静默）</span>
+                  <button class="lg-mini-btn" id="btn-toggle-ultra-light" type="button" aria-pressed="false" title="与其他命定核心多开时使用：AI 娘主正文默认静默、不抢主核心设定与战斗框，茶话会小剧场完整保留">✨ 开启超轻量版</button>
+                </div>
+                <span id="cfg-ultraLight-status" style="font-size:11.5px;color:rgba(199,210,254,0.88);line-height:1.45;"></span>
+              </div>
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                 <input id="cfg-enableTailPrompt" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#8b5cf6;">
                 <label for="cfg-enableTailPrompt" style="margin:0;cursor:pointer;">随主回复携带小剧场尾块（生成前自动注入格式规范，缺失时直接播本地预设）</label>
@@ -7796,13 +9220,13 @@
                 <div class="lg-field">
                   <label>出场角色模式</label>
                   <select id="cfg-rosterMode">
-                    <option value="all_encounters_showcase">全部 4 位 AI 娘 · 全刷点同屏预览（找空位用）</option>
+                    <option value="all_encounters_showcase">全部已入住 AI 娘 · 全刷点同屏预览（找空位用）</option>
                     <option value="ds_five_showcase">仅大肥鱼 8 套全身（摆位微调演示）</option>
                     <option value="gemini_showcase">仅哈基米 · 8 套立绘摆位预览</option>
                     <option value="gpt_showcase">仅防御龙 · 8 套立绘摆位预览</option>
                     <option value="claude_showcase">仅克劳德 · 8 套立绘摆位预览</option>
                     <option value="gemini_solo">仅哈基米 · 八选一随机刷新</option>
-                    <option value="all_four">全部 4 位 AI 娘（随机刷点）</option>
+                    <option value="all_four">全部已入住 AI 娘（每轮上限 6 位 · 随机刷点）</option>
                   </select>
                 </div>
                 <div class="lg-field">
@@ -7827,6 +9251,17 @@
               <button class="lg-btn" id="btn-reset-settings" type="button">恢复默认</button>
               <button class="lg-btn primary" id="btn-save-settings" type="button">保存设置</button>
             </div>
+          </div>
+        </div>
+
+        <!-- 往期小剧场弹窗（最近5层 + 孤立留待休息降级续看） -->
+        <div class="lg-modal-mask" id="modal-history">
+          <div class="lg-modal">
+            <div class="lg-modal-hd">
+              <span>📜 往期小剧场（最多保留 5 层）</span>
+              <button class="lg-mini-btn" id="btn-close-history" type="button">✕</button>
+            </div>
+            <div class="lg-modal-bd" id="history-floor-list"></div>
           </div>
         </div>
 
@@ -8043,11 +9478,13 @@
       elStageCanvas.style.setProperty('--pan-y', `${panState.y.toFixed(1)}px`);
     }
 
+    const getVisualStageRoomId = () => (gal.open && gal.roomId && ROOM_DEFS[gal.roomId] ? gal.roomId : currentRoomId);
+
     function updateStageCanvasSize(resetPan = false) {
       syncPreviewForceLandscape();
       if (!elStageCanvas) return;
       const { w: stageW, h: stageH } = getStageViewportSize();
-      const aspect = currentRoomId === 'living_room' ? (7 / 3) : (16 / 9);
+      const aspect = getVisualStageRoomId() === 'living_room' ? (7 / 3) : (16 / 9);
       const baseCoverW = Math.max(stageW, stageH * aspect);
       const baseCoverH = baseCoverW / aspect;
       const themeZoom = clampNum(config.uiTheme?.roomZoom, 100, 160, DEFAULT_UI_THEME.roomZoom) / 100;
@@ -8185,6 +9622,7 @@
     const elRoomName = $('lg-room-name');
     const elRoomSub = $('lg-room-sub');
     const elRoundBadge = $('lg-round-badge');
+    const btnFloorHistory = $('btn-floor-history');
     const elToast = $('lg-toast');
     const btnCalibrate = $('btn-calibrate');
     const elCalBar = $('lg-cal-bar');
@@ -8227,7 +9665,7 @@
     const btnAuto = $('btn-auto');
     const btnBgmToggle = $('btn-bgm-toggle');
 
-    // 4 分区场景 BGM 控制器（客厅走廊 / 卧室 / 浴室 / 工坊，对话全程不打断，跨分区平滑交叉淡入淡出）
+    // 场景 BGM 控制器（支持热更新曲目 bgmTracks[]、区分目标音轨与实际加载状态、冷启动直查 IDB、切换就绪后淡出与结构化诊断）
     const bgm = (() => {
       const AudioCtor = typeof view.Audio === 'function'
         ? view.Audio
@@ -8245,14 +9683,19 @@
         }
       };
       const decks = [makeDeck(), makeDeck()];
+      const deckLoadedUrl = ['', ''];
       let activeIdx = 0;
-      let currentSlot = '';
-      let currentUrl = '';
+      let desiredTrackId = '';
+      let desiredUrl = '';
+      let activeTrackId = '';
+      let activeUrl = '';
       let currentCached = false;
       let isHidden = false;
       let pendingUnlock = false;
       let fadeTimer = null;
       let switchSeq = 0;
+      let lastErrorCode = '';
+      let lastErrorMessage = '';
 
       const targetVol = () => {
         if (config.bgmEnabled === false) return 0;
@@ -8271,18 +9714,10 @@
         try { deck.volume = Math.max(0, Math.min(1, Number(v) || 0)); } catch {}
       };
 
-      const safePlay = (deck) => {
-        if (!deck || typeof deck.play !== 'function') return;
-        try {
-          const p = deck.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => { pendingUnlock = false; }).catch(() => { pendingUnlock = true; });
-          } else {
-            pendingUnlock = false;
-          }
-        } catch {
-          pendingUnlock = true;
-        }
+      const clearDeckListeners = (deck) => {
+        if (!deck) return;
+        deck.oncanplay = null;
+        deck.onerror = null;
       };
 
       const safePause = (deck) => {
@@ -8293,23 +9728,27 @@
       const updateUi = () => {
         const enabled = config.bgmEnabled !== false;
         const vol = clampNum(config.bgmVolume, 0, 100, 42);
-        const meta = BGM_SLOT_META[currentSlot || getBgmSlotForRoom(currentRoomId)];
+        const effId = desiredTrackId || getBgmSlotForRoom(currentRoomId);
+        const trackMeta = getBgmTrackMeta(effId);
+        const slotMeta = BGM_SLOT_META[String(effId || '').toLowerCase()];
+        const titleTxt = trackMeta?.title || slotMeta?.trackName || effId;
+        const zoneLabel = slotMeta?.label || (activeRegistry?.rooms?.[currentRoomId]?.name || '');
         if (btnBgmToggle) {
           btnBgmToggle.innerHTML = enabled
             ? `<span class="lg-bgm-dot" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>BGM</span>`
             : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>静音</span>`;
           btnBgmToggle.classList.toggle('primary', enabled && !isHidden);
           btnBgmToggle.title = enabled
-            ? `正在播放：${meta?.trackName || currentSlot}（${meta?.label || ''}）· 点击静音`
+            ? `正在播放：${titleTxt}${zoneLabel ? `（${zoneLabel}）` : ''} · 点击静音`
             : '背景音乐已静音 · 点击开启';
         }
         if ($('uie-bgmEnabled')) $('uie-bgmEnabled').checked = enabled;
         if ($('uie-bgmVolume')) $('uie-bgmVolume').value = String(vol);
         if ($('uiev-bgmVolume')) $('uiev-bgmVolume').textContent = `${vol}%`;
-        if ($('uie-bgmNow')) $('uie-bgmNow').textContent = meta ? `${meta.label} · ${meta.trackName}` : '未加载';
+        if ($('uie-bgmNow')) $('uie-bgmNow').textContent = titleTxt ? `${zoneLabel ? `${zoneLabel} · ` : ''}${titleTxt}` : '未加载';
       };
 
-      const fadeBoth = (inDeck, outDeck, durationMs = 880, pauseOut = true) => {
+      const fadeBoth = (inDeck, outDeck, durationMs = 880, pauseOut = true, onDone = null) => {
         stopFade();
         const goal = targetVol();
         const steps = Math.max(1, Math.round(durationMs / 40));
@@ -8324,73 +9763,178 @@
           if (k >= 1) {
             stopFade();
             if (outDeck && pauseOut) safePause(outDeck);
+            onDone?.();
           }
         }, 40);
       };
 
-      const syncSlot = (slotName, { forceRestart = false } = {}) => {
-        const slot = BGM_SLOT_META[slotName] ? slotName : 'lounge';
-        const url = resolveBgmUrl(slot);
-        const prevSlot = currentSlot;
-        const prevUrl = currentUrl;
-        currentSlot = slot;
-        currentUrl = url;
+      const classifyPlayError = (err) => {
+        const name = String(err?.name || '');
+        const msg = String(err?.message || err || '');
+        if (name === 'NotAllowedError' || /notallowed|user gesture|autoplay|interact/i.test(msg)) {
+          return { code: 'autoplay_blocked', msg: msg || '浏览器限制自动播放，点击页面后继续' };
+        }
+        if (/404|not found|HTTP 404/i.test(msg)) {
+          return { code: 'http_404', msg };
+        }
+        if (name === 'NotSupportedError' || /decode|format|supported source/i.test(msg)) {
+          return { code: 'decode_error', msg };
+        }
+        return { code: 'load_error', msg: msg || '音频播放失败' };
+      };
+
+      const syncSlot = (slotOrTrackId, { forceRestart = false } = {}) => {
+        const reqKey = String(slotOrTrackId || '').trim();
+        const resolvedId = (reqKey && (activeRegistry?.bgmTracks?.[reqKey] || BGM_SLOT_META[reqKey.toLowerCase()]))
+          ? reqKey
+          : 'lounge';
+        const url = resolveBgmUrl(resolvedId);
+        desiredTrackId = resolvedId;
+        desiredUrl = url;
         updateUi();
 
         if (isHidden || config.bgmEnabled === false || !url) {
-          const cur = decks[activeIdx];
-          const oth = decks[1 - activeIdx];
+          switchSeq += 1;
           stopFade();
-          if (cur) { safeSetVol(cur, 0); safePause(cur); }
-          if (oth) { safeSetVol(oth, 0); safePause(oth); }
+          for (let i = 0; i < decks.length; i++) {
+            const d = decks[i];
+            if (!d) continue;
+            clearDeckListeners(d);
+            safeSetVol(d, 0);
+            safePause(d);
+          }
           return;
         }
 
         const curDeck = decks[activeIdx];
         if (!curDeck) return;
 
-        // 同一 BGM 分区且路径一致：保持连续播放，绝不打断（包括进入/推进/退出 Galgame 对话）
-        if (!forceRestart && prevSlot === slot && prevUrl === url) {
+        // 只有当前音轨确实加载的是同一 track 且同一 URL 时才保持连续播放；静音切换房间后必重装目标 URL
+        const curLoadedSameUrl = deckLoadedUrl[activeIdx] === url && Boolean(curDeck.src);
+        if (!forceRestart && activeTrackId === resolvedId && activeUrl === url && curLoadedSameUrl) {
           if (curDeck.paused) {
             safeSetVol(curDeck, targetVol());
-            safePlay(curDeck);
+            try {
+              const p = curDeck.play();
+              if (p && typeof p.then === 'function') {
+                p.then(() => { pendingUnlock = false; lastErrorCode = ''; lastErrorMessage = ''; })
+                  .catch((err) => {
+                    const c = classifyPlayError(err);
+                    lastErrorCode = c.code;
+                    lastErrorMessage = c.msg;
+                    if (c.code === 'autoplay_blocked') pendingUnlock = true;
+                  });
+              }
+            } catch {}
           } else if (!fadeTimer) {
             safeSetVol(curDeck, targetVol());
           }
           return;
         }
 
-        // 切换到新 BGM 分区：使用另一音轨平滑交叉淡入淡出（优先读取本地 IndexedDB 缓存，无缓存时直接流式播放不双倍耗流量）
+        const seq = ++switchSeq;
+        stopFade();
+
         const startDeck = (playSrc, isCachedBlob) => {
+          if (seq !== switchSeq || isHidden || config.bgmEnabled === false || desiredUrl !== url) return;
           const nextIdx = 1 - activeIdx;
           const nextDeck = decks[nextIdx] || curDeck;
           const outDeck = nextDeck === curDeck ? null : curDeck;
+          clearDeckListeners(nextDeck);
+          clearDeckListeners(outDeck);
+
           activeIdx = nextIdx;
+          activeTrackId = resolvedId;
+          activeUrl = url;
+          deckLoadedUrl[nextIdx] = url;
           currentCached = Boolean(isCachedBlob);
+          lastErrorCode = '';
+          lastErrorMessage = '';
+
+          let fadeStarted = false;
+          const beginCrossfade = () => {
+            if (fadeStarted || seq !== switchSeq || isHidden || config.bgmEnabled === false) return;
+            fadeStarted = true;
+            fadeBoth(nextDeck, outDeck, outDeck && !outDeck.paused ? 880 : 480, true);
+          };
+
+          nextDeck.preload = 'auto';
           nextDeck.src = playSrc;
           try { nextDeck.currentTime = 0; } catch {}
           safeSetVol(nextDeck, outDeck && !outDeck.paused ? 0 : targetVol() * 0.25);
-          safePlay(nextDeck);
-          fadeBoth(nextDeck, outDeck, outDeck && !outDeck.paused ? 880 : 480, true);
+
+          nextDeck.oncanplay = () => {
+            if (seq === switchSeq && !isHidden && config.bgmEnabled !== false) {
+              beginCrossfade();
+            }
+          };
+          nextDeck.onerror = () => {
+            if (seq !== switchSeq) return;
+            const mediaErr = nextDeck.error;
+            const codeNum = mediaErr?.code || 0;
+            lastErrorCode = codeNum === 3 ? 'decode_error' : codeNum === 4 ? 'load_error' : 'load_error';
+            lastErrorMessage = mediaErr?.message || `MediaError(${codeNum}) 加载失败`;
+            if (outDeck && !outDeck.paused) {
+              safeSetVol(outDeck, targetVol());
+            }
+          };
+
+          if (typeof nextDeck.play === 'function') {
+            try {
+              const p = nextDeck.play();
+              if (p && typeof p.then === 'function') {
+                p.then(() => {
+                  if (seq !== switchSeq) return;
+                  pendingUnlock = false;
+                  lastErrorCode = '';
+                  lastErrorMessage = '';
+                  beginCrossfade();
+                }).catch((err) => {
+                  if (seq !== switchSeq) return;
+                  const c = classifyPlayError(err);
+                  if (c.code === 'autoplay_blocked') {
+                    pendingUnlock = true;
+                    lastErrorCode = c.code;
+                    lastErrorMessage = c.msg;
+                    if (outDeck && !outDeck.paused) safePause(outDeck);
+                  } else if (err?.name !== 'AbortError') {
+                    lastErrorCode = c.code;
+                    lastErrorMessage = c.msg;
+                    // 非自动播放限制的加载/解码失败：不中断尚未失败的旧音轨，若没有旧音轨则静默停顿
+                    if (outDeck && !outDeck.paused) {
+                      safeSetVol(outDeck, targetVol());
+                    }
+                  }
+                });
+              } else {
+                pendingUnlock = false;
+                beginCrossfade();
+              }
+            } catch (err) {
+              const c = classifyPlayError(err);
+              lastErrorCode = c.code;
+              lastErrorMessage = c.msg;
+              if (c.code === 'autoplay_blocked') pendingUnlock = true;
+            }
+          }
         };
 
         const syncAudioBlob = assetCache.peek(url, 'audio');
         if (syncAudioBlob) {
-          switchSeq += 1;
           startDeck(syncAudioBlob, true);
           return;
         }
-        if (assetCache.shouldCache(url) && assetCache.isKnownCached(url)) {
-          const seq = ++switchSeq;
+        if (assetCache.shouldCache(url)) {
           assetCache.getCachedAudio(url).then((blobUrl) => {
-            if (seq !== switchSeq || isHidden || config.bgmEnabled === false) return;
+            if (seq !== switchSeq || isHidden || config.bgmEnabled === false || desiredUrl !== url) return;
             startDeck(blobUrl || url, Boolean(blobUrl));
           }).catch(() => {
-            if (seq === switchSeq && !isHidden && config.bgmEnabled !== false) startDeck(url, false);
+            if (seq === switchSeq && !isHidden && config.bgmEnabled !== false && desiredUrl === url) {
+              startDeck(url, false);
+            }
           });
           return;
         }
-        switchSeq += 1;
         startDeck(url, false);
       };
 
@@ -8412,19 +9956,33 @@
 
       const unlock = () => {
         if (!pendingUnlock || isHidden || config.bgmEnabled === false) return;
+        const effId = desiredTrackId || getBgmSlotForRoom(currentRoomId);
+        if (effId && (activeTrackId !== effId || activeUrl !== desiredUrl)) {
+          syncSlot(effId, { forceRestart: true });
+          return;
+        }
         const cur = decks[activeIdx];
         if (cur && cur.src) {
           safeSetVol(cur, targetVol());
-          safePlay(cur);
+          try {
+            const p = cur.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => { pendingUnlock = false; lastErrorCode = ''; lastErrorMessage = ''; }).catch(() => {});
+            } else {
+              pendingUnlock = false;
+            }
+          } catch {}
         }
       };
 
       const pauseForHide = () => {
         isHidden = true;
+        switchSeq += 1;
+        stopFade();
         updateUi();
         const cur = decks[activeIdx];
         const oth = decks[1 - activeIdx];
-        if (oth) { safeSetVol(oth, 0); safePause(oth); }
+        if (oth) { clearDeckListeners(oth); safeSetVol(oth, 0); safePause(oth); }
         if (cur && !cur.paused) {
           fadeBoth(null, cur, 320, true);
         }
@@ -8432,14 +9990,19 @@
 
       const resumeOnOpen = () => {
         isHidden = false;
+        stopFade();
         if (gal.open && gal.isMetaEgg) syncSlot('meta_egg');
+        else if (gal.open && gal.activeBgmTrackId) syncSlot(gal.activeBgmTrackId);
+        else if (gal.open && gal.roomId && ROOM_DEFS[gal.roomId]) syncRoom(gal.roomId);
         else syncRoom(currentRoomId);
       };
 
       const destroy = () => {
+        switchSeq += 1;
         stopFade();
         for (const d of decks) {
           if (!d) continue;
+          clearDeckListeners(d);
           safePause(d);
           try { d.removeAttribute?.('src'); d.src = ''; } catch {}
         }
@@ -8459,16 +10022,32 @@
         resumeOnOpen,
         updateUi,
         destroy,
-        getState: () => ({
-          enabled: config.bgmEnabled !== false,
-          volume: clampNum(config.bgmVolume, 0, 100, 42),
-          slot: currentSlot,
-          url: currentUrl,
-          cached: currentCached,
-          hidden: isHidden,
-          paused: decks[activeIdx] ? Boolean(decks[activeIdx].paused) : true,
-          pendingUnlock,
-        }),
+        getState: () => {
+          const cur = decks[activeIdx];
+          return {
+            enabled: config.bgmEnabled !== false,
+            volume: clampNum(config.bgmVolume, 0, 100, 42),
+            slot: desiredTrackId,
+            trackId: desiredTrackId,
+            desiredTrackId,
+            desiredUrl,
+            targetTrackId: desiredTrackId,
+            targetUrl: desiredUrl,
+            activeTrackId,
+            activeUrl,
+            url: desiredUrl,
+            loadedSrc: cur?.currentSrc || cur?.src || '',
+            currentTime: Number((cur?.currentTime || 0).toFixed(3)),
+            readyState: Number(cur?.readyState || 0),
+            networkState: Number(cur?.networkState || 0),
+            cached: currentCached,
+            hidden: isHidden,
+            paused: cur ? Boolean(cur.paused) : true,
+            pendingUnlock,
+            errorCode: lastErrorCode,
+            errorMessage: lastErrorMessage,
+          };
+        },
       };
     })();
 
@@ -8486,8 +10065,10 @@
       elStars.innerHTML = frags.join('');
     })();
 
-    let currentRoomId = 'living_room';
+    let currentRoomId = (IS_DEV && config?.authorPreview?.roomId && ROOM_DEFS[config.authorPreview.roomId]) ? config.authorPreview.roomId : 'living_room';
     let minimapCollapsed = false;
+    let selectedMinimapFloorId = '';
+    let authorPreviewApplied = false;
     let toastTimer = null;
     let blushTimer = null;
     let metaFxTimer = null;
@@ -8500,10 +10081,12 @@
       sessionId: 0,
       open: false,
       loading: false,
+      historyReadOnly: false,
       charId: '',
       actorKey: '',
       encounterId: '',
       costume: '常服',
+      costumeId: 'normal',
       roomId: '',
       roommateCostumes: {},
       roommateEncounters: {},
@@ -8521,6 +10104,8 @@
       cgActive: false,
       cgKey: '',
       revision: '',
+      sceneBgmTrackId: '',
+      activeBgmTrackId: '',
       frozenCgs: {},
       frozenPortraits: {},
       activeSlots: { left: null, center: null, right: null },
@@ -8579,14 +10164,29 @@
 
     function refreshCalRoomOptions(selectedRoomId) {
       elCalRoom.innerHTML = getUnlockedRoomIds()
-        .map((rid) => `<option value="${rid}"${rid === selectedRoomId ? ' selected' : ''}>${ROOM_DEFS[rid].name}</option>`)
+        .map((rid) => `<option value="${escapeBubbleHtml(rid)}"${rid === selectedRoomId ? ' selected' : ''}>${escapeBubbleHtml(ROOM_DEFS[rid].name)}</option>`)
         .join('');
     }
 
+    function getExitCalibrationKey(roomId, exit) {
+      const rev = ROOM_DEFS[roomId]?.layoutRevision || 1;
+      const eid = exit?.exitId || exit?.to || '';
+      return `${roomId}@v${rev}:${eid}`;
+    }
+
     function getExitPose(roomId, exit) {
-      const saved = config.exitPoses[`${roomId}:${exit.to}`];
+      const newKey = getExitCalibrationKey(roomId, exit);
+      const saved = config.exitPoses[newKey];
       if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) return saved;
-      if (exit.basis === 'bg') return { x: exit.x, y: exit.y };
+      const rev = ROOM_DEFS[roomId]?.layoutRevision || 1;
+      if (rev === 1 && exit?.to) {
+        const sameTargetCount = (ROOM_DEFS[roomId]?.exits || []).filter((e) => e.to === exit.to).length;
+        if (sameTargetCount <= 1) {
+          const legacy = config.exitPoses[`${roomId}:${exit.to}`];
+          if (Number.isFinite(legacy?.x) && Number.isFinite(legacy?.y)) return legacy;
+        }
+      }
+      if (exit?.basis === 'bg') return { x: exit.x, y: exit.y };
       return null;
     }
 
@@ -8781,7 +10381,7 @@
           btn.type = 'button';
           btn.className = `lg-exit${unlocked ? '' : ' locked'}`;
           btn.dataset.dir = ex.dir;
-          const exitKey = `${room.id}:${ex.to}`;
+          const exitKey = getExitCalibrationKey(room.id, ex);
           btn.dataset.exitKey = exitKey;
           const handle = { btn, exit: ex, roomId: room.id, exitKey };
           applyExitPose(handle);
@@ -8796,7 +10396,7 @@
 
           btn.innerHTML = `
             <span class="lg-exit-arrow">${arrowGlyph}</span>
-            <span class="lg-exit-label">${ex.label}${unlocked ? '' : '（待补图）'}</span>
+            <span class="lg-exit-label">${escapeBubbleHtml(ex.label)}${unlocked ? '' : '（待补图）'}</span>
             ${pingCount > 0 ? `<span class="lg-exit-ping" title="前方还有 ${pingCount} 处待互动">${pingCount}</span>` : ''}
           `;
           btn.addEventListener('click', () => {
@@ -8855,10 +10455,10 @@
           btn.innerHTML = `
             <span class="lg-chibi-bubble">${escapeBubbleHtml(bubbleText)}</span>
             <div class="lg-chibi-avatar-wrap">
-              <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${ch.name}" decoding="async" draggable="false" />
+              <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${escapeBubbleHtml(ch.name)}" decoding="async" draggable="false" />
             </div>
             <div class="lg-chibi-shadow"></div>
-            ${IS_DEV ? `<span class="lg-chibi-name">${ch.name} · ${actor.spotLabel}</span>` : ''}
+            ${IS_DEV ? `<span class="lg-chibi-name">${escapeBubbleHtml(ch.name)} · ${escapeBubbleHtml(actor.spotLabel)}</span>` : ''}
           `;
 
           const imgEl = btn.querySelector('.lg-chibi-img');
@@ -8993,17 +10593,25 @@
           setCalibrating(false);
         }
 
-        // 3. 底部小地图导航条（公共空间 / 卧室区分组 + 支持一键收起/展开）
+        // 3. 底部小地图导航条（多楼层自动按楼层分组，默认展开当前楼层，支持公共/卧室分隔）
         elMinimap.innerHTML = '';
         elMinimap.classList.toggle('collapsed', minimapCollapsed);
         const unlockedIds = getUnlockedRoomIds();
+        const curFloorId = ROOM_DEFS[room.id]?.floorId || '1f';
+        if (!selectedMinimapFloorId || !unlockedIds.some((rid) => (ROOM_DEFS[rid]?.floorId || '1f') === selectedMinimapFloorId)) {
+          selectedMinimapFloorId = curFloorId;
+        }
+        const rawFloors = activeRegistry?.floorList?.length
+          ? activeRegistry.floorList
+          : [{ id: '1f', label: '一楼 · 主居区', order: 1 }];
+        const activeFloors = rawFloors.filter((fl) => unlockedIds.some((rid) => (ROOM_DEFS[rid]?.floorId || '1f') === fl.id));
 
         const toggleBtn = doc.createElement('button');
         toggleBtn.type = 'button';
         toggleBtn.className = 'lg-mm-toggle';
         toggleBtn.title = minimapCollapsed ? '展开全部房间导航' : '收起底部房间导航';
         toggleBtn.innerHTML = minimapCollapsed
-          ? `<span class="lg-mm-toggle-star" aria-hidden="true">✦</span><span>${ROOM_DEFS[room.id]?.name || '导航'}</span><span style="opacity:0.75">›</span>`
+          ? `<span class="lg-mm-toggle-star" aria-hidden="true">✦</span><span>${escapeBubbleHtml(ROOM_DEFS[room.id]?.name || '导航')}</span><span style="opacity:0.75">›</span>`
           : `<span class="lg-mm-toggle-star" aria-hidden="true">✦</span><span>收起</span>`;
         toggleBtn.addEventListener('click', () => {
           minimapCollapsed = !minimapCollapsed;
@@ -9012,8 +10620,37 @@
         elMinimap.appendChild(toggleBtn);
 
         if (!minimapCollapsed) {
-          const publicRooms = unlockedIds.filter((rid) => !isBedroomRoomId(rid));
-          const privateRooms = unlockedIds.filter((rid) => isBedroomRoomId(rid));
+          if (activeFloors.length > 1) {
+            const fTabs = doc.createElement('div');
+            fTabs.className = 'lg-mm-floor-tabs';
+            for (const fl of activeFloors) {
+              const fBtn = doc.createElement('button');
+              fBtn.type = 'button';
+              fBtn.className = `lg-mm-floor-btn${fl.id === selectedMinimapFloorId ? ' active' : ''}`;
+              const flPending = actors.filter((a) => !triggered.has(a.actorKey) && (ROOM_DEFS[a.roomId]?.floorId || '1f') === fl.id).length;
+              fBtn.textContent = fl.label;
+              if (flPending > 0) {
+                const dot = doc.createElement('span');
+                dot.className = 'lg-mm-dot';
+                dot.style.background = '#fde68a';
+                dot.style.color = '#fde68a';
+                dot.title = `本层尚有 ${flPending} 处待互动`;
+                fBtn.appendChild(dot);
+              }
+              fBtn.addEventListener('click', () => {
+                selectedMinimapFloorId = fl.id;
+                renderRoom(currentRoomId, false, calibrating);
+              });
+              fTabs.appendChild(fBtn);
+            }
+            elMinimap.appendChild(fTabs);
+          }
+
+          const visibleRoomIds = activeFloors.length > 1
+            ? unlockedIds.filter((rid) => (ROOM_DEFS[rid]?.floorId || '1f') === selectedMinimapFloorId)
+            : unlockedIds;
+          const publicRooms = visibleRoomIds.filter((rid) => !isBedroomRoomId(rid));
+          const privateRooms = visibleRoomIds.filter((rid) => isBedroomRoomId(rid));
           const groups = [publicRooms, privateRooms].filter((g) => g.length > 0);
           groups.forEach((group, gIdx) => {
             if (gIdx > 0) {
@@ -9028,12 +10665,12 @@
               node.className = `lg-mm-node${rid === room.id ? ' active' : ''}`;
               const actorsInRoom = actors.filter((a) => a.roomId === rid);
               const dotsHtml = actorsInRoom
-                .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${CHARACTERS[a.charId].color};color:${CHARACTERS[a.charId].color}" title="${CHARACTERS[a.charId].name}·${a.spotLabel}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
+                .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${escapeBubbleHtml(CHARACTERS[a.charId].color)};color:${escapeBubbleHtml(CHARACTERS[a.charId].color)}" title="${escapeBubbleHtml(CHARACTERS[a.charId].name)}·${escapeBubbleHtml(a.spotLabel)}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
                 .join('')
                 + (rid === 'living_room' && roundInfo.metaEgg?.active && !roundInfo.metaEgg.triggered
                   ? `<span class="lg-mm-dot is-meta-dot" title="客厅信号串线彩蛋"></span>`
                   : '');
-              node.innerHTML = `<span>${ROOM_DEFS[rid].name}</span>${dotsHtml ? `<span class="lg-mm-dots">${dotsHtml}</span>` : ''}`;
+              node.innerHTML = `<span>${escapeBubbleHtml(ROOM_DEFS[rid].name)}</span>${dotsHtml ? `<span class="lg-mm-dots">${dotsHtml}</span>` : ''}`;
               node.addEventListener('click', () => {
                 if (rid !== currentRoomId) renderRoom(rid, true, calibrating);
               });
@@ -9041,12 +10678,19 @@
             });
           });
         }
+
+        updateHistoryBadge();
+      };
+
+      const renderSelectedFloorFirst = () => {
+        selectedMinimapFloorId = ROOM_DEFS[room.id]?.floorId || '1f';
+        applyRender();
       };
 
       if (withTransition) {
         elFade.classList.add('on');
         setTimeout(() => {
-          applyRender();
+          renderSelectedFloorFirst();
           requestAnimationFrame(() => elFade.classList.remove('on'));
         }, 170);
       } else {
@@ -9123,6 +10767,20 @@
       if (effects.light) applyMoodLight(effects.light);
       if (effects.cg) applyEventCg(effects.cg);
       if (effects.fx === 'blush') triggerBlushPulse();
+      if (effects.bgmTrackId) {
+        const bt = String(effects.bgmTrackId).trim();
+        if (bt === 'room' || bt === 'reset' || bt === 'clear') {
+          gal.activeBgmTrackId = '';
+          bgm.syncRoom(gal.roomId || currentRoomId);
+        } else {
+          gal.activeBgmTrackId = bt;
+          bgm.syncSlot(bt);
+        }
+      }
+    }
+
+    function getGalCharMeta(charId) {
+      return CHARACTERS[charId] || (gal.syntheticChar && gal.syntheticChar.id === charId ? gal.syntheticChar : null);
     }
 
     function renderSpriteSlot(slotEl, charId, mood, isSpeaking, fxName = '') {
@@ -9135,7 +10793,12 @@
         slotEl.innerHTML = '';
         return;
       }
-      const ch = CHARACTERS[charId];
+      const ch = getGalCharMeta(charId);
+      if (!ch) {
+        slotEl.className = 'lg-sprite-slot';
+        slotEl.innerHTML = '';
+        return;
+      }
       const rawMood = String(mood || '').trim();
       const normMood = MOOD_ALIASES[rawMood] || MOOD_ALIASES[rawMood.toLowerCase()] || rawMood || '平静';
       const baseCtx = {
@@ -9143,13 +10806,18 @@
         roomId: gal.roomId,
         encounterId: gal.encounterId,
         costume: gal.costume,
+        costumeId: gal.costumeId,
         roommateCostumes: gal.roommateCostumes,
         roommateEncounters: gal.roommateEncounters,
       };
       const ctx = resolveSpeakerCtx(charId, baseCtx);
-      const effCostume = resolveSceneCostume(charId, ctx);
-      const frozenUrl = gal.frozenPortraits?.[`${charId}|${effCostume}|${normMood}`] || '';
-      const src = frozenUrl || getPortraitUrl(charId, normMood, ctx);
+      const effCostumeInfo = resolveSceneCostumeInfo(charId, ctx);
+      const frozenUrl = gal.frozenPortraits?.[`${charId}|${effCostumeInfo.costumeId}|${normMood}`]
+        || gal.frozenPortraits?.[`${charId}|${effCostumeInfo.costumeLabel}|${normMood}`]
+        || '';
+      const chain = getPortraitCandidateUrls(charId, normMood, ctx);
+      const orderedCandidates = frozenUrl ? [frozenUrl, ...chain.filter((u) => u !== frozenUrl)] : chain;
+      const src = orderedCandidates[0] || '';
       const prevChar = slotEl.dataset.charId || '';
       const prevMood = slotEl.dataset.mood || '';
       const prevSpeaking = slotEl.dataset.speaking || '';
@@ -9159,27 +10827,38 @@
       const styleClass = `style-${getEffectivePortraitStyle(charId, ctx)}`;
       const leanClass = fxName === 'lean' ? ' fx-lean' : '';
       slotEl.className = `lg-sprite-slot ${styleClass} visible${isSpeaking ? '' : ' dim'}${leanClass}`;
-      slotEl.style.setProperty('--slot-color', ch.color);
-      slotEl.style.setProperty('--slot-glow', ch.glow);
+      slotEl.style.setProperty('--slot-color', ch.color || '#a78bfa');
+      slotEl.style.setProperty('--slot-glow', ch.glow || 'rgba(167, 139, 250, 0.45)');
 
-      // 复用已有 <img> 直接换 src，配合预加载实现零闪屏原位换脸；单图 404 时平滑回退同衣装平静图
+      if (!src) {
+        slotEl.dataset.src = '';
+        slotEl.dataset.charId = charId;
+        slotEl.dataset.mood = normMood;
+        slotEl.dataset.speaking = isSpeaking ? '1' : '0';
+        slotEl.innerHTML = '';
+        return;
+      }
+
+      // 复用已有 <img> 直接换 src；单图 404 时严格按同一回退链逐级回退
       let img = slotEl.querySelector('img');
       if (!img) {
         img = doc.createElement('img');
-        img.alt = ch.name;
+        img.alt = ch.name || charId;
         img.draggable = false;
         slotEl.innerHTML = '';
         slotEl.appendChild(img);
       }
       if (slotEl.dataset.src !== src) {
         slotEl.dataset.src = src;
-        img.dataset.fallbackTried = '';
+        let candIdx = 0;
+        img.dataset.fallbackIdx = '0';
         img.onerror = () => {
-          if (img.dataset.fallbackTried === '1') return;
-          img.dataset.fallbackTried = '1';
-          const calmFallback = getPortraitUrl(charId, '平静', ctx);
-          if (calmFallback && calmFallback !== src) {
-            applyCachedImg(img, calmFallback, { priority: true });
+          candIdx += 1;
+          if (candIdx < orderedCandidates.length) {
+            img.dataset.fallbackIdx = String(candIdx);
+            applyCachedImg(img, orderedCandidates[candIdx], { priority: true });
+          } else {
+            img.onerror = null;
           }
         };
         applyCachedImg(img, src, { priority: true });
@@ -9256,6 +10935,7 @@
       renderSpriteSlot(elSlotRight, null);
       gal.cgActive = false;
       gal.cgKey = '';
+      gal.activeBgmTrackId = '';
       applyCamera('normal');
       applyMoodLight('evening');
       applyEventCg('clear');
@@ -9316,20 +10996,37 @@
       }
     }
 
+    function normalizeChoiceOption(opt) {
+      if (isPlainObject(opt)) {
+        return { id: String(opt.id || ''), label: String(opt.label || opt.text || opt.id || '') };
+      }
+      return { id: '', label: String(opt || '') };
+    }
+
     function showChoices(options) {
       elChoices.innerHTML = '';
-      options.forEach((opt, choiceIndex) => {
-        const isNsfw = /^(?:\[H\]|♥|❤|💗)/i.test(opt) || /[♥❤💗]/.test(opt);
-        const displayLabel = opt.replace(/^(?:\[H\]|♥|❤|💗)\s*/i, '').trim() || opt;
+      options.forEach((rawOpt, choiceIndex) => {
+        const normOpt = normalizeChoiceOption(rawOpt);
+        const rawLabel = normOpt.label;
+        const isNsfw = /^(?:\[H\]|♥|❤|💗)/i.test(rawLabel) || /[♥❤💗]/.test(rawLabel);
+        const displayLabel = rawLabel.replace(/^(?:\[H\]|♥|❤|💗)\s*/i, '').trim() || rawLabel;
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = `lg-choice-btn${isNsfw ? ' is-nsfw' : ''}`;
+        if (normOpt.id) btn.dataset.choiceId = normOpt.id;
         if (isNsfw) {
-          btn.innerHTML = `<span class="lg-choice-heart" aria-hidden="true">💗</span><span>${displayLabel}</span>`;
+          const heart = doc.createElement('span');
+          heart.className = 'lg-choice-heart';
+          heart.setAttribute('aria-hidden', 'true');
+          heart.textContent = '💗';
+          const lbl = doc.createElement('span');
+          lbl.textContent = displayLabel;
+          btn.appendChild(heart);
+          btn.appendChild(lbl);
         } else {
           btn.textContent = displayLabel;
         }
-        btn.addEventListener('click', () => handleChoiceSelect(opt, choiceIndex));
+        btn.addEventListener('click', () => handleChoiceSelect(normOpt, choiceIndex));
         elChoices.appendChild(btn);
       });
       elChoices.classList.add('open');
@@ -9339,6 +11036,11 @@
 
     function updateDeferButtonUI() {
       if (!btnDeferRest) return;
+      if (gal.historyReadOnly) {
+        btnDeferRest.hidden = true;
+        return;
+      }
+      btnDeferRest.hidden = false;
       const lock = gal.deferredKey ? ensureChatTheaterState().deferredRest?.[gal.deferredKey] : null;
       const locked = Boolean(lock);
       btnDeferRest.classList.toggle('pin-on', locked);
@@ -9358,7 +11060,14 @@
 
     function updateSourceTagUI() {
       if (!elSourceTag) return;
-      if (gal.source === 'deferred') {
+      if (gal.source === 'history') {
+        elSourceTag.className = 'lg-source-tag';
+        const histRoomName = ROOM_DEFS[gal.roomId]?.name || gal.roomId || '';
+        elSourceTag.textContent = `📜 往期回忆 · 第${gal.historyFloorNumber || '?'}楼${histRoomName ? ` · ${histRoomName}` : ''} · ${gal.costume}`;
+      } else if (gal.source === 'deferred_orphan') {
+        elSourceTag.className = 'lg-source-tag is-deferred';
+        elSourceTag.textContent = `📌 留待休息(降级续看) · ${gal.costume}${gal.revision ? ` (${gal.revision})` : ''}`;
+      } else if (gal.source === 'deferred') {
         elSourceTag.className = 'lg-source-tag is-deferred';
         elSourceTag.textContent = `📌 留待休息 · ${gal.costume}${gal.revision ? ` (${gal.revision})` : ''}`;
       } else if (gal.source === 'tail_cache') {
@@ -9513,10 +11222,10 @@
         typeText(step.text, true);
         return;
       }
-      const ch = CHARACTERS[step.charId] || CHARACTERS[gal.charId];
+      const ch = getGalCharMeta(step.charId) || getGalCharMeta(gal.charId) || { id: gal.charId, name: gal.charId, color: '#a78bfa' };
       elSpeaker.textContent = ch.name;
       if (elMood) elMood.textContent = step.mood || '平静';
-      elNameplate.style.setProperty('--speaker-color', ch.color);
+      elNameplate.style.setProperty('--speaker-color', ch.color || '#a78bfa');
       if (!gal.cgActive) updateStageSprites(ch.id, step.mood || '平静', fx.fx || '');
       gal.history.push({ who: `${ch.name} [${step.mood || '平静'}]`, text: step.text });
       elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼';
@@ -9524,7 +11233,7 @@
     }
 
     function finishDeferredOnComplete() {
-      if (!gal.deferredKey) return;
+      if (!gal.deferredKey || gal.historyReadOnly) return;
       const st = ensureChatTheaterState();
       if (st.deferredRest?.[gal.deferredKey]) {
         delete st.deferredRest[gal.deferredKey];
@@ -9550,8 +11259,11 @@
       }
     }
 
-    function resolveCachedOrPresetBranch(choiceText, choiceIndex) {
+    function resolveCachedOrPresetBranch(choiceOptOrText, choiceIndex) {
+      const choiceId = isPlainObject(choiceOptOrText) ? String(choiceOptOrText.id || '') : '';
+      const choiceText = isPlainObject(choiceOptOrText) ? String(choiceOptOrText.label || '') : String(choiceOptOrText || '');
       const branches = gal.branches || {};
+      if (choiceId && Array.isArray(branches[choiceId]) && branches[choiceId].length) return branches[choiceId];
       const byText = branches[choiceText];
       if (Array.isArray(byText) && byText.length) return byText;
       const byIndex = branches[String(choiceIndex + 1)];
@@ -9571,15 +11283,17 @@
       );
     }
 
-    function handleChoiceSelect(choiceText, choiceIndex = 0) {
+    function handleChoiceSelect(choiceOptOrText, choiceIndex = 0) {
+      const choiceLabel = isPlainObject(choiceOptOrText) ? (choiceOptOrText.label || choiceOptOrText.id || '') : String(choiceOptOrText || '');
       elChoices.classList.remove('open');
-      gal.history.push({ who: '你（选择）', text: choiceText });
-      const nextSteps = resolveCachedOrPresetBranch(choiceText, choiceIndex);
+      gal.history.push({ who: '你（选择）', text: choiceLabel });
+      const nextSteps = resolveCachedOrPresetBranch(choiceOptOrText, choiceIndex);
       const sceneCtx = {
         charId: gal.charId,
         roomId: gal.roomId,
         encounterId: gal.encounterId,
         costume: gal.costume,
+        costumeId: gal.costumeId,
         roommateCostumes: gal.roommateCostumes,
         roommateEncounters: gal.roommateEncounters,
       };
@@ -9589,26 +11303,44 @@
       renderStep(gal.steps[gal.index]);
     }
 
-    function startGalgame(charId, roomId, actorKey = '', encounterId = '', costumeOverride = '') {
-      const ch = CHARACTERS[charId];
+    function startGalgame(charId, roomId, actorKey = '', encounterId = '', costumeOverride = '', opts = {}) {
+      const ch = CHARACTERS[charId] || opts.syntheticChar;
       if (!ch) return;
       resetGalgameStage();
+      gal.syntheticChar = opts.syntheticChar || null;
+      gal.historyReadOnly = Boolean(opts.historyReadOnly);
+      gal.historyFloorNumber = opts.historyFloorNumber || 0;
       const roundInfo = getRoundInfo();
       const { placements, triggered } = roundInfo;
       const activeActorsHere = getActiveActors(placements).filter((a) => a.roomId === roomId);
       const roommates = [...new Set(activeActorsHere.map((a) => a.charId))];
       const roommateCostumes = {};
       const roommateEncounters = {};
-      for (const a of activeActorsHere) {
-        roommateCostumes[a.charId] = a.costume || resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId });
-        roommateEncounters[a.charId] = a.encounterId || '';
+      if (opts.historyReadOnly && Array.isArray(opts.historyFloorEntry?.scenes)) {
+        for (const hs of opts.historyFloorEntry.scenes) {
+          if (!hs || !hs.charId || hs.roomId !== roomId) continue;
+          const hc = resolveSceneCostumeInfo(hs.charId, {
+            roomId,
+            encounterId: hs.encounterId || '',
+            costumeId: hs.costumeId || '',
+            costume: hs.costume || '',
+          });
+          roommateCostumes[hs.charId] = hc.costumeLabel;
+          roommateEncounters[hs.charId] = hs.encounterId || '';
+        }
+      } else {
+        for (const a of activeActorsHere) {
+          roommateCostumes[a.charId] = a.costume || resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId });
+          roommateEncounters[a.charId] = a.encounterId || '';
+        }
       }
 
       const st = ensureChatTheaterState();
-      const lockKey = getLockKey(charId, actorKey);
-      const deferred = getDeferredLock(charId, actorKey);
-      const expectedCostume = resolveSceneCostume(charId, { roomId, encounterId, costume: costumeOverride });
-      const cachedScene = !deferred ? st.scenes?.[charId] : null;
+      const lockKey = opts.historyReadOnly ? '' : (opts.explicitLockKey || getLockKey(charId, actorKey));
+      const deferred = opts.historyReadOnly ? null : (opts.explicitDeferred || getDeferredLock(charId, actorKey));
+      const cInfoExpected = resolveSceneCostumeInfo(charId, { roomId, encounterId, costume: costumeOverride });
+      const expectedCostume = cInfoExpected.costumeLabel;
+      const cachedScene = !deferred && !opts.historyReadOnly && !opts.forcedPresetScene ? st.scenes?.[charId] : null;
       const canUseCachedScene = isCachedSceneCompatible(cachedScene, {
         chatKey: st.chatKey,
         floorKey: st.lastFloorKey,
@@ -9616,15 +11348,18 @@
         roomId,
         encounterId,
         costume: expectedCostume,
+        costumeId: cInfoExpected.costumeId,
       });
 
       let resolvedSteps = [];
       let resolvedBranches = {};
       let resolvedCostume = expectedCostume;
+      let resolvedCostumeId = cInfoExpected.costumeId;
       let resolvedSource = 'preset';
       let resolvedRevision = activeRegistry?.revisions?.sfw || 'builtin';
       let resolvedFrozenCgs = {};
       let resolvedFrozenPortraits = {};
+      let sceneBgmTrackId = '';
       let resumeIdx = 0;
 
       const sanitizeStepCgs = (stepList, frozenCgsMap = null) => (Array.isArray(stepList) ? stepList : []).map((s) => {
@@ -9635,45 +11370,82 @@
         return { ...s, effects: { ...s.effects, cg: '' } };
       });
 
-      const remotePreset = !deferred && !canUseCachedScene
+      const remotePreset = opts.forcedPresetScene || (!deferred && !canUseCachedScene && !opts.historyReadOnly
         ? activeRegistry?.findPresetScene?.({
             charId,
             roomId,
             encounterId,
             costume: expectedCostume,
+            costumeId: cInfoExpected.costumeId,
             userInside: detectUserInTeahouse().inside,
           })
-        : null;
+        : null);
 
-      if (deferred && Array.isArray(deferred.steps) && deferred.steps.length && deferred.charId === charId) {
-        resolvedCostume = resolveSceneCostume(charId, {
+      if (opts.historyScene && Array.isArray(opts.historyScene.steps) && opts.historyScene.steps.length) {
+        const hInfo = resolveSceneCostumeInfo(charId, {
+          roomId: opts.historyScene.roomId || roomId,
+          encounterId: opts.historyScene.encounterId || encounterId,
+          costumeId: opts.historyScene.costumeId || '',
+          costume: opts.historyScene.costume || expectedCostume,
+        });
+        resolvedCostume = hInfo.costumeLabel;
+        resolvedCostumeId = hInfo.costumeId;
+        sceneBgmTrackId = opts.historyScene.bgmTrackId || '';
+        resolvedSteps = sanitizeStepCgs(opts.historyScene.steps);
+        resolvedBranches = {};
+        for (const [bk, bSteps] of Object.entries(opts.historyScene.branches || {})) {
+          resolvedBranches[bk] = sanitizeStepCgs(bSteps);
+        }
+        resolvedSource = 'history';
+      } else if (deferred && Array.isArray(deferred.steps) && deferred.steps.length && deferred.charId === charId) {
+        const dInfo = resolveSceneCostumeInfo(charId, {
           roomId: deferred.roomId || roomId,
           encounterId: deferred.encounterId || encounterId,
+          costumeId: deferred.costumeId || '',
           costume: deferred.costume || costumeOverride,
         });
+        resolvedCostume = dInfo.costumeLabel;
+        resolvedCostumeId = dInfo.costumeId;
         resolvedFrozenCgs = isPlainObject(deferred.frozenCgs) ? { ...deferred.frozenCgs } : {};
         resolvedFrozenPortraits = isPlainObject(deferred.frozenPortraits) ? { ...deferred.frozenPortraits } : {};
+        // 若 DLC 关闭则清理冻结清单中的裸体/DLC CG
+        if (!isDlcAllowed()) {
+          for (const fk of Object.keys(resolvedFrozenCgs)) {
+            if (resolvedFrozenCgs[fk]?.repo === 'dlc') delete resolvedFrozenCgs[fk];
+          }
+          for (const pk of Object.keys(resolvedFrozenPortraits)) {
+            if (pk.includes('|裸体|') || pk.includes('|nude|')) delete resolvedFrozenPortraits[pk];
+          }
+        }
         resolvedRevision = deferred.revision || resolvedRevision;
+        sceneBgmTrackId = deferred.frozenTrack || '';
         resolvedSteps = sanitizeStepCgs(deferred.steps, resolvedFrozenCgs);
         resolvedBranches = deferred.branches || {};
-        resolvedSource = 'deferred';
+        resolvedSource = opts.syntheticChar ? 'deferred_orphan' : 'deferred';
         resumeIdx = Number.isFinite(deferred.resumeIndex) ? Math.max(0, Math.min(deferred.resumeIndex, resolvedSteps.length - 1)) : 0;
       } else if (canUseCachedScene) {
-        resolvedCostume = resolveSceneCostume(charId, {
+        const cInfo = resolveSceneCostumeInfo(charId, {
           roomId,
           encounterId,
+          costumeId: cachedScene.costumeId || '',
           costume: cachedScene.costume || expectedCostume,
         });
+        resolvedCostume = cInfo.costumeLabel;
+        resolvedCostumeId = cInfo.costumeId;
         resolvedSteps = sanitizeStepCgs(cachedScene.steps);
         resolvedBranches = cachedScene.branches || {};
         resolvedSource = 'tail_cache';
       } else if (remotePreset) {
-        resolvedCostume = resolveSceneCostume(charId, {
+        const pInfo = resolveSceneCostumeInfo(charId, {
           roomId,
           encounterId,
+          costumeId: remotePreset.costumeId || '',
           costume: remotePreset.costume || expectedCostume,
         });
+        resolvedCostume = pInfo.costumeLabel;
+        resolvedCostumeId = pInfo.costumeId;
         resolvedRevision = remotePreset.revision || resolvedRevision;
+        sceneBgmTrackId = remotePreset.bgmTrackId || '';
         resolvedSteps = sanitizeStepCgs(remotePreset.steps);
         resolvedBranches = {};
         for (const [bk, bSteps] of Object.entries(remotePreset.branches || {})) {
@@ -9696,6 +11468,7 @@
         roomId,
         encounterId: encounterId || '',
         costume: resolvedCostume,
+        costumeId: resolvedCostumeId,
         roommateCostumes,
         roommateEncounters,
       };
@@ -9704,10 +11477,10 @@
           if (!s) continue;
           if (s.type === 'line' && s.charId) {
             const sCtx = resolveSpeakerCtx(s.charId, sceneCtx);
-            const effC = resolveSceneCostume(s.charId, sCtx);
+            const effInfo = resolveSceneCostumeInfo(s.charId, sCtx);
             const rawM = String(s.mood || '平静').trim();
             const normM = MOOD_ALIASES[rawM] || MOOD_ALIASES[rawM.toLowerCase()] || rawM || '平静';
-            const pk = `${s.charId}|${effC}|${normM}`;
+            const pk = `${s.charId}|${effInfo.costumeId}|${normM}`;
             if (!resolvedFrozenPortraits[pk]) {
               const u = getPortraitUrl(s.charId, normM, sCtx);
               if (u) resolvedFrozenPortraits[pk] = u;
@@ -9728,12 +11501,15 @@
       gal.open = true;
       gal.loading = false;
       gal.isMetaEgg = false;
-      gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(gal.actorKey));
+      gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(actorKey || charId));
       gal.charId = charId;
       gal.actorKey = actorKey || charId;
       gal.encounterId = encounterId || '';
       gal.costume = resolvedCostume;
+      gal.costumeId = resolvedCostumeId;
       gal.roomId = roomId;
+      gal.sceneBgmTrackId = sceneBgmTrackId || '';
+      gal.activeBgmTrackId = sceneBgmTrackId || '';
       gal.roommateCostumes = roommateCostumes;
       gal.roommateEncounters = roommateEncounters;
       gal.source = resolvedSource;
@@ -9754,6 +11530,7 @@
         roomId,
         encounterId: gal.encounterId,
         costume: gal.costume,
+        costumeId: gal.costumeId,
         source: resolvedSource,
         revision: resolvedRevision,
         stepCount: resolvedSteps.length,
@@ -9763,6 +11540,12 @@
 
       // 只预载这段戏实际会用到的半身差分与 CG
       preloadImages(collectSceneAssetUrls(resolvedSteps, sceneCtx, resolvedBranches));
+
+      const targetStageRoom = ROOM_DEFS[roomId] || null;
+      if (targetStageRoom) {
+        elStage.dataset.room = targetStageRoom.id;
+        paintRoomBackground(targetStageRoom);
+      }
 
       elStage.classList.add('is-gal');
       elPanHint?.classList.remove('show');
@@ -9774,11 +11557,14 @@
       elGal.classList.remove('ui-hidden');
       elGal.classList.add('open');
 
+      if (sceneBgmTrackId) bgm.syncSlot(sceneBgmTrackId);
+      else if (targetStageRoom) bgm.syncRoom(targetStageRoom.id);
+
       updateSourceTagUI();
       updateDeferButtonUI();
       updateMemoryButtonUI();
 
-      if (!deferred) {
+      if (!deferred && !opts.historyReadOnly) {
         triggered.add(gal.actorKey);
       }
       renderStep(gal.steps[gal.index]);
@@ -9888,6 +11674,11 @@
       gal.open = false;
       gal.loading = false;
       gal.isMetaEgg = false;
+      gal.historyReadOnly = false;
+      gal.historyFloorNumber = 0;
+      gal.syntheticChar = null;
+      gal.sceneBgmTrackId = '';
+      gal.activeBgmTrackId = '';
       restoreMetaHostTitle();
       resetGalgameStage();
       elStage.classList.remove('is-gal');
@@ -9904,7 +11695,8 @@
           showToast(`已切换至内容版本 ${runtimeContentState.sfwRevision}`);
         }
       }
-      renderRoom(currentRoomId, false);
+      renderRoom(ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room', false);
+      bgm.syncRoom(ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room');
     }
 
     // 探索大图按住拖动 + 双指缩放 + 滚轮缩放（自动区分拖拽与轻触点击）
@@ -10115,7 +11907,7 @@
       if (calHandles.get(selectedCalKey)?.exit) {
         const entries = Object.values(ROOM_DEFS).flatMap((room) => room.exits.map((exit) => {
           const pose = getExitPose(room.id, exit);
-          return [ `${room.id}:${exit.to}`, { x: pose?.x ?? exit.x, y: pose?.y ?? exit.y, ...(pose ? {} : { basis: 'viewport' }) } ];
+          return [ getExitCalibrationKey(room.id, exit), { x: pose?.x ?? exit.x, y: pose?.y ?? exit.y, ...(pose ? {} : { basis: 'viewport' }) } ];
         }));
         const summary = JSON.stringify(Object.fromEntries(entries), null, 2);
         try {
@@ -10175,6 +11967,10 @@
       resetGalgameStage();
       gal.index = 0;
       gal.history = [];
+      gal.activeBgmTrackId = gal.sceneBgmTrackId || '';
+      if (gal.isMetaEgg) bgm.syncSlot('meta_egg');
+      else if (gal.sceneBgmTrackId) bgm.syncSlot(gal.sceneBgmTrackId);
+      else if (gal.roomId && ROOM_DEFS[gal.roomId]) bgm.syncRoom(gal.roomId);
       updateSourceTagUI();
       updateDeferButtonUI();
       renderStep(gal.steps[0]);
@@ -10184,6 +11980,10 @@
     if (btnDeferRest) {
       btnDeferRest.addEventListener('click', () => {
         setGalMenuOpen(false);
+        if (gal.historyReadOnly) {
+          showToast('往期回忆模式为只读回放，不修改当前「留待休息」状态');
+          return;
+        }
         if (gal.isMetaEgg) {
           showToast('信号串线彩蛋无法锁定「留待休息」，听完就好啦~');
           return;
@@ -10203,13 +12003,17 @@
         }
         const actorNow = getActiveActors(getRoundInfo().placements).find((a) => a.actorKey === gal.actorKey || a.charId === gal.charId);
         const pose = gal.encounterId ? getEncounterPose(gal.encounterId) : null;
+        const chMeta = getGalCharMeta(gal.charId);
         st.deferredRest[lockKey] = {
           lockKey,
           charId: gal.charId,
+          charName: chMeta?.name || gal.charId,
           actorKey: gal.actorKey,
           encounterId: gal.encounterId,
           roomId: gal.roomId,
+          roomName: ROOM_DEFS[gal.roomId]?.name || gal.roomId,
           costume: gal.costume,
+          costumeId: gal.costumeId || 'normal',
           x: actorNow?.x ?? pose?.x ?? 50,
           y: actorNow?.y ?? pose?.y ?? 80,
           scale: actorNow?.scale ?? pose?.scale ?? 1,
@@ -10222,6 +12026,7 @@
           revision: gal.revision || activeRegistry?.revisions?.sfw || 'builtin',
           frozenCgs: gal.frozenCgs || {},
           frozenPortraits: gal.frozenPortraits || {},
+          frozenTrack: bgm.getState()?.desiredTrackId || getBgmSlotForRoom(gal.roomId),
           resumeIndex: Math.max(0, gal.index),
           lockedAt: Date.now(),
           floorKey: getRoundInfo().seed,
@@ -10262,13 +12067,240 @@
       }
     });
 
+    // 往期小剧场弹窗（最近 5 层历史小剧场只读回放 + 孤立「留待休息」降级续看）
+    const modalHistory = $('modal-history');
+    const elHistoryList = $('history-floor-list');
+
+    function getOrphanedDeferredLocks() {
+      const st = ensureChatTheaterState();
+      const out = [];
+      for (const [lk, lock] of Object.entries(st.deferredRest || {})) {
+        if (!lock || !Array.isArray(lock.steps) || !lock.steps.length) continue;
+        const missingChar = !CHARACTERS[lock.charId];
+        const missingRoom = !ROOM_DEFS[lock.roomId] || !isRoomUnlocked(lock.roomId);
+        if (missingChar || missingRoom) {
+          out.push({ lockKey: lk, lock });
+        }
+      }
+      return out;
+    }
+
+    function updateHistoryBadge() {
+      if (!btnFloorHistory) return;
+      const st = ensureChatTheaterState();
+      const floorCount = Array.isArray(st.floorHistory) ? st.floorHistory.length : 0;
+      const orphanCount = getOrphanedDeferredLocks().length;
+      btnFloorHistory.classList.toggle('has-items', floorCount > 0);
+      btnFloorHistory.classList.toggle('has-orphan', orphanCount > 0);
+      if (orphanCount > 0) {
+        btnFloorHistory.textContent = floorCount > 0 ? `往期 ${floorCount} · 📌${orphanCount}` : `往期 · 📌${orphanCount}`;
+        btnFloorHistory.title = `查看最近 5 层历史小剧场；另有 ${orphanCount} 段留待休息可在当前版本降级续看`;
+      } else {
+        btnFloorHistory.textContent = floorCount > 0 ? `往期 ${floorCount}` : '往期';
+        btnFloorHistory.title = '查看最近 5 层历史小剧场';
+      }
+    }
+
+    function startOrphanedDeferredGalgame(lockKey) {
+      const st = ensureChatTheaterState();
+      const lock = st.deferredRest?.[lockKey];
+      if (!lock) return;
+      modalHistory?.classList.remove('open');
+      const syntheticChar = CHARACTERS[lock.charId] ? null : {
+        id: lock.charId,
+        name: lock.charName || lock.charId,
+        color: '#a78bfa',
+        glow: 'rgba(167, 139, 250, 0.45)',
+        portraits: {},
+      };
+      startGalgame(lock.charId, lock.roomId || currentRoomId, lock.actorKey || lock.charId, lock.encounterId || '', lock.costumeId || lock.costume || 'normal', {
+        explicitLockKey: lockKey,
+        explicitDeferred: lock,
+        syntheticChar,
+      });
+    }
+
+    function startHistoryFloorScene(sceneItem, floorEntry) {
+      if (!sceneItem || !Array.isArray(sceneItem.steps) || !sceneItem.steps.length) return;
+      if ((sceneItem.costumeId === 'nude' || sceneItem.costume === '裸体') && !isDlcAllowed()) {
+        showToast('需在设置中开启 NSFW 扩展素材库后方可回放该段剧情');
+        return;
+      }
+      modalHistory?.classList.remove('open');
+      const syntheticChar = CHARACTERS[sceneItem.charId] ? null : {
+        id: sceneItem.charId,
+        name: sceneItem.charName || sceneItem.charId,
+        color: sceneItem.charColor || '#a78bfa',
+        glow: 'rgba(167, 139, 250, 0.45)',
+        portraits: {},
+      };
+      startGalgame(
+        sceneItem.charId,
+        ROOM_DEFS[sceneItem.roomId] ? sceneItem.roomId : currentRoomId,
+        sceneItem.charId,
+        sceneItem.encounterId || '',
+        sceneItem.costumeId || sceneItem.costume || 'normal',
+        {
+          historyReadOnly: true,
+          historyFloorNumber: floorEntry?.floorNumber || 1,
+          historyScene: sceneItem,
+          historyFloorEntry: floorEntry || null,
+          syntheticChar,
+        },
+      );
+    }
+
+    function startHistoryMetaEggScene(metaScene, floorEntry) {
+      if (!metaScene || !Array.isArray(metaScene.steps) || !metaScene.steps.length) return;
+      modalHistory?.classList.remove('open');
+      resetGalgameStage();
+      gal.open = true;
+      gal.loading = false;
+      gal.isMetaEgg = true;
+      gal.historyReadOnly = true;
+      gal.historyFloorNumber = floorEntry?.floorNumber || 1;
+      gal.charId = '';
+      gal.actorKey = '__meta_egg__';
+      gal.encounterId = '';
+      gal.costume = '串线彩蛋';
+      gal.costumeId = 'normal';
+      gal.roomId = 'living_room';
+      gal.sceneBgmTrackId = 'meta_egg';
+      gal.activeBgmTrackId = 'meta_egg';
+      gal.source = 'history';
+      gal.deferredKey = '';
+      gal.steps = metaScene.steps;
+      gal.branches = {};
+      gal.index = 0;
+      gal.history = [];
+      if (ROOM_DEFS.living_room) {
+        elStage.dataset.room = 'living_room';
+        paintRoomBackground(ROOM_DEFS.living_room);
+      }
+      elStage.classList.add('is-gal');
+      elPanHint?.classList.remove('show');
+      updateStageCanvasSize(true);
+      elBg.classList.add('gal-dim');
+      elHotspots.style.display = 'none';
+      elMinimap.style.display = 'none';
+      $('lg-topbar').style.display = 'none';
+      elGal.classList.remove('ui-hidden');
+      elGal.classList.add('open');
+      bgm.syncSlot('meta_egg');
+      updateSourceTagUI();
+      updateDeferButtonUI();
+      updateMemoryButtonUI();
+      preloadImages(META_EGG_CANDIDATES.flatMap((c) => [resolveMetaCandidateSprite(c, 0), resolveMetaCandidateSprite(c, 1)]));
+      renderStep(gal.steps[0]);
+    }
+
+    function renderHistoryModal() {
+      if (!elHistoryList) return;
+      elHistoryList.innerHTML = '';
+      const st = ensureChatTheaterState();
+      const orphans = getOrphanedDeferredLocks();
+      for (const { lockKey, lock } of orphans) {
+        const box = doc.createElement('div');
+        box.className = 'lg-history-floor is-orphan';
+        const hd = doc.createElement('div');
+        hd.className = 'lg-history-floor-hd';
+        const title = doc.createElement('span');
+        title.textContent = `📌 留待休息 · 版本切换降级续看（${lock.revision || '历史版本'}）`;
+        hd.appendChild(title);
+        const cards = doc.createElement('div');
+        cards.className = 'lg-history-cards';
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lg-history-card';
+        btn.textContent = `${lock.charName || lock.charId} · ${lock.roomName || lock.roomId || '未知房间'}（续看）`;
+        btn.addEventListener('click', () => startOrphanedDeferredGalgame(lockKey));
+        cards.appendChild(btn);
+        box.appendChild(hd);
+        box.appendChild(cards);
+        elHistoryList.appendChild(box);
+      }
+
+      const list = sanitizeFloorHistoryList(st.floorHistory);
+      if (!list.length && !orphans.length) {
+        const empty = doc.createElement('div');
+        empty.className = 'lg-log-item';
+        empty.textContent = '最近 5 层暂未检测到带小剧场尾块的 AI 回复（生成新回复或开启往期聊天后自动收录）。';
+        elHistoryList.appendChild(empty);
+        return;
+      }
+
+      for (const entry of list) {
+        const box = doc.createElement('div');
+        box.className = 'lg-history-floor';
+        const hd = doc.createElement('div');
+        hd.className = 'lg-history-floor-hd';
+        const left = doc.createElement('span');
+        left.textContent = `第 ${entry.floorNumber} 楼${entry.swipeId > 0 ? ` · Swipe #${entry.swipeId + 1}` : ''}`;
+        const right = doc.createElement('span');
+        right.style.cssText = 'font-size:11px;color:rgba(216,180,254,0.7);font-weight:500;';
+        right.textContent = entry.scenes.length ? `${entry.scenes.length} 段小剧场` : '信号串线';
+        hd.appendChild(left);
+        hd.appendChild(right);
+        box.appendChild(hd);
+
+        if (entry.previewText) {
+          const snip = doc.createElement('div');
+          snip.className = 'lg-history-snippet';
+          snip.textContent = entry.previewText;
+          box.appendChild(snip);
+        }
+
+        const cards = doc.createElement('div');
+        cards.className = 'lg-history-cards';
+        for (const sc of entry.scenes) {
+          const dlcBlocked = (sc.costumeId === 'nude' || sc.costume === '裸体') && !isDlcAllowed();
+          const cBtn = doc.createElement('button');
+          cBtn.type = 'button';
+          cBtn.className = 'lg-history-card';
+          const color = CHARACTERS[sc.charId]?.color || sc.charColor || '#a78bfa';
+          cBtn.style.setProperty('--card-accent', color);
+          const dot = doc.createElement('span');
+          dot.className = 'lg-history-dot';
+          dot.style.background = color;
+          const lbl = doc.createElement('span');
+          const cName = CHARACTERS[sc.charId]?.name || sc.charName || sc.charId;
+          const rName = ROOM_DEFS[sc.roomId]?.name || sc.roomName || sc.roomId || '';
+          lbl.textContent = dlcBlocked
+            ? `${cName} · ${rName}（需开启 DLC）`
+            : `${cName} · ${rName}${sc.bubble ? ` · ${sc.bubble}` : ''}`;
+          if (dlcBlocked) cBtn.disabled = true;
+          cBtn.appendChild(dot);
+          cBtn.appendChild(lbl);
+          cBtn.addEventListener('click', () => startHistoryFloorScene(sc, entry));
+          cards.appendChild(cBtn);
+        }
+        if (entry.metaScene) {
+          const mBtn = doc.createElement('button');
+          mBtn.type = 'button';
+          mBtn.className = 'lg-history-card';
+          mBtn.textContent = '✦ 信号串线彩蛋（回放）';
+          mBtn.addEventListener('click', () => startHistoryMetaEggScene(entry.metaScene, entry));
+          cards.appendChild(mBtn);
+        }
+        box.appendChild(cards);
+        elHistoryList.appendChild(box);
+      }
+    }
+
+    btnFloorHistory?.addEventListener('click', () => {
+      renderHistoryModal();
+      modalHistory?.classList.add('open');
+    });
+    $('btn-close-history')?.addEventListener('click', () => modalHistory?.classList.remove('open'));
+    modalHistory?.addEventListener('click', (e) => { if (e.target === modalHistory) modalHistory.classList.remove('open'); });
+
     // LOG 弹窗
     const modalLog = $('modal-log');
     $('btn-log').addEventListener('click', () => {
       setGalMenuOpen(false);
       const list = $('log-list');
       list.innerHTML = gal.history.length
-        ? gal.history.map((h) => `<div class="lg-log-item"><div class="lg-log-who">${h.who}</div><div class="lg-log-text">${h.text}</div></div>`).join('')
+        ? gal.history.map((h) => `<div class="lg-log-item"><div class="lg-log-who">${escapeBubbleHtml(h.who)}</div><div class="lg-log-text">${escapeBubbleHtml(h.text)}</div></div>`).join('')
         : '<div class="lg-log-item">暂无对话记录</div>';
       modalLog.classList.add('open');
     });
@@ -10314,8 +12346,9 @@
         if (enc?.src) urls.add(enc.src);
       }
       for (const cid of getAllCharIds()) {
-        const costumes = isDlcAllowed() ? COSTUME_LIST : ['常服', '睡衣'];
-        for (const costume of costumes) {
+        const cmap = activeRegistry?.costumesByChar?.[cid];
+        const costumeKeys = cmap ? Object.keys(cmap) : (isDlcAllowed() ? COSTUME_LIST : ['常服', '睡衣']);
+        for (const costume of costumeKeys) {
           const map = getStageCostumeMap(cid, costume);
           if (!map) continue;
           for (const item of Object.values(map)) {
@@ -10354,8 +12387,9 @@
         saveConfig(config);
       }
 
+      const trackKeys = Object.keys(activeRegistry?.bgmTracks || BGM_SLOT_META);
       const urls = kind === 'audio'
-        ? Object.keys(BGM_SLOT_META).map((slot) => resolveBgmUrl(slot)).filter(Boolean)
+        ? trackKeys.map((slot) => resolveBgmUrl(slot)).filter(Boolean)
         : collectPrecacheImageUrls();
       if (!urls.length) {
         showToast('暂无可缓存的素材');
@@ -10413,36 +12447,69 @@
       showToast(stopped ? '已停止缓存' : `缓存完成：新增 ${downloaded} 项`);
     }
 
+    function populateRevisionSelect(selEl, curPin, revisions) {
+      if (!selEl) return;
+      selEl.innerHTML = '';
+      const autoOpt = doc.createElement('option');
+      autoOpt.value = '';
+      autoOpt.textContent = '跟随最新（自动）';
+      selEl.appendChild(autoOpt);
+      let matched = !curPin;
+      for (const item of revisions || []) {
+        if (!item?.revision) continue;
+        if (item.revision === curPin) matched = true;
+        const opt = doc.createElement('option');
+        opt.value = item.revision;
+        const apiWarn = item.minEngineApi > ENGINE_API ? ` [需 API≥${item.minEngineApi}]` : '';
+        opt.textContent = `${item.label || item.revision}${apiWarn}`;
+        selEl.appendChild(opt);
+      }
+      if (curPin && !matched) {
+        const customOpt = doc.createElement('option');
+        customOpt.value = curPin;
+        customOpt.textContent = `手动指定：${curPin}`;
+        selEl.appendChild(customOpt);
+      }
+      selEl.value = curPin || '';
+    }
+
     function updateContentStatusUI() {
       const infoEl = $('cfg-content-info');
+      const dlcInfoEl = $('cfg-dlc-content-info');
       const selEl = $('cfg-contentRevisionSelect');
       const inpEl = $('cfg-contentRevision');
-      const srcLabel = { builtin: '内置', snapshot: '本地快照', remote: '远端最新', pinned: '已指定版本' };
+      const dlcSelEl = $('cfg-dlcContentRevisionSelect');
+      const dlcInpEl = $('cfg-dlcContentRevision');
+      const dlcWrapEl = $('cfg-dlc-revision-wrap');
+      const srcLabel = { builtin: '内置', snapshot: '本地快照', remote: '远端最新', pinned: '已指定版本', disabled: '已关闭', error: '异常' };
       const rev = runtimeContentState.sfwRevision || 'builtin';
+      const reqRev = runtimeContentState.requestedSfwRevision || config.contentRevision || 'auto';
       const srcTxt = srcLabel[runtimeContentState.sfwSource] || runtimeContentState.sfwSource;
+      const chTxt = runtimeContentState.sfwChannelUsed && runtimeContentState.sfwChannelUsed !== 'none' ? runtimeContentState.sfwChannelUsed : '';
       const pendingTxt = runtimeContentState.pendingSfwRevision ? `｜待切换 ${runtimeContentState.pendingSfwRevision}` : '';
-      const errTxt = runtimeContentState.sfwError ? `｜提示：${runtimeContentState.sfwError}` : '';
+      const errTxt = runtimeContentState.sfwError ? `｜错误：${runtimeContentState.sfwError}` : '';
       const charCount = getAllCharIds().length;
+      const floorCount = activeRegistry?.floorList?.length || 1;
       if (infoEl) {
-        infoEl.textContent = `内容热更：${rev}（${srcTxt}｜角色 ${charCount} 人｜API v${ENGINE_API}）${pendingTxt}${errTxt}`;
+        infoEl.textContent = `主库热更：请求 ${reqRev} → 生效 ${rev}（${srcTxt}${chTxt ? `/${chTxt}` : ''}｜角色 ${charCount} 人｜${floorCount}层｜API v${ENGINE_API}）${pendingTxt}${errTxt}`;
+      }
+      if (dlcInfoEl) {
+        if (!isDlcAllowed()) {
+          dlcInfoEl.textContent = 'DLC 热更：已关闭';
+        } else {
+          const dRev = runtimeContentState.dlcRevision || 'builtin';
+          const dReq = runtimeContentState.requestedDlcRevision || config.dlcContentRevision || 'auto';
+          const dSrc = srcLabel[runtimeContentState.dlcSource] || runtimeContentState.dlcSource;
+          const dPend = runtimeContentState.pendingDlcRevision ? `｜待切换 ${runtimeContentState.pendingDlcRevision}` : '';
+          const dErr = runtimeContentState.dlcError ? `｜错误：${runtimeContentState.dlcError}` : '';
+          dlcInfoEl.textContent = `DLC 热更：请求 ${dReq} → 生效 ${dRev}（${dSrc}）${dPend}${dErr}`;
+        }
       }
       if (inpEl) inpEl.value = config.contentRevision || '';
-      if (selEl) {
-        const curPin = config.contentRevision || '';
-        const list = runtimeContentState.sfwRevisions || [];
-        const opts = ['<option value="">跟随最新（自动）</option>'];
-        let matched = !curPin;
-        for (const item of list) {
-          if (item.revision === curPin) matched = true;
-          const apiWarn = item.minEngineApi > ENGINE_API ? ` [需 API≥${item.minEngineApi}]` : '';
-          opts.push(`<option value="${item.revision}"${item.revision === curPin ? ' selected' : ''}>${item.label || item.revision}${apiWarn}</option>`);
-        }
-        if (curPin && !matched) {
-          opts.push(`<option value="${curPin}" selected>手动指定：${curPin}</option>`);
-        }
-        selEl.innerHTML = opts.join('');
-        selEl.value = curPin;
-      }
+      populateRevisionSelect(selEl, config.contentRevision || '', runtimeContentState.sfwRevisions || []);
+      if (dlcWrapEl) dlcWrapEl.hidden = !Boolean($('cfg-enableDlc') ? $('cfg-enableDlc').checked : config.enableDlc);
+      if (dlcInpEl) dlcInpEl.value = config.dlcContentRevision || '';
+      populateRevisionSelect(dlcSelEl, config.dlcContentRevision || '', runtimeContentState.dlcRevisions || []);
     }
 
     function updateManifestStatusUI() {
@@ -10483,6 +12550,27 @@
       return '';
     }
 
+    function updateUltraLightSettingsUI() {
+      const state = readAigirlsTalkFreqState();
+      const btn = $('btn-toggle-ultra-light');
+      const statusEl = $('cfg-ultraLight-status');
+      const restoreFreq = normalizeAigirlsTalkFreq(config?.preUltraTalkFreq, 'medium');
+      const restoreLabel = AIGIRLS_FREQ_LABELS[restoreFreq === 'minimal' ? 'medium' : restoreFreq] || '中';
+      if (btn) {
+        btn.classList.toggle('primary', state.isUltraLight);
+        btn.setAttribute('aria-pressed', state.isUltraLight ? 'true' : 'false');
+        btn.textContent = state.isUltraLight ? `✓ 已开启超轻量版（点此恢复「${restoreLabel}」）` : '✨ 开启超轻量版';
+      }
+      if (statusEl) {
+        const tailBox = $('cfg-enableTailPrompt');
+        const tailEnabled = tailBox ? Boolean(tailBox.checked) : config?.enableTailPrompt !== false;
+        const tailWarn = !tailEnabled ? '（注意：下方「随主回复携带小剧场尾块」当前未勾选）' : '';
+        statusEl.textContent = state.isUltraLight
+          ? `已开启「超轻」模式（${AIGIRLS_TALK_FREQ_KEY} = minimal）：AI 娘主正文默认静默、不覆盖主核心宏与战斗框，茶话会小剧场与公寓登记完整保留。${state.hasHostApi ? '已同步至酒馆全局变量（与 AI 终端美化面板互通）。' : '当前为独立预览页；在酒馆内点击会同步写入全局变量。'}${tailWarn}`
+          : `当前说话频率：「${AIGIRLS_FREQ_LABELS[state.effectiveFreq] || '中'}」。开启后设为「超轻」多开兼容档：正文几乎不插话、不抢其他核心设定，完整保留茶话会小剧场。${tailWarn}`;
+      }
+    }
+
     function fillSettingsForm() {
       $('cfg-assetMode').value = config.assetMode || (IS_PREVIEW ? 'local' : 'remote');
       $('cfg-cdnPreset').value = detectCdnPresetFromUrl(config.sfwBaseUrl);
@@ -10492,6 +12580,7 @@
       if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = config.enableAssetCache !== false;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       if ($('cfg-enableMetaEgg')) $('cfg-enableMetaEgg').checked = config.enableMetaEgg !== false;
+      updateUltraLightSettingsUI();
       const refreshFloors = sanitizeRefreshEveryFloors(config.refreshEveryFloors);
       if ($('cfg-refreshEveryFloors')) $('cfg-refreshEveryFloors').value = String(refreshFloors);
       updateRefreshEveryFloorsHint(refreshFloors);
@@ -10502,6 +12591,9 @@
       $('cfg-portraitStyle').value = config.portraitStyle;
       $('cfg-chibiStyle').value = config.chibiStyle;
       $('cfg-rosterMode').value = config.rosterMode || (IS_PREVIEW ? 'ds_five_showcase' : 'all_four');
+      if ($('cfg-authorRoom')) $('cfg-authorRoom').value = config.authorPreview?.roomId || '';
+      if ($('cfg-authorEncounter')) $('cfg-authorEncounter').value = config.authorPreview?.encounterId || '';
+      if ($('cfg-authorPreset')) $('cfg-authorPreset').value = config.authorPreview?.presetId || '';
       updateManifestStatusUI();
       refreshCacheStatsUI();
       for (const rid of getAllRoomOrder()) {
@@ -10526,12 +12618,17 @@
     $('cfg-contentRevisionSelect')?.addEventListener('change', (e) => {
       if ($('cfg-contentRevision')) $('cfg-contentRevision').value = e.target.value || '';
     });
+    $('cfg-dlcContentRevisionSelect')?.addEventListener('change', (e) => {
+      if ($('cfg-dlcContentRevision')) $('cfg-dlcContentRevision').value = e.target.value || '';
+    });
 
-    async function applyContentRevisionFromForm(overrideRev = undefined) {
-      const rawInput = overrideRev !== undefined ? overrideRev : ($('cfg-contentRevision')?.value ?? '');
-      const cleanRev = sanitizeRevisionInput(rawInput);
-      if (cleanRev === null) {
-        showToast('版本号格式无效（请填如 r0001、r0002 或留空）');
+    async function applyContentRevisionFromForm(overrideSfwRev = undefined, overrideDlcRev = undefined) {
+      const rawSfwInput = overrideSfwRev !== undefined ? overrideSfwRev : ($('cfg-contentRevision')?.value ?? '');
+      const cleanSfwRev = sanitizeRevisionInput(rawSfwInput);
+      const rawDlcInput = overrideDlcRev !== undefined ? overrideDlcRev : ($('cfg-dlcContentRevision')?.value ?? (config.dlcContentRevision || ''));
+      const cleanDlcRev = sanitizeRevisionInput(rawDlcInput);
+      if (cleanSfwRev === null || cleanDlcRev === null) {
+        showToast('版本号格式无效（请填如 v1.0.2、v1.1.0 或留空）');
         return;
       }
       const prevSfwBase = config.sfwBaseUrl;
@@ -10549,28 +12646,43 @@
       if (sourceChanged) {
         invalidateInflightContentRefreshes();
       } else {
-        // 只作废旧并发请求，候选包验证通过前绝不破坏当前已生效的 lastKnownGood
         contentRefreshEpoch += 1;
         inflightContentRefresh = null;
         inflightContentEpoch = -1;
       }
-      showToast(cleanRev ? `正在拉取并校验版本 ${cleanRev}…` : '正在检查最新内容版本…');
-      const res = await refreshContentPacks({ force: true, targetSfwRevision: cleanRev });
-      if (!res.sfwOk && cleanRev) {
+      showToast(cleanSfwRev || cleanDlcRev ? `正在拉取并校验版本…` : '正在检查最新内容版本…');
+      const res = await refreshContentPacks({
+        force: true,
+        targetSfwRevision: cleanSfwRev,
+        targetDlcRevision: cleanDlcRev,
+      });
+      if (overrideSfwRev !== undefined || $('cfg-contentRevision')) {
+        if (!res.sfwOk && cleanSfwRev) {
+          updateContentStatusUI();
+          showToast(res.sfwError ? `主库切换失败（已保持 ${runtimeContentState.sfwRevision}）：${res.sfwError}` : `版本 ${cleanSfwRev} 不可用，已保持 ${runtimeContentState.sfwRevision}`);
+          return;
+        }
+        config.contentRevision = cleanSfwRev;
+      }
+      if (nextDlc && !res.dlcOk && cleanDlcRev) {
         updateContentStatusUI();
-        showToast(res.sfwError ? `切换失败（已保持 ${runtimeContentState.sfwRevision}）：${res.sfwError}` : `版本 ${cleanRev} 不可用，已保持 ${runtimeContentState.sfwRevision}`);
+        showToast(res.dlcError ? `DLC 切换失败（已保持 ${runtimeContentState.dlcRevision}）：${res.dlcError}` : `DLC 版本 ${cleanDlcRev} 不可用`);
         return;
       }
-      config.contentRevision = cleanRev;
+      config.dlcContentRevision = cleanDlcRev;
       saveConfig(config);
       if (!gal.open) onManualReroll();
       onStateChanged?.();
       updateManifestStatusUI();
-      if (!gal.open) renderRoom(ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room', false);
+      if (!gal.open) {
+        const nextRoom = ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room';
+        selectedMinimapFloorId = ROOM_DEFS[nextRoom]?.floorId || '1f';
+        renderRoom(nextRoom, false);
+      }
       showToast(
         res.staged
-          ? `已就绪版本 ${runtimeContentState.pendingSfwRevision}，本段对话结束后自动生效`
-          : `内容版本已切换：${runtimeContentState.sfwRevision}`,
+          ? `已就绪版本 ${runtimeContentState.pendingSfwRevision || runtimeContentState.pendingDlcRevision}，本段对话结束后自动生效`
+          : `内容版本已切换：主库 ${runtimeContentState.sfwRevision}${isDlcAllowed() ? `｜DLC ${runtimeContentState.dlcRevision}` : ''}`,
       );
     }
 
@@ -10578,7 +12690,68 @@
     $('btn-reset-content-revision')?.addEventListener('click', () => {
       if ($('cfg-contentRevision')) $('cfg-contentRevision').value = '';
       if ($('cfg-contentRevisionSelect')) $('cfg-contentRevisionSelect').value = '';
-      applyContentRevisionFromForm('');
+      applyContentRevisionFromForm('', undefined);
+    });
+    $('btn-apply-dlc-revision')?.addEventListener('click', () => applyContentRevisionFromForm());
+    $('btn-reset-dlc-revision')?.addEventListener('click', () => {
+      if ($('cfg-dlcContentRevision')) $('cfg-dlcContentRevision').value = '';
+      if ($('cfg-dlcContentRevisionSelect')) $('cfg-dlcContentRevisionSelect').value = '';
+      applyContentRevisionFromForm(undefined, '');
+    });
+
+    function applyAuthorPreviewIfNeeded({ force = false } = {}) {
+      if (!IS_DEV) return false;
+      const ap = config.authorPreview;
+      if (!ap || (!ap.roomId && !ap.encounterId && !ap.presetId)) return false;
+      if (authorPreviewApplied && !force) return false;
+
+      if (ap.presetId) {
+        const presetSc = (activeRegistry?.scenes || []).find((sc) => sc.id === ap.presetId);
+        if (!presetSc) return false;
+        authorPreviewApplied = true;
+        const targetRoom = (presetSc.roomId && ROOM_DEFS[presetSc.roomId] && isRoomUnlocked(presetSc.roomId))
+          ? presetSc.roomId
+          : (ap.roomId && ROOM_DEFS[ap.roomId] && isRoomUnlocked(ap.roomId) ? ap.roomId : currentRoomId);
+        if (targetRoom && ROOM_DEFS[targetRoom]) {
+          selectedMinimapFloorId = ROOM_DEFS[targetRoom]?.floorId || '1f';
+          renderRoom(targetRoom, false);
+        }
+        startGalgame(presetSc.charId, targetRoom, presetSc.encounterId || presetSc.charId, presetSc.encounterId || '', presetSc.costumeId || presetSc.costume || '', {
+          forcedPresetScene: presetSc,
+        });
+        return true;
+      }
+
+      if (ap.encounterId && ENCOUNTER_MAP[ap.encounterId]) {
+        const pose = getEncounterPose(ap.encounterId);
+        if (ROOM_DEFS[pose.roomId] && isRoomUnlocked(pose.roomId)) {
+          authorPreviewApplied = true;
+          selectedMinimapFloorId = ROOM_DEFS[pose.roomId]?.floorId || '1f';
+          renderRoom(pose.roomId, false);
+          return true;
+        }
+      }
+
+      if (ap.roomId && ROOM_DEFS[ap.roomId] && isRoomUnlocked(ap.roomId)) {
+        authorPreviewApplied = true;
+        selectedMinimapFloorId = ROOM_DEFS[ap.roomId]?.floorId || '1f';
+        renderRoom(ap.roomId, false);
+        return true;
+      }
+      return false;
+    }
+
+    $('btn-apply-author-preview')?.addEventListener('click', () => {
+      if (!IS_DEV) return;
+      config.authorPreview = {
+        roomId: $('cfg-authorRoom')?.value?.trim() || '',
+        encounterId: $('cfg-authorEncounter')?.value?.trim() || '',
+        presetId: $('cfg-authorPreset')?.value?.trim() || '',
+      };
+      saveConfig(config);
+      modalSettings.classList.remove('open');
+      const ok = applyAuthorPreviewIfNeeded({ force: true });
+      if (!ok) showToast('未在当前已激活内容包中找到指定的房间 / 刷点 / 剧本 ID');
     });
 
     $('btn-refresh-manifest')?.addEventListener('click', async () => {
@@ -10609,10 +12782,13 @@
       const prevSfwBase = config.sfwBaseUrl;
       const prevDlcBase = config.dlcBaseUrl;
       const prevRev = config.contentRevision || '';
+      const prevDlcRev = config.dlcContentRevision || '';
       const rawRev = $('cfg-contentRevision')?.value ?? prevRev;
       const cleanRev = sanitizeRevisionInput(rawRev);
-      if (cleanRev === null) {
-        showToast('版本号格式无效（请填如 r0001 或留空）');
+      const rawDlcRev = $('cfg-dlcContentRevision')?.value ?? prevDlcRev;
+      const cleanDlcRev = sanitizeRevisionInput(rawDlcRev);
+      if (cleanRev === null || cleanDlcRev === null) {
+        showToast('版本号格式无效（请填如 v1.0.2 或留空）');
         return;
       }
       config.assetMode = IS_DEV && $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
@@ -10620,6 +12796,14 @@
       config.enableDlc = Boolean($('cfg-enableDlc').checked);
       config.dlcBaseUrl = $('cfg-dlcBaseUrl').value.trim() || DEFAULT_DLC_BASE;
       config.contentRevision = cleanRev;
+      config.dlcContentRevision = cleanDlcRev;
+      if (IS_DEV) {
+        config.authorPreview = {
+          roomId: $('cfg-authorRoom')?.value?.trim() || '',
+          encounterId: $('cfg-authorEncounter')?.value?.trim() || '',
+          presetId: $('cfg-authorPreset')?.value?.trim() || '',
+        };
+      }
       if ($('cfg-enableAssetCache')) config.enableAssetCache = Boolean($('cfg-enableAssetCache').checked);
       const prevMetaEgg = config.enableMetaEgg !== false;
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
@@ -10653,7 +12837,7 @@
         if (el) config.chibiUrls[cid] = el.value.trim();
       }
       saveConfig(config);
-      const sourceChanged = prevDlc !== config.enableDlc || prevSfwBase !== config.sfwBaseUrl || prevDlcBase !== config.dlcBaseUrl || prevRev !== config.contentRevision;
+      const sourceChanged = prevDlc !== config.enableDlc || prevSfwBase !== config.sfwBaseUrl || prevDlcBase !== config.dlcBaseUrl || prevRev !== config.contentRevision || prevDlcRev !== config.dlcContentRevision;
       if (sourceChanged) {
         invalidateInflightContentRefreshes();
       } else {
@@ -10662,14 +12846,18 @@
       if (prevMode !== config.rosterMode || prevDlc !== config.enableDlc) {
         onManualReroll();
       }
-      if (config.assetMode === 'remote') {
+      if (config.assetMode === 'remote' || sourceChanged) {
         Promise.all([
           refreshRuntimeManifests(false),
-          refreshContentPacks({ force: sourceChanged, targetSfwRevision: config.contentRevision }),
+          refreshContentPacks({ force: sourceChanged, targetSfwRevision: config.contentRevision, targetDlcRevision: config.dlcContentRevision }),
         ]).then(() => {
           updateManifestStatusUI();
           onStateChanged?.();
-          if (!gal.open) renderRoom(ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room', false);
+          if (!gal.open) {
+            const targetRoom = ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room';
+            selectedMinimapFloorId = ROOM_DEFS[targetRoom]?.floorId || '1f';
+            renderRoom(targetRoom, false);
+          }
         });
       } else {
         updateManifestStatusUI();
@@ -10698,7 +12886,29 @@
       showToast('已清空本机持久化素材缓存');
     });
 
+    $('btn-toggle-ultra-light')?.addEventListener('click', () => {
+      const cur = readAigirlsTalkFreqState();
+      const res = setAigirlsUltraLightMode(!cur.isUltraLight);
+      updateUltraLightSettingsUI();
+      const label = AIGIRLS_FREQ_LABELS[res.nextFreq] || res.nextFreq;
+      if (res.syncError) {
+        showToast(`本机已切换，但酒馆全局变量同步失败：${res.syncError}`);
+      } else if (res.isUltraLight) {
+        showToast(res.syncedToHost
+          ? '已开启超轻量版（多开兼容 · 正文静默，小剧场保留）'
+          : '已在当前预览开启超轻量版（酒馆内点击会同步写入全局变量）');
+      } else {
+        showToast(`已关闭超轻量版，发言频率恢复为「${label}」`);
+      }
+    });
+
+    $('cfg-enableTailPrompt')?.addEventListener('change', updateUltraLightSettingsUI);
+
     $('btn-reset-settings').addEventListener('click', () => {
+      if (readAigirlsTalkFreqState().isUltraLight) {
+        config.preUltraTalkFreq = 'medium';
+        setAigirlsUltraLightMode(false);
+      }
       HOST_WIN.localStorage.removeItem(STORAGE_KEY);
       config = loadConfig();
       invalidateInflightContentRefreshes();
@@ -10727,8 +12937,9 @@
       config.bgmEnabled = config.bgmEnabled === false;
       saveConfig(config);
       bgm.syncRoom(currentRoomId);
-      const meta = BGM_SLOT_META[getBgmSlotForRoom(currentRoomId)];
-      showToast(config.bgmEnabled ? `已开启 BGM：${meta?.trackName || ''}` : '已静音背景音乐');
+      const trackId = getBgmSlotForRoom(currentRoomId);
+      const trackMeta = getBgmTrackMeta(trackId);
+      showToast(config.bgmEnabled ? `已开启 BGM：${trackMeta?.title || trackMeta?.trackName || trackId}` : '已静音背景音乐');
     });
 
     // 实时界面可视化编辑器交互绑定
@@ -10892,7 +13103,7 @@
             ? `已重置${CHARACTERS[SHOWCASE_CHAR_IDS[config.rosterMode]].name}全套立绘的互动状态，摆位不变。`
             : config.rosterMode === 'gemini_solo'
               ? '哈基米已重新抽选本轮点位。'
-              : '已模拟新一轮生成：4位AI娘重新分配到公寓各处！',
+              : '已模拟新一轮生成：AI娘已重新分配到公寓各处！',
       );
     });
 
@@ -10928,7 +13139,7 @@
     const handleViewportResize = () => {
       syncPreviewForceLandscape();
       updateStageCanvasSize(false);
-      paintRoomBackground(ROOM_DEFS[currentRoomId]);
+      paintRoomBackground(ROOM_DEFS[getVisualStageRoomId()]);
     };
     if (compactView.addEventListener) compactView.addEventListener('change', handleViewportResize);
     else compactView.addListener?.(handleViewportResize);
@@ -10942,17 +13153,37 @@
 
     // 应用界面主题并首次默认打开客厅
     applyUiTheme(config.uiTheme);
-    renderRoom('living_room', false);
+    renderRoom(currentRoomId, false);
+    applyAuthorPreviewIfNeeded();
 
     return {
       refresh: () => {
         applyUiTheme(config.uiTheme);
-        if (!gal.open) renderRoom(currentRoomId, false);
+        if (!gal.open) {
+          applyAuthorPreviewIfNeeded();
+          const rId = ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room';
+          renderRoom(rId, false);
+        }
       },
       resize: handleViewportResize,
       goToRoom: (rid) => {
-        if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) renderRoom(rid, true);
+        if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) {
+          selectedMinimapFloorId = ROOM_DEFS[rid]?.floorId || '1f';
+          renderRoom(rid, true);
+        }
       },
+      openHistoryModal: () => {
+        renderHistoryModal();
+        modalHistory?.classList.add('open');
+      },
+      playHistoryFloor: (floorIdx = 0, sceneIdx = 0) => {
+        const list = sanitizeFloorHistoryList(ensureChatTheaterState().floorHistory);
+        const f = list[floorIdx];
+        if (!f || !f.scenes[sceneIdx]) return false;
+        startHistoryFloorScene(f.scenes[sceneIdx], f);
+        return true;
+      },
+      applyAuthorPreview: (opts) => applyAuthorPreviewIfNeeded(opts || { force: true }),
       openUiEditor,
       onOpen: () => bgm.resumeOnOpen(),
       onHide: () => {
@@ -10967,8 +13198,10 @@
         const vv = view.visualViewport;
         const tbRect = elTextbox?.getBoundingClientRect?.();
         const { w, h, rotated } = getStageViewportSize();
+        const stNow = ensureChatTheaterState();
         return {
           scriptVersion: SCRIPT_VERSION,
+          engineApi: ENGINE_API,
           innerWidth: view.innerWidth,
           innerHeight: view.innerHeight,
           stageWidth: w,
@@ -10981,13 +13214,29 @@
           devicePixelRatio: view.devicePixelRatio || 1,
           orientation: w >= h ? 'landscape' : 'portrait',
           visualViewport: vv ? { width: Math.round(vv.width), height: Math.round(vv.height), offsetTop: Math.round(vv.offsetTop), offsetLeft: Math.round(vv.offsetLeft) } : null,
+          currentRoomId,
           galOpen: gal.open,
+          galRoomId: gal.open ? gal.roomId : '',
+          stageRoomId: elStage?.dataset?.room || currentRoomId,
+          historyReadOnly: Boolean(gal.historyReadOnly),
           toolbarStyle: config.uiTheme?.toolbarStyle || 'compact',
           textboxHeight: tbRect ? Math.round(tbRect.height) : 0,
           bgm: bgm.getState(),
-          cache: { enabled: config.enableAssetCache !== false, supported: assetCache.isSupported(), lru: assetCache.getLruCounts() },
-          content: { ...runtimeContentState, charCount: getAllCharIds().length, roomCount: getAllRoomOrder().length },
+          cache: { enabled: config.enableAssetCache !== false, ...assetCache.getDiagnostics(), lru: assetCache.getLruCounts() },
+          content: {
+            ...runtimeContentState,
+            requestedRevision: runtimeContentState.requestedSfwRevision || config.contentRevision || 'auto',
+            activeRevision: runtimeContentState.sfwRevision,
+            pendingRevision: runtimeContentState.pendingSfwRevision,
+            charCount: getAllCharIds().length,
+            roomCount: getAllRoomOrder().length,
+            floorCount: activeRegistry?.floorList?.length || 1,
+          },
+          floorHistoryCount: sanitizeFloorHistoryList(stNow.floorHistory).length,
+          orphanedDeferredCount: getOrphanedDeferredLocks().length,
           refreshEveryFloors: sanitizeRefreshEveryFloors(config.refreshEveryFloors),
+          aigirlsTalkFreq: readAigirlsTalkFreqState().effectiveFreq,
+          ultraLightMode: readAigirlsTalkFreqState().isUltraLight,
           lastPlayback: gal.lastPlayback,
         };
       },
@@ -11129,11 +13378,12 @@
     const { aiCount, latestAiId } = getChatAiTurnStats();
     const latestSwipeId = latestAiId >= 0 ? readLatestSwipeId(latestAiId) : 0;
     const deferredSig = Object.keys(st.deferredRest || {}).sort().join(',');
+    const rosterSig = `${config?.rosterMode || 'all_four'}:${MAX_ROUND_ACTORS}:${getActiveCharIds().join(',')}:${getUnlockedRoomIds().join(',')}`;
     const slotKey = isSwipe
       ? `swipe:${st.chatKey}:${latestAiId}:${roundCounter}:${Date.now()}`
       : `next:${st.chatKey}:msg-${latestAiId}-s${latestSwipeId}:ai-${aiCount + 1}`;
     const existing = st.pendingTailTarget;
-    if (!isSwipe && existing && existing.slotKey === slotKey && existing.deferredSig === deferredSig && existing.placements) {
+    if (!isSwipe && existing && existing.slotKey === slotKey && existing.deferredSig === deferredSig && existing.rosterSig === rosterSig && existing.placements) {
       return existing.placements;
     }
     let nextSeed = slotKey;
@@ -11146,6 +13396,7 @@
       slotKey,
       seed: nextSeed,
       deferredSig,
+      rosterSig,
       isSwipe,
       targetAiCount: isSwipe ? aiCount : (aiCount + 1),
       targetMsgId: isSwipe ? latestAiId : -1,
@@ -11232,8 +13483,32 @@
       onManualReroll: () => rerollRound(),
       onStateChanged: () => ui?.refresh?.(),
     });
-    Promise.all([refreshRuntimeManifests(false), refreshContentPacks({ force: false })]).then(() => ui?.refresh?.());
-    HOST_WIN[INSTANCE_KEY] = { ui, rerollRound, spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); ui?.goToRoom?.('living_room'); ui?.refresh?.(); return currentRound.metaEgg; }, refreshRuntimeManifests, refreshContentPacks, flushPendingContentUpdate, ENGINE_API, getDiagnostics: () => ui?.getDiagnostics?.() || null, destroy: () => { ui?.destroy?.(); assetCache.revokeAll(); } };
+    Promise.all([refreshRuntimeManifests(false), refreshContentPacks({ force: false })]).then(() => {
+      ui?.refresh?.();
+      ui?.applyAuthorPreview?.();
+    });
+    HOST_WIN[INSTANCE_KEY] = {
+      ui,
+      rerollRound,
+      spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); ui?.goToRoom?.('living_room'); ui?.refresh?.(); return currentRound.metaEgg; },
+      refreshRuntimeManifests,
+      refreshContentPacks,
+      flushPendingContentUpdate,
+      parseTailTheaterBlock,
+      recordFloorHistoryFromText: (rawText, { msgId = 0, floorNumber = 1, swipeId = 0 } = {}) => {
+        const st = ensureChatTheaterState();
+        const parsed = parseTailTheaterBlock(rawText);
+        const fk = `floor-${msgId}-${swipeId}-${hashSeed(rawText)}`;
+        const ok = recordFloorHistoryEntry(st, { msgId, floorNumber, floorKey: fk, swipeId, rawText, parsed });
+        if (ok) saveTheaterState();
+        ui?.refresh?.();
+        return ok;
+      },
+      getState: () => ({ version: SCRIPT_VERSION, engineApi: ENGINE_API, config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState, runtimeContentState }),
+      ENGINE_API,
+      getDiagnostics: () => ui?.getDiagnostics?.() || null,
+      destroy: () => { ui?.destroy?.(); assetCache.revokeAll(); },
+    };
     return;
   }
 
@@ -11337,7 +13612,7 @@
       for (const p of pList) {
         if (p.dataset?.teahouseHidden === '1') continue;
         const t = String(p.textContent || '').trim();
-        if (/^@scene\s+who=/.test(t)) {
+        if (/^(?:@scene\s+who=|@choice(?:\b|[\s:：=])|@branch(?:\b|[1-9])|@end\b)/i.test(t)) {
           p.dataset.teahouseHidden = '1';
           p.style.setProperty('display', 'none', 'important');
           p.setAttribute('aria-hidden', 'true');
@@ -11713,10 +13988,29 @@
     return false;
   }
 
+  function syncFloorHistoryFromChat(st) {
+    if (!st || st.historyBackfilled) return false;
+    st.historyBackfilled = true;
+    const recent = readRecentMessages(25);
+    let added = false;
+    for (const m of recent) {
+      if (!m || m.role !== 'assistant' || !m.text) continue;
+      const p = parseTailTheaterBlock(m.text);
+      if (!p.found) continue;
+      const sw = readLatestSwipeId(m.id);
+      const fk = `floor-${m.id}-${sw}-${hashSeed(m.text)}`;
+      if (recordFloorHistoryEntry(st, { msgId: m.id, floorNumber: m.id + 1, floorKey: fk, swipeId: sw, rawText: m.text, parsed: p })) {
+        added = true;
+      }
+    }
+    return added;
+  }
+
   function checkLatestGeneration() {
     if (isHostStreaming()) return;
     hideTailBlocksInChatDom();
     const st = ensureChatTheaterState();
+    const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st) : false;
     const msgs = readRecentMessages(5);
     const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
 
@@ -11752,6 +14046,15 @@
     const swipeId = readLatestSwipeId(latestAi.id);
     const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
     const parsed = parseTailTheaterBlock(latestAi.text);
+    const recordedThisFloor = recordFloorHistoryEntry(st, {
+      msgId: latestAi.id,
+      floorNumber: latestAi.id + 1,
+      floorKey,
+      swipeId,
+      rawText: latestAi.text,
+      parsed,
+    });
+    if (backfilled || recordedThisFloor) saveTheaterState();
     const isTense = false;
     const tensionReason = '';
     const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
