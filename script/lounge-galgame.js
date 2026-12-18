@@ -40,7 +40,7 @@
   const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
-  const SCRIPT_VERSION = '1.0.1';
+  const SCRIPT_VERSION = '1.1.0';
   const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 6;
