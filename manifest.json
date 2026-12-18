@@ -1066,6 +1066,38 @@
       "h": 1216
     },
     {
+      "path": "sprites/半身立绘/meta/seed1.webp",
+      "source": "半身立绘/meta/seed1.png",
+      "format": "webp",
+      "size": 168788,
+      "w": 700,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/meta/seed2.webp",
+      "source": "半身立绘/meta/seed2.png",
+      "format": "webp",
+      "size": 136216,
+      "w": 700,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/meta/minimax1.webp",
+      "source": "半身立绘/meta/minimax1.png",
+      "format": "webp",
+      "size": 150004,
+      "w": 700,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/meta/minimax2.webp",
+      "source": "半身立绘/meta/minimax2.png",
+      "format": "webp",
+      "size": 164196,
+      "w": 700,
+      "h": 1024
+    },
+    {
       "path": "audio/meta_egg.mp3",
       "source": "audio/meta_egg.mp3",
       "format": "mp3",

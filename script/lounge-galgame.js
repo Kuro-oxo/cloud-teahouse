@@ -270,6 +270,10 @@
       ["sprites/半身立绘/meta/qwen2.webp","半身立绘/meta/qwen2.png"],
       ["sprites/半身立绘/meta/kimi1.webp","半身立绘/meta/kimi1.png"],
       ["sprites/半身立绘/meta/kimi2.webp","半身立绘/meta/kimi2.png"],
+      ["sprites/半身立绘/meta/seed1.webp","半身立绘/meta/seed1.png"],
+      ["sprites/半身立绘/meta/seed2.webp","半身立绘/meta/seed2.png"],
+      ["sprites/半身立绘/meta/minimax1.webp","半身立绘/meta/minimax1.png"],
+      ["sprites/半身立绘/meta/minimax2.webp","半身立绘/meta/minimax2.png"],
       ["sprites/半身立绘/meta/doubao1.webp","半身立绘/meta/doubao1.png"],
       ["sprites/半身立绘/meta/doubao2.webp","半身立绘/meta/doubao2.png"],
     ],
@@ -1668,7 +1672,7 @@
   const BUILTIN_CHAR_IDS = ['deepseek', 'gemini', 'gpt', 'claude'];
 
   // =========================================================================
-  // 1.5 客厅信号串线 Meta 彩蛋框架（3 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
+  // 1.5 客厅信号串线 Meta 彩蛋框架（5 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
   //     首次点进茶话会必触发（播放本地预设破壁演出）；开启开关后，后续触发随主回复
   //     尾块根据上下文生成第四面墙视角对话（并保留低概率信号串线判定）
   //     本地预览直读 ../新建文件夹/半身立绘/meta/*.png；远端读取 sprites/半身立绘/meta/*.webp
@@ -1709,6 +1713,28 @@
       localSprites: ['半身立绘/meta/kimi1.png', '半身立绘/meta/kimi2.png'],
       exprLabels: ['清冷注视', '月下浅笑'],
       modelRe: /\bkimi\b|moonshot/i,
+    },
+    {
+      id: 'seed',
+      name: 'Seed',
+      title: '未上线候补 · 04',
+      color: '#67e8f9',
+      glow: 'rgba(103, 232, 249, 0.48)',
+      sprites: ['sprites/半身立绘/meta/seed1.webp', 'sprites/半身立绘/meta/seed2.webp'],
+      localSprites: ['半身立绘/meta/seed1.png', '半身立绘/meta/seed2.png'],
+      exprLabels: ['星光招呼', '俏皮吐舌'],
+      modelRe: /\bseed\b|doubao|豆包|bytedance/i,
+    },
+    {
+      id: 'minimax',
+      name: 'MiniMax',
+      title: '未上线候补 · 05',
+      color: '#fb7185',
+      glow: 'rgba(251, 113, 133, 0.48)',
+      sprites: ['sprites/半身立绘/meta/minimax1.webp', 'sprites/半身立绘/meta/minimax2.webp'],
+      localSprites: ['半身立绘/meta/minimax1.png', '半身立绘/meta/minimax2.png'],
+      exprLabels: ['元气开拍', '耳畔听螺'],
+      modelRe: /\bminimax\b|abab|海螺|hailuo/i,
     },
   ];
 
@@ -7204,7 +7230,8 @@
         c.id === t
         || String(c.name || '').toLowerCase() === t
         || (c.id === 'qwen' && (t === '千问' || t === '通义' || t === '通义千问'))
-        || (c.id === 'glm' && (t === 'chatglm' || t === '智谱'))
+        || (c.id === 'seed' && (t === '豆包' || t === 'doubao' || t === 'seed娘' || t === '豆包娘'))
+        || (c.id === 'minimax' && (t === '海螺' || t === 'hailuo' || t === 'minimax娘' || t === '海螺娘'))
       ) {
         return { cand: c, candIdx: i };
       }
@@ -7510,7 +7537,7 @@
     if (opts?.metaEggActive) {
       lines.push(
         '附加彩蛋段落（本轮务必在茶话会尾块里额外再多写一段 `@scene who=meta_egg room=living_room costume=常服 bubble="✦ 6～12字吐槽短气泡"`）：',
-        '- 角色轮换：未正式实装的 3 位候补 AI 娘（`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
+        '- 角色轮换：未正式实装的 5 位候补 AI 娘（`Grok`、`Qwen`、`Kimi`、`Seed`、`MiniMax`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`、`Seed｜星光招呼｜……`、`Seed｜俏皮吐舌｜……`、`MiniMax｜元气开拍｜……`、`MiniMax｜耳畔听螺｜……`）。',
         '- 视角与文风：打破第四面墙（Meta 视角）直接对屏幕前的玩家（`<user>` / 你）说话，像几个躲在后台看直播的活人朋友轮流抢麦吐槽；紧密结合刚刚主正文/最近上下文的剧情、玩家的操作或大肥鱼/哈基米/克劳德/防御龙/智谱这几轮的状态接话调侃，活人感强、嘴贫亲切，可顺口吐槽自己还没分到房间，但**严禁**提及任何触发几率或百分比数字。',
         '- 篇幅：写 10～14 句台词（不含 @choice），写完后写 `@end`。',
       );
