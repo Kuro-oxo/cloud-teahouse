@@ -1,10 +1,16 @@
 {
   "schemaVersion": 1,
   "packId": "cloud-teahouse",
-  "revision": "v1.0.2",
+  "revision": "v1.0.3",
   "minEngineApi": 2,
-  "packPath": "content/packs/v1.0.2/pack.json",
+  "packPath": "content/packs/v1.0.3/pack.json",
   "revisions": [
+    {
+      "revision": "v1.0.3",
+      "label": "v1.0.3 · 新增 GLM 入住、9 处刷点与常服/睡衣全套半身立绘",
+      "minEngineApi": 2,
+      "packPath": "content/packs/v1.0.3/pack.json"
+    },
     {
       "revision": "v1.0.2",
       "label": "v1.0.2 · 启用语义化版本基线（含全部已发布刷点与茶歇剧情）",

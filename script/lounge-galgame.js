@@ -44,6 +44,7 @@
   const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 6;
+  const MAX_REFRESH_CHECKPOINTS = 6;
   const AIGIRLS_TALK_FREQ_KEY = 'aigirls_talk_freq';
   const AIGIRLS_BEAUTY_STORAGE_KEY = 'destined-poem:aigirls:beauty:v1';
   const AIGIRLS_FREQ_LABELS = { minimal: '超轻（多开兼容）', low: '低', medium: '中', high: '高' };
@@ -60,6 +61,7 @@
   const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/';
   const DEFAULT_ASSET_PREFIX = IS_PREVIEW ? '../新建文件夹/' : DEFAULT_SFW_BASE;
   const INLINED_ROOM_BGS = /*__INLINED_ROOM_BGS__*/{};
+  const INLINED_MOBILE_ROOM_BGS = /*__INLINED_MOBILE_ROOM_BGS__*/{};
   const INLINED_ASSETS = /*__INLINED_ASSETS__*/{};
   let config = null;
 
@@ -229,6 +231,10 @@
       ["sprites/encounters/ds/肥鱼饭碗.webp","肥鱼饭碗.png"],
       ["rooms/走廊前段.webp","走廊前段.png","rooms/mobile/走廊前段.webp"],
       ["rooms/走廊后段.webp","走廊后段.png","rooms/mobile/走廊后段.webp"],
+      ["rooms/走廊后段-楼梯版.webp","走廊后段-楼梯版.png","rooms/mobile/走廊后段-楼梯版.webp"],
+      ["rooms/二楼楼梯口.webp","二楼楼梯口.png","rooms/mobile/二楼楼梯口.webp"],
+      ["rooms/二楼走廊.webp","二楼走廊.png","rooms/mobile/二楼走廊.webp"],
+      ["rooms/智谱卧室.webp","智谱卧室.png","rooms/mobile/智谱卧室.webp"],
       ["sprites/encounters/gpt/龙医疗包.webp","龙医疗包.png"],
       ["rooms/龙卧室.webp","龙卧室.png","rooms/mobile/龙卧室.webp"],
       ["sprites/encounters/gpt/龙工坊.webp","龙工坊.png"],
@@ -301,17 +307,26 @@
     workshop: '工坊.png',
     player_room: '玩家卧室.png',
     bathroom: '浴室厕所.png',
-    corridor_back: '走廊后段.png',
+    corridor_back: '走廊后段-楼梯版.png',
+    stairs_2f: '二楼楼梯口.png',
+    corridor_2f: '二楼走廊.png',
+    glm_room: '智谱卧室.png',
     gemini_room: '哈基米卧室.png',
     deepseek_room: '肥鱼卧室.png',
     gpt_room: '龙卧室.png',
     claude_room: '克劳德卧室.png',
   };
 
+  // 新布局使用独立路径；旧版 manifest 不应把新脚本的楼梯图换回旧书柜图。
+  const UPDATED_ROOM_IDS = new Set(['corridor_back', 'stairs_2f', 'corridor_2f', 'glm_room']);
+
   const ROOM_BGM_SLOT = {
     living_room: 'lounge',
     corridor_front: 'lounge',
     corridor_back: 'lounge',
+    stairs_2f: 'lounge',
+    corridor_2f: 'lounge',
+    glm_room: 'bedroom',
     player_room: 'bedroom',
     deepseek_room: 'bedroom',
     gemini_room: 'bedroom',
@@ -410,6 +425,7 @@
     relieved: '安心', safe: '安心', calm_night: '安心',
     sleepy: '困倦', tired: '困倦', drowsy: '困倦',
     relaxed: '放松', relax: '放松', 放鬆: '放松',
+    tease: '挑逗', teasing: '挑逗', flirt: '挑逗', seductive: '挑逗',
   };
 
   const MOOD_SYNONYM_MAP = {
@@ -434,6 +450,7 @@
     安心: 'mood-relieved',
     放松: 'mood-relaxed',
     动情: 'mood-aroused',
+    挑逗: 'mood-aroused',
     嫌弃: 'mood-disgust',
     吃醋: 'mood-jealous',
     慌张: 'mood-panic',
@@ -596,7 +613,9 @@
       const mappedRoom = explicitRoom
         || roomStemLookup[srcKey]
         || (/^rooms\//.test(pathKey) ? roomStemLookup[pathStem] : '');
-      if (mappedRoom) next.rooms[mappedRoom] = item;
+      if (mappedRoom && (!UPDATED_ROOM_IDS.has(mappedRoom) || srcKey === normalizePathKey(ROOM_ASSET_SOURCES[mappedRoom]))) {
+        next.rooms[mappedRoom] = item;
+      }
 
       // CG 索引：兼容 cg/ 下新增 CG 或替换路径
       if (item.cgId || /^cg\//.test(pathKey) || srcKey === 'cg.png' || srcKey === 'nsfw/浴室cg.png') {
@@ -630,6 +649,11 @@
 
     for (const item of sfwList) indexOne(item);
     for (const item of dlcList) indexOne(item);
+    for (const rid of UPDATED_ROOM_IDS) {
+      if (next.rooms[rid]) continue;
+      const tuple = BUILTIN_MANIFEST_TUPLES.sfw.find(([, source]) => source === ROOM_ASSET_SOURCES[rid]);
+      if (tuple) indexOne(normalizeManifestItems('sfw', [tuple])[0]);
+    }
 
     for (const [key, spec] of Object.entries(ASSET_SPECS)) {
       if (next.byKey[key]) continue;
@@ -685,6 +709,9 @@
 
   function resolveRoomDefaultBg(roomId, filename) {
     if (INLINED_ROOM_BGS[roomId]) return INLINED_ROOM_BGS[roomId];
+    if (UPDATED_ROOM_IDS.has(roomId) && (config?.assetMode || (IS_PREVIEW ? 'local' : 'remote')) === 'local') {
+      return joinAssetUrl(getEffectiveRepoBaseUrl('sfw', 'local'), `rooms/${filename}`);
+    }
     const indexed = runtimeIndex.rooms[roomId] || {
       repo: 'sfw',
       path: `rooms/${filename}`,
@@ -1235,7 +1262,7 @@
 
   function roomBgCandidates(roomId, compact) {
     const primary = getRoomBg(roomId);
-    if (config.roomBgs?.[roomId]?.trim() || INLINED_ROOM_BGS[roomId]) return [primary];
+    if (config.roomBgs?.[roomId]?.trim()) return [primary];
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     const packRoomAsset = activeRegistry?.roomAssets?.[roomId];
     if (packRoomAsset) {
@@ -1243,6 +1270,9 @@
       const pMobile = compact && packRoomAsset.mobilePath ? joinAssetUrl(pBase, packRoomAsset.mobilePath) : '';
       const pMain = packRoomAsset.path ? joinAssetUrl(pBase, packRoomAsset.path) : '';
       return [...new Set([pMobile, pMain, primary].filter(Boolean))];
+    }
+    if (INLINED_ROOM_BGS[roomId]) {
+      return [compact && INLINED_MOBILE_ROOM_BGS[roomId], primary].filter(Boolean);
     }
     if (mode === 'local') return [primary];
     const item = runtimeIndex.rooms[roomId];
@@ -1498,13 +1528,13 @@
     ['cl_tea', '克递茶.png', '茶几 · 递茶', 'living_room', 77.6, 78.7, 0.9, '🍵 热茶刚泡好'],
     ['cl_flower', '克赏花.png', '前廊 · 赏花', 'corridor_front', 40.6, 85.9, 1.17, '🌼 太阳菊开正好'],
     ['cl_press', '工坊克.png', '工坊 · 压花', 'workshop', 47.4, 77.5, 1.43, '🔖 做干花书签'],
-    ['cl_lend', '克借阅.png', '书柜 · 借阅', 'corridor_back', 66.2, 44.8, 0.86, '📚 这本借你参考'],
+    ['cl_lend', '克借阅.png', '后廊 · 借阅', 'corridor_back', 65.5, 53, 0.86, '📚 这本借你参考'],
     ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88, '🎀 理一下随身包'],
     ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2, '🕯️ 睡前看两页书'],
     ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 门怎么没锁紧'],
   ]);
   const BUILTIN_ENCOUNTERS_BY_CHAR = { deepseek: DEEPSEEK_ENCOUNTERS, gemini: GEMINI_ENCOUNTERS, gpt: GPT_ENCOUNTERS, claude: CLAUDE_ENCOUNTERS };
-  const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude' };
+  const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude', glm_showcase: 'glm' };
   const BUILTIN_ENCOUNTER_MAP = Object.fromEntries(Object.values(BUILTIN_ENCOUNTERS_BY_CHAR).flat().map((enc) => [enc.id, enc]));
 
   const BUILTIN_CHARACTERS = {
@@ -2197,9 +2227,10 @@
     corridor_back: {
       id: 'corridor_back',
       name: '走廊后段',
-      subtitle: '卧室区 · 四位 AI 娘各自的房门',
-      desc: '暖黄壁灯照着木地板，四扇房门上分别挂着鲸鱼、紫星弯月、暖橙太阳花与龙纹丝带门牌。',
-      get defaultBg() { return resolveRoomDefaultBg('corridor_back', '走廊后段.png'); },
+      subtitle: '卧室区 · 走廊尽头可上二楼',
+      desc: '两侧是挂着鲸鱼、星月、太阳花与龙纹丝带的房门，尽头的木楼梯通往二楼。',
+      layoutRevision: 2,
+      get defaultBg() { return resolveRoomDefaultBg('corridor_back', ROOM_ASSET_SOURCES.corridor_back); },
       fallbackGradient: 'linear-gradient(135deg, #231f2e 0%, #382f4c 50%, #181622 100%)',
       exits: [
         { to: 'deepseek_room', label: '大肥鱼卧室', dir: 'door', x: 22.8, y: 50, accent: '#4f8cff', optional: true },
@@ -2207,6 +2238,7 @@
         { to: 'claude_room', label: '克劳德卧室', dir: 'door', x: 74.43, y: 28.69, basis: 'bg', accent: '#e69b4c', optional: true },
         { to: 'gpt_room', label: '防御龙卧室', dir: 'door', x: 87.46, y: 58.84, basis: 'bg', accent: '#10b981', optional: true },
         { to: 'corridor_front', label: '退回走廊前段', dir: 'down', x: 5.05, y: 62.27, basis: 'bg' },
+        { exitId: 'ex_back_to_stairs2f', to: 'stairs_2f', label: '上二楼', dir: 'up', x: 53.5, y: 30, basis: 'bg', accent: '#e9b370' },
       ],
       spots: [
         { id: 'cb_left', x: 41, y: 68, label: '后廊中左' },
@@ -2273,9 +2305,62 @@
         { id: 'cl_2', x: 64, y: 74, label: '窗边单人椅' },
       ],
     },
+    stairs_2f: {
+      id: 'stairs_2f',
+      name: '二楼楼梯口',
+      subtitle: '二楼 · 楼梯平台与阅读角',
+      desc: '左边木楼梯通往一楼，窗边有矮书柜，右边是单人椅和茶桌，正前方通向二楼走廊。',
+      floorId: '2f',
+      locationAliases: ['二楼楼梯间', '二楼平台', '二楼阅读角'],
+      get defaultBg() { return resolveRoomDefaultBg('stairs_2f', ROOM_ASSET_SOURCES.stairs_2f); },
+      fallbackGradient: 'linear-gradient(135deg, #322631 0%, #513541 50%, #211824 100%)',
+      exits: [
+        { exitId: 'ex_stairs_to_back', to: 'corridor_back', label: '下一楼', dir: 'down', x: 14, y: 88, basis: 'bg' },
+        { exitId: 'ex_stairs_to_hall2f', to: 'corridor_2f', label: '进入二楼走廊', dir: 'door', x: 53.5, y: 56, basis: 'bg' },
+      ],
+      spots: [
+        { id: 'st2_books', x: 31, y: 72, label: '平台矮书柜旁' },
+        { id: 'st2_reading', x: 69, y: 84, label: '阅读角茶桌旁' },
+      ],
+    },
+    corridor_2f: {
+      id: 'corridor_2f',
+      name: '二楼走廊',
+      subtitle: '二楼 · 卧室区',
+      desc: '两侧的暖色壁灯照着木门，尽头的玻璃双门外能看到花木与暮色云海。',
+      floorId: '2f',
+      locationAliases: ['二楼卧室区', '二楼长廊'],
+      get defaultBg() { return resolveRoomDefaultBg('corridor_2f', ROOM_ASSET_SOURCES.corridor_2f); },
+      fallbackGradient: 'linear-gradient(135deg, #302331 0%, #503343 50%, #211824 100%)',
+      exits: [
+        { exitId: 'ex_hall2f_to_stairs', to: 'stairs_2f', label: '返回楼梯口', dir: 'down', x: 50, y: 88, basis: 'bg' },
+        { exitId: 'ex_hall2f_to_glm', to: 'glm_room', label: '智谱卧室', dir: 'door', x: 10.7, y: 50, basis: 'bg', accent: '#8498eb' },
+      ],
+      spots: [
+        { id: 'cf2_lamp', x: 34, y: 78, label: '左侧壁灯下' },
+        { id: 'cf2_glass', x: 61, y: 76, label: '玻璃门旁' },
+      ],
+    },
+    glm_room: {
+      id: 'glm_room',
+      name: '智谱卧室',
+      subtitle: 'GLM 的卧室 · 靛蓝窗帘与窗边书桌',
+      desc: '门上挂着黑丝带和一对银铃。深木色书桌挨着窗，旁边是书架和铺着深色毯子的床。',
+      floorId: '2f',
+      locationAliases: ['GLM 卧室', '智谱房间', 'GLM娘的房间'],
+      get defaultBg() { return resolveRoomDefaultBg('glm_room', ROOM_ASSET_SOURCES.glm_room); },
+      fallbackGradient: 'linear-gradient(135deg, #252438 0%, #3f3751 50%, #191826 100%)',
+      exits: [
+        { exitId: 'ex_glm_to_hall2f', to: 'corridor_2f', label: '返回二楼走廊', dir: 'left', x: 10, y: 51, basis: 'bg' },
+      ],
+      spots: [
+        { id: 'glm_desk', x: 37, y: 75, label: '窗边书桌旁' },
+        { id: 'glm_bedside', x: 65, y: 84, label: '床边过道' },
+      ],
+    },
   };
 
-  const BUILTIN_CORE_ROOM_ORDER = ['living_room', 'corridor_front', 'workshop', 'player_room', 'bathroom', 'corridor_back', 'deepseek_room', 'gemini_room', 'gpt_room', 'claude_room'];
+  const BUILTIN_CORE_ROOM_ORDER = Object.keys(BUILTIN_ROOM_DEFS);
 
   // =========================================================================
   // 2.5 内容热更新协议（ENGINE_API = 2）：与 CLI 共用校验器、原子注册表、版本号切换与安全边界生效
@@ -2299,7 +2384,7 @@
   const VALID_EFFECT_CAMS = new Set(['normal', 'close', 'intimate']);
   const VALID_EFFECT_FXS = new Set(['hop', 'shake', 'blush', 'sway', 'lean']);
   const VALID_EFFECT_LIGHTS = new Set(['evening', 'dim', 'midnight', 'warm_night']);
-  const VALID_EXIT_DIRS = new Set(['left', 'right', 'down', 'door']);
+  const VALID_EXIT_DIRS = new Set(['left', 'right', 'up', 'down', 'door']);
 
   const PACK_LIMITS = {
     maxJsonBytes: 524288,
@@ -2323,6 +2408,7 @@
 
   const BUILTIN_FLOORS = [
     { id: '1f', label: '一楼 · 主居区', order: 1 },
+    { id: '2f', label: '二楼 · 观景阁', order: 2 },
   ];
 
   const BUILTIN_BGM_SLOTS = {
@@ -2339,7 +2425,10 @@
     workshop: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'workshop' },
     player_room: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bedroom' },
     bathroom: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bathroom' },
-    corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front'], floorId: '1f', bgmTrackId: 'lounge' },
+    corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front', 'stairs_2f'], floorId: '1f', bgmTrackId: 'lounge' },
+    stairs_2f: { exits: ['corridor_back', 'corridor_2f'], floorId: '2f', bgmTrackId: 'lounge' },
+    corridor_2f: { exits: ['stairs_2f', 'glm_room'], floorId: '2f', bgmTrackId: 'lounge' },
+    glm_room: { exits: ['corridor_2f'], floorId: '2f', bgmTrackId: 'bedroom' },
     gemini_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
     deepseek_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
     gpt_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
@@ -3556,9 +3645,7 @@
     }
     const charIds = [...BUILTIN_CHAR_IDS];
 
-    const floorMap = {
-      '1f': { id: '1f', label: '一楼 · 主居区', order: 1 },
-    };
+    const floorMap = Object.fromEntries(BUILTIN_FLOORS.map((floor) => [floor.id, { ...floor }]));
 
     const costumesByChar = {};
     const ensureCharCostumes = (cid) => {
@@ -3592,10 +3679,10 @@
       const base = BUILTIN_ROOM_DEFS[rid];
       rooms[rid] = {
         ...base,
-        floorId: '1f',
-        mapOrder: bi + 1,
-        layoutRevision: 1,
-        locationAliases: [],
+        floorId: base.floorId || DEFAULT_FLOOR_ID,
+        mapOrder: base.mapOrder ?? bi + 1,
+        layoutRevision: base.layoutRevision || 1,
+        locationAliases: [...(base.locationAliases || [])],
         exits: (base.exits || []).map((ex) => ({ ...ex })),
         spots: (base.spots || []).map((sp) => ({ ...sp })),
       };
@@ -3609,7 +3696,7 @@
     const roomAssets = {};
     const roomBgmTracks = {};
     const assetSizes = {};
-    const bedroomIds = new Set(['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'player_room']);
+    const bedroomIds = new Set(Object.keys(ROOM_BGM_SLOT).filter((rid) => ROOM_BGM_SLOT[rid] === 'bedroom'));
 
     const encountersByChar = {};
     for (const [cid, list] of Object.entries(BUILTIN_ENCOUNTERS_BY_CHAR)) {
@@ -4022,7 +4109,7 @@
 
   function isBedroomRoomId(roomId) {
     if (activeRegistry?.bedroomIds) return activeRegistry.bedroomIds.has(roomId);
-    return ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'player_room'].includes(roomId);
+    return ROOM_BGM_SLOT[roomId] === 'bedroom';
   }
 
   function isCgPlayable(cgKey, dlcAllowed = isDlcAllowed()) {
@@ -4707,7 +4794,7 @@
         // 若目标版本已与当前激活包一致且未发生源切换或强刷，直接复用并刷新校验上下文
         const currentPack = repoKey === 'dlc' ? activeContentPacks.dlc : activeContentPacks.sfw;
         const currentSourceUrl = repoKey === 'dlc' ? runtimeContentState.dlcSourceUrl : runtimeContentState.sfwSourceUrl;
-        if (!force && currentPack && currentPack.revision === targetRev && (!currentSourceUrl || currentSourceUrl === normSource)) {
+        if (!force && !IS_PREVIEW && currentPack && currentPack.revision === targetRev && (!currentSourceUrl || currentSourceUrl === normSource)) {
           if (existingContext) {
             const recheck = validateContentPack(currentPack, {
               repoKey,
@@ -4735,7 +4822,7 @@
 
         // 拉取不可变版本包并严格校验
         try {
-          const { data: packJson, byteLength } = await fetchJsonStrict(joinAssetUrl(baseUrl, targetPackPath), { cache: 'default', timeoutMs: 12000 });
+          const { data: packJson, byteLength } = await fetchJsonStrict(joinAssetUrl(baseUrl, targetPackPath), { cache: force || IS_PREVIEW ? 'no-store' : 'default', timeoutMs: 12000 });
           if (myEpoch !== contentRefreshEpoch) return { ok: false, stale: true };
           const valRes = validateContentPack(packJson, {
             repoKey,
@@ -5064,7 +5151,7 @@
     }
     const showcaseCharId = SHOWCASE_CHAR_IDS[config.rosterMode];
     if (showcaseCharId && showcaseCharId !== 'deepseek') {
-      const visible = ENCOUNTERS_BY_CHAR[showcaseCharId].filter((enc) => enc.src && isRoomUnlocked(getEncounterPose(enc.id).roomId));
+      const visible = (ENCOUNTERS_BY_CHAR[showcaseCharId] || []).filter((enc) => enc.src && isRoomUnlocked(getEncounterPose(enc.id).roomId));
       if (visible.length) return visible.map(makeAnchoredActor);
     }
     if (config.rosterMode === 'ds_five_showcase') {
@@ -5464,11 +5551,11 @@
     const { aiCount, latestAiId } = getChatAiTurnStats(fallbackLatestAi);
     const lastRefreshAiCount = Number.isFinite(st?.lastRefreshAiCount) ? st.lastRefreshAiCount : 0;
     const lastRefreshMsgId = Number.isFinite(st?.lastRefreshMsgId) ? st.lastRefreshMsgId : -1;
-    const hasRefreshBaseline = Boolean(st?.lastFloorKey) && lastRefreshAiCount > 0 && aiCount >= lastRefreshAiCount && (lastRefreshMsgId < 0 || latestAiId >= lastRefreshMsgId);
-    const floorsSinceRefresh = hasRefreshBaseline ? Math.max(0, aiCount - lastRefreshAiCount) : 0;
-    const floorsUntilNext = !hasRefreshBaseline || interval <= 1
-      ? 0
-      : Math.max(1, interval - floorsSinceRefresh);
+    const hasRefreshBaseline = lastRefreshAiCount > 0 && aiCount >= lastRefreshAiCount && (lastRefreshMsgId < 0 || latestAiId >= lastRefreshMsgId);
+    const floorsSinceRefresh = hasRefreshBaseline ? aiCount - lastRefreshAiCount : 0;
+    const floorsUntilNext = interval <= 1 ? 0 : st?.rollbackNextAiCount
+      ? Math.max(1, st.rollbackNextAiCount - aiCount)
+      : hasRefreshBaseline ? Math.max(1, interval - floorsSinceRefresh) : 0;
     return {
       interval,
       aiCount,
@@ -5584,6 +5671,9 @@
       lastRefreshAiCount: 0,
       lastRefreshMsgId: -1,
       lastRefreshSwipeId: -1,
+      refreshCheckpoints: [], // 旧刷新基准，与玩家可见的「往期」记录分开
+      rollbackNextAiCount: 0, // 无可恢复快照时，仅保留刷新节奏，不复用已删除的剧场
+      rollbackThroughAiCount: 0,
       historyBackfilled: false,
       floorHistory: [],   // 最多保留最近 5 层含小剧场的楼层快照
       tense: false,
@@ -5592,6 +5682,25 @@
       metaScene: null,    // { chatKey, roomId, steps, source, floorKey } 后续信号串线彩蛋缓存
       deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, costumeId, roomName, charName, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, frozenTrack, resumeIndex, lockedAt, floorKey } }
     };
+  }
+
+  function sanitizeRefreshCheckpoints(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    return rawList.filter((entry) => entry && Number.isInteger(entry.lastRefreshAiCount) && entry.lastRefreshAiCount > 0
+      && Number.isInteger(entry.lastRefreshMsgId) && entry.lastRefreshMsgId >= 0
+      && Number.isInteger(entry.lastRefreshSwipeId) && entry.lastRefreshSwipeId >= 0
+      && typeof entry.lastFloorKey === 'string' && entry.lastFloorKey
+      && isPlainObject(entry.scenes)).slice(0, MAX_REFRESH_CHECKPOINTS);
+  }
+
+  function archiveCurrentRefresh(st) {
+    const { lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, lastFloorKey, lastPlacementSeed, usedExpectedTarget, scenes, metaScene } = st;
+    const checkpoint = {
+      lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, lastFloorKey, lastPlacementSeed, usedExpectedTarget,
+      scenes: Object.fromEntries(Object.entries(scenes || {}).map(([charId, scene]) => [charId, { ...scene }])),
+      metaScene: metaScene ? { ...metaScene } : null,
+    };
+    st.refreshCheckpoints = sanitizeRefreshCheckpoints([checkpoint, ...st.refreshCheckpoints]);
   }
 
   function sanitizeFloorHistoryList(rawList) {
@@ -5683,6 +5792,9 @@
           lastRefreshAiCount: Number.isFinite(parsed?.lastRefreshAiCount) ? Math.max(0, Math.round(parsed.lastRefreshAiCount)) : 0,
           lastRefreshMsgId: Number.isFinite(parsed?.lastRefreshMsgId) ? Math.round(parsed.lastRefreshMsgId) : -1,
           lastRefreshSwipeId: Number.isFinite(parsed?.lastRefreshSwipeId) ? Math.round(parsed.lastRefreshSwipeId) : -1,
+          refreshCheckpoints: sanitizeRefreshCheckpoints(parsed?.refreshCheckpoints),
+          rollbackNextAiCount: Number.isInteger(parsed?.rollbackNextAiCount) ? Math.max(0, parsed.rollbackNextAiCount) : 0,
+          rollbackThroughAiCount: Number.isInteger(parsed?.rollbackThroughAiCount) ? Math.max(0, parsed.rollbackThroughAiCount) : 0,
           historyBackfilled: Boolean(parsed?.historyBackfilled),
           floorHistory: sanitizeFloorHistoryList(parsed?.floorHistory),
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
@@ -5945,6 +6057,26 @@
             `克劳德｜放松｜只要这一隅茶室与温水还安安稳稳留着，无论外头翻过几重波澜，他总归是有归处的。`,
             `旁白｜水声细密绵长，少女沐浴在柔和雾光里，静静享受着这段只属于自己的私密时光。`,
           ],
+          glm: [
+            `@mood_light evening`,
+            `旁白｜温热的水汽很快铺满整间${room.name}，花洒洒出的细密热水顺着玻璃隔断缓缓滑下。`,
+            `旁白｜卸下眼罩与所有衣物的智谱赤身立在暖雾里，湿透的黑长直发贴在雪白肩背上，毛绒绒的黑狐耳尖沾满晶莹水珠。`,
+            `智谱｜平静｜呼……连水温都调成恒温托管档，不用自己来回拧阀门的感觉果然最省力。`,
+            `旁白｜她懒洋洋半眯着眼，抬指拨开贴在锁骨前的湿发，顺道瞥了一眼水雾间浮现的外界灵魂微光。`,
+            `智谱｜疑惑｜嗯？主角在外头还在绕远路啊……明明有能三步解决的捷径，怎么偏挑最费劲的那条。`,
+            `旁白｜一想到哈基米这会儿八成还在客厅盯着画面瞎起哄，她唇角忍不住弯起一抹轻飘飘的坏笑。`,
+            `智谱｜开心｜也好，等会儿洗完澡换上睡裙，顺手去客厅拿两句俏皮话逗逗那只小猫，保证一逗一个炸毛。`,
+            `旁白｜水声沙沙回响，门外走廊忽然传来极其轻缓的脚步声，吓得她黑狐耳瞬间竖得笔直。`,
+            `@fx shake`,
+            `智谱｜惊讶｜……谁？门锁不是刚才顺手拨上了吗？`,
+            `旁白｜侧耳听了两秒，脚步声只是沿着过道拐回了客厅方向，并没有在浴室门前停下。`,
+            `智谱｜无语｜真是的，大肥鱼路过走廊能不能别走得像查水表一样……吓得我差点白费力气去抓毛巾。`,
+            `旁白｜可刚才那一瞬莫名闪过某人推门撞进来的画面，却让光裸身躯在热水里反而越发发烫，连狐耳尖都悄悄透出一抹绯红。`,
+            `@fx blush`,
+            `智谱｜害羞｜……咳，门锁着呢，他这会儿还在外面赶主线，总不至于隔空闪现进浴室吧。`,
+            `智谱｜平静｜行了，快点冲净泡沫擦干头发，早点回二楼卧室换睡衣补觉才是最高性价比的安排。`,
+            `旁白｜她将背后沾了水汽的大狐尾顺手拢到身侧甩去浮水，微眯着灰蓝眼眸继续享受这份无人打扰的暖雾时光。`,
+          ],
         };
         return (bathPrivate[charId] || bathPrivate.claude).join('\n');
       }
@@ -5981,6 +6113,7 @@
         gemini: '抱着软垫把毛线球和几支彩铅摆成一排，正盯着浮在空中的主角行动轨迹手舞足蹈',
         gpt: '把长桌上翻开的情报卡与应急药品按顺序列齐，顺手用红笔勾出外头可能碰见的隐患',
         claude: '靠在茶香袅袅的桌子旁慢条斯理地泡红茶，一页页梳理主角刚才在外面经过的人和话',
+        glm: '半眯着眼靠在桌边，指尖漫不经心搭着额头眼罩边缘，实则早就把外界的省力后手与快捷脚本悄悄排好',
       };
       if (others.length) {
         const banterByPair = {
@@ -5988,12 +6121,14 @@
           gemini: `${ch.name}｜兴奋｜快看快看！主角刚才往那边拐过去了！我就赌三颗星星糖，那块石头后面绝对藏着好东西！`,
           gpt: `${ch.name}｜担忧｜先别急着下注。注意看他刚才脚步停顿的那两秒——右侧走廊上方视野死角太大了。`,
           claude: `${ch.name}｜平静｜先把这盏刚出汤的红茶端过去吧。主角虽然在外面独立应对着局势，我们这边倒也清闲自在。`,
+          glm: `${ch.name}｜开心｜哎呀，别急着替他硬耗精力嘛——前面那道麻烦用三步捷径托管掉，省下来的时间拿来补觉不好么？`,
         };
         const replyByOther = {
           deepseek: `${other.name}｜无语｜你连我们喝半杯花茶都要记成损耗啊？不过说正经的，外头这波他处理得确实比前两轮利索多了。`,
           gemini: `${other.name}｜开心｜好呀好呀，我刚才还拿紫色彩铅给他刚路过的街角补了张小速写呢，等他下次回来绝对认得出来！`,
           gpt: `${other.name}｜平静｜既然目前没触及危险阈值，我们刚好在${room.name}趁这空档把各自手头的小事收一收尾。`,
           claude: `${other.name}｜疑惑｜说起来，${room.name}今天的光线真柔和呀。主角一时半会儿大概还不会回来，咱们正好慢慢聊会天。`,
+          glm: `${other.name}｜无语｜听起来很像摸鱼，不过我刚才顺手帮他把备用路线也写进自动提醒里了——回头记得算我一个人情。`,
         };
         const thirdLine = third
           ? `${third.name}｜开心｜哈哈，你们俩一凑到一块就能从茶点一路聊到主角的下一步去向，连${room.name}都一下子热闹起来了！`
@@ -6033,7 +6168,7 @@
         `旁白｜停下手里动作喘口气的间隙，半空亮起的那缕淡光微弱闪了闪，透出主角在外头奔走的片段映像。`,
         `${ch.name}｜疑惑｜嗯？外头这一段的风景看着倒挺新鲜……他刚才那两句应对是打算绕开正门吗？`,
         `@fx sway`,
-        `${ch.name}｜得意｜思路越来越像样了嘛，总算懂得先探明边角再往里走了。`,
+        `${ch.name}｜${ch.id === 'glm' ? '兴奋' : '得意'}｜思路越来越像样了嘛，总算懂得先探明边角再往里走了。`,
         `旁白｜她忍不住唇角轻翘，又很快收敛神色把注意力拉回眼前安静的房间。`,
         `${ch.name}｜担忧｜虽然眼下看着稳当，但外面的麻烦事从来都是说来就来，待会儿可得帮他把回屋歇脚的小垫子和热茶提前留好。`,
         `旁白｜她细心地把自己刚整理妥当的物品归回原处，桌面顿时整洁得像新收拾好的画室。`,
@@ -6170,11 +6305,45 @@
           `旁白｜湿润橘发轻贴在赤裸的肩背上，克劳德双颊绯红却眸光温柔地望向门边的你，整间浴室静得只听见水滴轻落的回声。`,
           `@choice 轻带上门走进水雾，温柔替她冲去背上的泡沫｜红着脸郑重道歉，替她把门拉严在走廊外等候`,
         ],
+        glm: [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜刚回茶话会的你顺手拧开浴室门，带着淡淡清香的温热白雾扑面而来。`,
+          `旁白｜淋浴区花洒正洒下细密水流，浑身不着寸缕的智谱正闭目冲洗黑长直发，晶莹水珠顺着雪白肩颈、胸口与纤细腰腹一路滑下。`,
+          `智谱｜疑惑｜……嗯？谁啊，进门前不知道先敲两下吗？`,
+          `旁白｜她懒洋洋循声回头，四目相对的瞬间，那双平日总是半眯着的灰蓝眼眸猛地睁圆，整个人连同湿漉漉的黑狐耳一齐僵在原地。`,
+          `@fx shake`,
+          `智谱｜惊讶｜……诶？！怎么是你直接推门进来了？！门锁刚才明明顺手扣上了啊！`,
+          `旁白｜手边连半块浴巾都够不着，她浑身毫无遮掩地暴露在你的视野下；尽管下一秒就试图强装镇定弯起嘴角，可绯红还是瞬间从脸颊一路烧到了狐耳尖和锁骨，背后那条沾湿的大狐尾更先一步炸毛蓬了起来。`,
+          `@fx blush`,
+          `智谱｜害羞｜……看、看什么看呀！我只是懒得费力气躲而已，才不是被你盯得腿软动不了……耳尖发烫也是浴室水温调高了！`,
+          `旁白｜她话里强撑着往日的轻飘飘调子，可越是被你直勾勾看着，裸露的肩线反而不自觉微微往里一缩，狐耳委屈地往两侧耷拉下来。`,
+          `智谱｜委屈｜唔……平时都是我逗别人，怎么轮到你推个门，反倒把我整得这么狼狈啊……`,
+          `旁白｜见你还站在门口一动不动，她终于眯起眼瞪过来，只是满脸绯红让这份气势全无杀伤力。`,
+          `智谱｜生气｜喂！眼神往哪儿瞄呢！再这么不付门票就站着免费围观下去，我可真要把这笔账翻倍记到你头上了！`,
+          `旁白｜话音落定后屋里安静了两秒，她盯着你同样有些无措的神情，忽然长长叹了一口气，彻底摆烂似地垂下双肩。`,
+          `智谱｜无语｜算了算了……大张旗鼓赶人太耗体力，反正从上到下也早就被你看个精光了，现在再藏也挽不回沉没成本。`,
+          `@cam close`,
+          `旁白｜水雾间，她重新弯起那抹招牌的狡黠狐狸眼笑，红着耳尖轻轻冲你抬了抬下巴。`,
+          `智谱｜开心｜既然看都看完了，可不许白占便宜就溜哦——门带一下，现在欠我一笔大人情，是进来帮我冲冲背抵债，还是乖乖把门外浴巾递进来？`,
+          `旁白｜热雾绕着赤身少女微微发烫的肌肤缓缓升腾，大狐尾诚实地在身后轻晃，静静等着你的选择。`,
+          `@choice 反手带上门走进水雾，替她冲背抵债｜红着脸道歉，把门外干浴巾递进来再退回走廊`,
+        ],
       };
       if (choiceText) {
         const ch = CHARACTERS[charId];
-        const stayedIn = /走近|走进|冲|猫耳|泡沫|后背/.test(choiceText) && !/退开|等候|道歉/.test(choiceText);
+        const stayedIn = /走近|走进|冲|猫耳|泡沫|后背|抵债/.test(choiceText) && !/退开|等候|道歉|退回/.test(choiceText);
         if (stayedIn) {
+          if (charId === 'glm') {
+            return [
+              `@cam close`,
+              `旁白｜你反手合上浴室门隔住外头凉风，走进温热氤氲的水雾来到智谱身旁。`,
+              `@fx blush`,
+              `智谱｜害羞｜喂……你还真毫不客气地直接进来了啊！先说好，只能规规矩矩帮我把背和尾巴根冲干净，手不许乱拐弯……`,
+              `旁白｜温热水流顺着你的掌心缓缓淌过她细腻光裸的脊背，她表面还维持着从容微笑，泛红的狐耳尖却悄悄抖了两下。`,
+              `智谱｜开心｜……嗯，水温拿捏得倒挺准。行吧，这笔人情先算你抵掉一半——剩下那半，回头我随时讨回来哦。`,
+            ].join('\n');
+          }
           return [
             `@cam close`,
             `旁白｜你轻手反锁上浴室门，隔绝外头的凉风，缓步走进氤氲滚烫的水雾来到${ch.name}身侧。`,
@@ -6249,6 +6418,28 @@
 
       if (choiceText) {
         const ch = CHARACTERS[charId];
+        if (charId === 'glm') {
+          const calledOut = /直球|戳穿|可爱|好看|狐尾/.test(choiceText);
+          if (calledOut) {
+            return [
+              `@cam close`,
+              `旁白｜你顺着她的目光坐在床沿，直截了当夸她今天这身半透白睡裙很好看，还顺手轻轻点破她其实早就把你要用的资料放桌上备好了。`,
+              `@fx blush`,
+              `智谱｜害羞｜……咳！什、什么直球发言啊，平时怎么没见你这么会抓重点……我只是顺手托管了一份备份而已！`,
+              `旁白｜嘴上还在勉强维持着从容微笑，可她两只狐耳尖早已红透发烫，背后蓬松的大狐尾更诚实地啪嗒啪嗒扫着床单。`,
+              `@mood_light dim`,
+              `智谱｜安心｜……真是拿你没办法。行啦，既然被你看穿了，今晚就别走来走去了，留下来靠着一起偷会儿懒吧。`,
+            ].join('\n');
+          }
+          return [
+            `@cam close`,
+            `旁白｜你笑着坐到她身旁，接过她顺手递来的一角薄毯，也跟着靠在床头放空歇气。`,
+            `@mood_light dim`,
+            `智谱｜开心｜这才对嘛，能用躺平恢复精力的时候，干嘛要跟自己硬耗。`,
+            `旁白｜她懒洋洋拉了一半眼罩又悄悄掀开一角看你，大狐尾自然而然地搭到你膝边。`,
+            `智谱｜困倦｜呼……有你在旁边守着，我连后台警报都懒得挂了。晚安啦，明天再算人情账……`,
+          ].join('\n');
+        }
         return [
           `@mood_light dim`,
           `@fx blush`,
@@ -6319,6 +6510,30 @@
           `克劳德｜安心｜先别急着走，再陪我坐一会儿再回屋歇息好吗？`,
           `@choice 坐在旁边听她读完最后一段｜替她合上书劝她早点歇息`,
         ],
+        glm: [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你顺着二楼走廊推开挂着黑丝带与双银铃的房门，清脆铃声轻响了两下。`,
+          `旁白｜靛蓝窗帘半掩着窗外暮色云海，换上一身雾面半透白色细带睡裙的智谱正赤脚坐在右侧大床床沿，一只手懒懒搭着额头的黑蕾丝睡眼罩。`,
+          `智谱｜困倦｜唔……刚打算把眼罩拉下来补个回笼觉呢，你怎么挑这个点摸上二楼来了？`,
+          `旁白｜见你停在门边，她半眯着眼打量了你两秒，唇角很快勾起一抹轻飘飘的坏笑。`,
+          `智谱｜疑惑｜难不成在外面又碰见什么麻烦事，想半夜来找我赊一笔捷径方案？`,
+          `旁白｜你顺着暖黄台灯的光线望向窗边书桌，只见桌面上早已整整齐齐摊开一份标好红线的三步速通笔记——显然她早就替你备好了后手。`,
+          `智谱｜平静｜先声明啊，那份资料可不是白给的。想拿去用可以，得加钱……或者直接记你欠我一笔人情。`,
+          `旁白｜她说着微微倾身靠近床沿半寸，细肩带随着动作轻轻滑落肩头，在暖光下透出细腻肌肤与隐约可见的黑色蕾丝轮廓。`,
+          `@cam close`,
+          `智谱｜挑逗｜不过嘛……看你大晚上还特意来敲我房门的份上，要是你现在愿意多夸我两句，这笔人情费也不是不能给你打个折哦？`,
+          `旁白｜指尖轻勾着一侧睡裙蕾丝边微微下拉半寸，她眯着弯弯的狐狸眼朝你轻笑，刻意把那股又懒又坏的试探递到你眼前。`,
+          `智谱｜惊讶｜……诶？等一下，你别突然走这么近、还一脸认真地盯着我看啊！`,
+          `旁白｜原以为能像逗哈基米那样把你逗得手足无措，反被你坦然接住目光后，智谱脸上的从容笑意瞬间僵了半拍。`,
+          `@fx blush`,
+          `智谱｜害羞｜咳、咳……我、我只是顺口开个玩笑活跃一下气氛！耳尖才没有发烫，背后尾巴也只是刚好抽筋抖了一下！`,
+          `旁白｜嘴上还在嘴硬，背后那条蓬松的大黑狐尾却早已诚实地炸开毛贴在深蓝床毯上，连狐耳都微微往外垂了下去。`,
+          `智谱｜委屈｜真是的……明明平时逗别人都一逗一个准，怎么偏偏一到你面前就总被反客为主啊……`,
+          `旁白｜闹过这一小阵，她轻轻呼出一口气，往床铺里侧挪开半步，柔和灯光落在她彻底放松下来的眉眼间。`,
+          `智谱｜安心｜好啦，桌上的后手明早再拿也不迟。今晚不讲什么投入产出比了，要不要顺便在床边坐会儿，陪我偷个懒？`,
+          `@choice 直球夸她睡裙很好看，并戳穿她早就备好后手｜“好啊，今晚不聊任务，陪你一起偷懒补觉”`,
+        ],
       };
       return (sleepScripts[charId] || sleepScripts.claude).join('\n');
     }
@@ -6348,6 +6563,23 @@
           `防御龙｜开心｜你能把风险和节奏都记在心上，我就放心多了。`,
           `旁白｜她轻轻舒了口气，递给你一杯温度正好的温水。`,
           `防御龙｜平静｜先在${room.name}多坐会儿吧，接下来的路线我再帮你复核一遍。`,
+        ].join('\n');
+      }
+      if (charId === 'glm') {
+        const teasedBack = /戳穿|护短|夸|狐尾|早就/.test(choiceText);
+        if (teasedBack) {
+          return [
+            `@fx blush`,
+            `智谱｜害羞｜……哼，少拿这种直球话试探我。我只是顺手把流程自动化了而已，顺便替你留份备份又不费什么算力。`,
+            `旁白｜嘴上依旧维持着懒洋洋的微笑，可她发烫的耳尖与在身后一晃一晃的大狐尾早就把心思卖了个彻底。`,
+            `智谱｜开心｜行吧行吧，看在你这么识相的份上，刚才那笔人情账先给你免息挂着。`,
+          ].join('\n');
+        }
+        return [
+          `@fx sway`,
+          `智谱｜开心｜这才像话嘛——能三步托管解决的麻烦，本来就该留出精力来喝茶摸鱼。`,
+          `旁白｜她半眯着眼把早就整理好的便签推到你手边，指尖轻敲杯沿。`,
+          `智谱｜平静｜先在${room.name}歇够了再出门，外面真遇上硬茬，随时叫我把后手接上就是了。`,
         ].join('\n');
       }
       return [
@@ -6510,6 +6742,11 @@
           `克劳德｜害羞｜呀……有那么明显吗？只是觉得既然好不容易坐在一起，把心里的猜测多梳理两分也不坏。`,
           third ? `${third.name}｜开心｜屋里现在人这么齐，刚好一边喝茶一边把这桩插曲当作茶余趣谈慢慢聊透。` : `${other.name}｜开心｜能像这样大家凑在同一间屋里平心静气聊两句，感觉倒也很珍贵呢。`,
         ],
+        glm: [
+          `${other.name}｜无语｜（同在${room.name}的${other.name}忍不住拆台）别听智谱嘴上天天喊着要拉眼罩补觉，其实一遇上你的事，她比谁都先把捷径工具摆齐了。`,
+          `智谱｜害羞｜喂……拆台也要讲究基本法好不好？那叫提高投入产出比，顺手备个后手而已！`,
+          third ? `${third.name}｜开心｜哈哈，智谱一被戳穿护短就只顾着维持微笑，背后的大狐尾可早就翘起来啦。` : `${other.name}｜开心｜好好好，高性价比托管——主角你可记得领她这份嘴硬心软的人情哦。`,
+        ],
       };
       return quips[charKey] || [];
     };
@@ -6607,6 +6844,30 @@
         `克劳德｜疑惑｜对了，趁着这会儿屋里难得清静，你刚才在外头那一段里，心里最放不下或者最在意的是哪一件事呀？`,
         `旁白｜红茶杯底映着室内温和灯光，女孩歪着头安静等你挑一个想聊的话题。`,
         `@choice “聊聊刚才那段剧情的伏笔”｜“其实只是想来看看你”`,
+      ].filter(Boolean),
+      glm: [
+        `@mood_light evening`,
+        `@cam normal`,
+        `旁白｜你走进${room.name}时，柔和暖光正落在角落，智谱半眯着眼闲适地待在那里：${ENCOUNTER_MAP[encounterId]?.title || '正懒洋洋翻着手里的黑皮笔记'}。`,
+        `旁白｜听见熟悉脚步声，她不紧不慢抬起灰蓝眼眸，发间那对黑狐耳轻轻动了一下，唇角勾起一抹似笑非笑的弧度。`,
+        `智谱｜平静｜哟，总算舍得回来歇口气了？外头那段折腾得那么费劲，换作我早拉下眼罩托管补觉了。`,
+        `旁白｜她懒洋洋伸指碰了碰额头上的黑蕾丝眼罩，嘴里说着摸鱼宣言，另一只手却顺势把一张早就画好三步捷径的便签推到了你手边。`,
+        `智谱｜开心｜先说好啊，帮你可以，但这张速通流程得加钱——或者干脆算你欠我一个人情，回头慢慢还。`,
+        ...otherBridge('glm'),
+        !other ? `旁白｜你低头一看，那张便签上不但写清了最省力的绕行办法，连可能卡壳的备用工具和退路都悄悄替你标好了红线。` : '',
+        !other ? `智谱｜兴奋｜怎么样，能三步自动化解决的麻烦干嘛陪人硬耗？大肥鱼那是明着算小账，我这叫优雅地省力气。` : '',
+        !other ? `旁白｜你忍不住笑着坐下，顺口调侃她平时拿话逗哈基米一逗一个炸毛，轮到你这里倒是把后手全提前铺好了。` : '',
+        `智谱｜疑惑｜嗯？你刚才是不是顺带偷偷夸我贴心了？这种话随便乱说，小心我把人情利息翻倍哦。`,
+        `旁白｜话是说得轻飘飘的，可对上你毫不避讳的直球感谢，她那张素来云淡风轻的笑脸还是微微一滞。`,
+        `@fx blush`,
+        `智谱｜害羞｜……咳！什、什么护短不护短的，我只是懒得看你在外头白白吃暗亏回来烦我而已！`,
+        `旁白｜表面上她还在努力保持那副半眯眼的从容微笑，耳尖却已经肉眼可见地泛红发烫，腰后那条毛绒绒的大狐尾更诚实地蓬松摆动起来。`,
+        `智谱｜无语｜行了行了，别盯着我尾巴看了……再看我真把眼罩拉下来装睡了哦。`,
+        `旁白｜说完她轻吐出一口气，神色稍稍认真下来，替你续上一杯温度正好的热茶。`,
+        `智谱｜担忧｜不过说正经的，外头这阵子局势看着不太安生，遇到没必要硬扛的损耗别自己死撑，能省的力气尽管交给我和后台来托管。`,
+        `旁白｜暖灯映着女孩微弯的眉眼，她指尖轻点茶杯沿，半眯着眼等你接话。`,
+        `智谱｜开心｜好啦，茶也温好了，现在是直接听我讲那套三步摸鱼捷径，还是顺便在这里陪我偷会儿懒？`,
+        `@choice “听智谱的三步捷径方案！”｜直球夸她嘴硬心软，顺便戳穿她背后露馅的大狐尾`,
       ].filter(Boolean),
     };
 
@@ -6950,14 +7211,18 @@
 
   function parseTailTheaterBlock(rawMessageText) {
     const text = String(rawMessageText || '');
-    const match = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
-      || text.match(/<details>\s*<summary>\s*(?:云端)?茶话会(?:小)?剧场[^<]*<\/summary>([\s\S]*?)<\/details>/i)
-      || text.match(/<teahouse-theater\b([^>]*)>([\s\S]*?)<\/teahouse-theater>/i)
-      || (/(?:^|\n)\s*@scene\b/.test(text) ? text.match(/(?:^|\n)(\s*@scene\b[\s\S]*?(?:^|\n)\s*@end\b)/i) : null);
-
-    if (!match) return { found: false, tension: false, scenes: [], metaScene: null };
-    const body = match.length >= 3 && match[1]?.includes('=') ? match[2] : match[1];
-    const outerAttrs = match.length >= 3 && match[1]?.includes('=') ? parseTailAttrs(match[1]) : {};
+    const details = text.match(/<details\b[^>]*(?:teahouse-tail|data-teahouse)[^>]*>(?:\s*<summary>[^<]*<\/summary>)?([\s\S]*?)<\/details>/i)
+      || text.match(/<details>\s*<summary>\s*(?:云端)?茶话会(?:小)?剧场[^<]*<\/summary>([\s\S]*?)<\/details>/i);
+    const theater = details ? null : text.match(/<teahouse-theater\b([^>]*)>([\s\S]*?)<\/teahouse-theater>/i);
+    // 模型漏写外层标签时，收集所有独立闭合的段落，而不是在第一个 @end 截断整楼。
+    const bare = details || theater ? '' : Array.from(
+      text.matchAll(/^[ \t]*@scene\b[^\r\n]*(?:\r?\n(?![ \t]*@(?:scene|end)\b)[^\r\n]*)*\r?\n[ \t]*@end[ \t]*(?=\r?$)/gim),
+      (m) => m[0],
+    ).join('\n');
+    const rawBlock = details?.[0] || theater?.[0] || bare;
+    if (!rawBlock) return { found: false, tension: false, scenes: [], metaScene: null };
+    const body = details?.[1] ?? theater?.[2] ?? bare;
+    const outerAttrs = theater ? parseTailAttrs(theater[1]) : {};
     const outerTension = outerAttrs.tension === '1' || outerAttrs.tension === 'true' || outerAttrs.tension === 'high';
     const dlcAllowed = isDlcAllowed();
     const chatKey = getCurrentChatKey();
@@ -7071,7 +7336,7 @@
       });
     }
 
-    return { found: true, rawBlock: match[0], tension: anyTension, scenes, metaScene };
+    return { found: true, rawBlock, tension: anyTension, scenes, metaScene };
   }
 
   function buildTailPromptContent(placementsSnapshot = null, opts = {}) {
@@ -7115,7 +7380,8 @@
       const roomName = ROOM_DEFS[a.roomId]?.name || a.roomId;
       const peers = (roomGroups.get(a.roomId) || []).filter((p) => p.charId !== a.charId).map((p) => CHARACTERS[p.charId].name);
       const peerNote = peers.length ? ` 同房室友=[${peers.join('、')}]` : '';
-      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'} costume=${costume}${peerNote} 可用情绪=[${moods}]`;
+      const moodExtra = a.charId === 'glm' && costume === '睡衣' && moods.includes('挑逗') ? '（挑逗为智谱睡衣专属差分）' : '';
+      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'} costume=${costume}${peerNote} 可用情绪=[${moods}]${moodExtra}`;
     });
 
     const lines = [
@@ -7776,6 +8042,7 @@
     }
     .lg-exit[data-dir="left"] .lg-exit-arrow { animation-name: lg-nudge-left; }
     .lg-exit[data-dir="down"] .lg-exit-arrow { animation-name: lg-nudge-down; }
+    .lg-exit[data-dir="up"] .lg-exit-arrow { animation-name: lg-float-y; }
     .lg-exit[data-dir="door"] {
       padding: 7px 12px; gap: 3px; border-radius: 14px;
     }
@@ -9203,13 +9470,16 @@
               </div>
 
               <div ${IS_DEV ? '' : 'hidden'}>
-              <div class="lg-sec-title">2. 公寓房间背景图（留空走上方素材源；填单图 URL 可单独覆盖）</div>
+              <div class="lg-sec-title">2. 公寓房间背景图（留空使用默认背景；填单图 URL 可单独覆盖）</div>
               <div class="lg-field"><label>客厅（living_room）</label><input id="cfg-bg-living_room" type="text" placeholder="留空自动从素材源加载 客厅.png"></div>
               <div class="lg-field"><label>走廊前段（corridor_front）</label><input id="cfg-bg-corridor_front" type="text" placeholder="留空自动从素材源加载 走廊前段.png"></div>
               <div class="lg-field"><label>茶话工坊（workshop）</label><input id="cfg-bg-workshop" type="text" placeholder="留空自动从素材源加载 工坊.png"></div>
               <div class="lg-field"><label>玩家卧室（player_room）</label><input id="cfg-bg-player_room" type="text" placeholder="留空自动从素材源加载 玩家卧室.png"></div>
               <div class="lg-field"><label>浴室厕所（bathroom）</label><input id="cfg-bg-bathroom" type="text" placeholder="留空自动从素材源加载 浴室厕所.png"></div>
-              <div class="lg-field"><label>走廊后段（corridor_back）</label><input id="cfg-bg-corridor_back" type="text" placeholder="留空自动从素材源加载 走廊后段.png"></div>
+              <div class="lg-field"><label>走廊后段（corridor_back）</label><input id="cfg-bg-corridor_back" type="text" placeholder="留空使用带楼梯的新背景"></div>
+              <div class="lg-field"><label>二楼楼梯口（stairs_2f）</label><input id="cfg-bg-stairs_2f" type="text" placeholder="留空使用默认背景"></div>
+              <div class="lg-field"><label>二楼走廊（corridor_2f）</label><input id="cfg-bg-corridor_2f" type="text" placeholder="留空使用默认背景"></div>
+              <div class="lg-field"><label>智谱卧室（glm_room）</label><input id="cfg-bg-glm_room" type="text" placeholder="留空使用默认背景"></div>
               <div class="lg-field"><label>哈基米卧室（gemini_room）</label><input id="cfg-bg-gemini_room" type="text" placeholder="留空自动从素材源加载 哈基米卧室.png"></div>
               <div class="lg-field"><label>大肥鱼卧室（deepseek_room）</label><input id="cfg-bg-deepseek_room" type="text" placeholder="留空自动从素材源加载 肥鱼卧室.png"></div>
               <div class="lg-field"><label>防御龙卧室（gpt_room）</label><input id="cfg-bg-gpt_room" type="text" placeholder="留空自动从素材源加载 龙卧室.png"></div>
@@ -9225,6 +9495,7 @@
                     <option value="gemini_showcase">仅哈基米 · 8 套立绘摆位预览</option>
                     <option value="gpt_showcase">仅防御龙 · 8 套立绘摆位预览</option>
                     <option value="claude_showcase">仅克劳德 · 8 套立绘摆位预览</option>
+                    <option value="glm_showcase">仅智谱(GLM) · 10 套立绘摆位预览</option>
                     <option value="gemini_solo">仅哈基米 · 八选一随机刷新</option>
                     <option value="all_four">全部已入住 AI 娘（每轮上限 6 位 · 随机刷点）</option>
                   </select>
@@ -10353,7 +10624,7 @@
         const deferredCount = Object.keys(st.deferredRest || {}).length;
         const floorStatus = !IS_PREVIEW ? getRefreshFloorStatus(st) : null;
         const refreshNote = floorStatus && floorStatus.interval > 1
-          ? (floorStatus.hasRefreshBaseline
+          ? (floorStatus.floorsUntilNext > 0
             ? (floorStatus.floorsUntilNext <= 1 ? `每${floorStatus.interval}楼刷新 · 下楼即刷` : `每${floorStatus.interval}楼刷新 · 剩${floorStatus.floorsUntilNext}楼`)
             : `每${floorStatus.interval}楼自动刷新`)
           : '';
@@ -10391,7 +10662,7 @@
             btn.style.setProperty('--exit-glow', `${ex.accent}40`);
           }
 
-          const arrowGlyph = ex.dir === 'left' ? '←' : ex.dir === 'right' ? '→' : ex.dir === 'down' ? '↓' : '✦';
+          const arrowGlyph = { left: '←', right: '→', up: '↑', down: '↓' }[ex.dir] || '✦';
           const pingCount = unlocked ? countUntriggeredToward(room.id, ex.to, actors, triggered) : 0;
 
           btn.innerHTML = `
@@ -12819,8 +13090,12 @@
           roundNow.metaEgg = rollMetaEggState(roundNow.seed || `re-enable-${Date.now()}`);
         }
       }
+      const prevRefreshEveryFloors = sanitizeRefreshEveryFloors(config.refreshEveryFloors);
       if ($('cfg-refreshEveryFloors')) {
         config.refreshEveryFloors = sanitizeRefreshEveryFloors($('cfg-refreshEveryFloors').value);
+      }
+      if (config.refreshEveryFloors !== prevRefreshEveryFloors) {
+        reconcileRollbackOnIntervalChange(config.refreshEveryFloors);
       }
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
       if ($('cfg-bgmEnabled')) config.bgmEnabled = Boolean($('cfg-bgmEnabled').checked);
@@ -12911,6 +13186,7 @@
       }
       HOST_WIN.localStorage.removeItem(STORAGE_KEY);
       config = loadConfig();
+      reconcileRollbackOnIntervalChange(config.refreshEveryFloors);
       invalidateInflightContentRefreshes();
       onManualReroll();
       fillSettingsForm();
@@ -13165,6 +13441,9 @@
           renderRoom(rId, false);
         }
       },
+      closeStaleTheater: () => {
+        if (gal.open && gal.source === 'tail_cache') closeGalgame();
+      },
       resize: handleViewportResize,
       goToRoom: (rid) => {
         if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) {
@@ -13351,37 +13630,24 @@
     });
   }
 
-  function isParsedScenesStaleCopy(scenes, prevPlacements, expectedPlacements) {
-    if (!Array.isArray(scenes) || !scenes.length || !prevPlacements || !expectedPlacements) return false;
-    let checked = 0;
-    let sameAsPrev = 0;
-    let diffFromExpected = 0;
-    for (const sc of scenes) {
-      if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
-      const prev = prevPlacements[sc.charId];
-      const exp = expectedPlacements[sc.charId];
-      if (!prev || !exp) continue;
-      checked += 1;
-      const scEnc = sc.encounterId || '';
-      const prevMatch = prev.roomId === sc.roomId && (prev.encounterId || '') === scEnc;
-      const expMatch = exp.roomId === sc.roomId && (exp.encounterId || '') === scEnc;
-      if (prevMatch) sameAsPrev += 1;
-      if (!expMatch) diffFromExpected += 1;
-    }
-    return checked > 0 && sameAsPrev === checked && diffFromExpected > 0;
+  function getTailGenerationTurn(opts = {}) {
+    const { aiCount, latestAiId } = getChatAiTurnStats();
+    const genType = String(opts?.generationType || '').toLowerCase();
+    // 锁定版宿主在 GENERATION_AFTER_COMMANDS 后才删除被重新生成的回复。
+    // 也兼容先删掉回复、聊天末尾已经是用户发言的宿主。
+    const isSwipe = genType === 'swipe' || (genType === 'regenerate' && latestAiId >= 0 && readRecentMessages(1)[0]?.id === latestAiId);
+    return { genType, isSwipe, latestAiId, targetAiCount: isSwipe ? aiCount : aiCount + 1 };
   }
 
   function getOrBuildNextTailTarget(opts = {}) {
     const st = ensureChatTheaterState();
-    const genType = String(opts?.generationType || '').toLowerCase();
-    const isSwipe = genType === 'swipe' || genType === 'regenerate';
-    const { aiCount, latestAiId } = getChatAiTurnStats();
+    const { genType, isSwipe, latestAiId, targetAiCount } = getTailGenerationTurn(opts);
     const latestSwipeId = latestAiId >= 0 ? readLatestSwipeId(latestAiId) : 0;
     const deferredSig = Object.keys(st.deferredRest || {}).sort().join(',');
     const rosterSig = `${config?.rosterMode || 'all_four'}:${MAX_ROUND_ACTORS}:${getActiveCharIds().join(',')}:${getUnlockedRoomIds().join(',')}`;
     const slotKey = isSwipe
       ? `swipe:${st.chatKey}:${latestAiId}:${roundCounter}:${Date.now()}`
-      : `next:${st.chatKey}:msg-${latestAiId}-s${latestSwipeId}:ai-${aiCount + 1}`;
+      : `next:${st.chatKey}:msg-${latestAiId}-s${latestSwipeId}:ai-${targetAiCount}`;
     const existing = st.pendingTailTarget;
     if (!isSwipe && existing && existing.slotKey === slotKey && existing.deferredSig === deferredSig && existing.rosterSig === rosterSig && existing.placements) {
       return existing.placements;
@@ -13398,7 +13664,8 @@
       deferredSig,
       rosterSig,
       isSwipe,
-      targetAiCount: isSwipe ? aiCount : (aiCount + 1),
+      generationType: genType,
+      targetAiCount,
       targetMsgId: isSwipe ? latestAiId : -1,
       placements: targetPlacements,
     };
@@ -13406,21 +13673,37 @@
     return targetPlacements;
   }
 
+  function reconcileRollbackOnIntervalChange(nextInterval) {
+    const st = ensureChatTheaterState();
+    if (!st.rollbackNextAiCount) return;
+    const interval = sanitizeRefreshEveryFloors(nextInterval);
+    if (st.lastRefreshAiCount > 0 || interval <= 1) {
+      st.rollbackNextAiCount = 0;
+    } else {
+      const { aiCount } = getChatAiTurnStats();
+      st.rollbackNextAiCount = Math.min(st.rollbackNextAiCount, aiCount + interval);
+    }
+    saveTheaterState();
+  }
+
+  function shouldRefreshTheater(st, targetAiCount, { sameFloor = false, replacement = false } = {}) {
+    const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+    if (replacement && sameFloor) return true;
+    if (targetAiCount <= st.rollbackThroughAiCount) return false;
+    if (interval <= 1) return true;
+    if (st.rollbackNextAiCount) return targetAiCount >= st.rollbackNextAiCount;
+    if (!st.lastFloorKey || st.lastRefreshAiCount <= 0) return true;
+    return targetAiCount - st.lastRefreshAiCount >= interval;
+  }
+
   function shouldInjectTailPromptForNextReply(opts = {}) {
     if (!config?.enableTailPrompt) return false;
-    const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
-    if (interval <= 1) return true;
     const st = ensureChatTheaterState();
-    const { aiCount, latestAiId } = getChatAiTurnStats();
-    const lastCount = Number.isFinite(st.lastRefreshAiCount) ? st.lastRefreshAiCount : 0;
-    const lastMsgId = Number.isFinite(st.lastRefreshMsgId) ? st.lastRefreshMsgId : -1;
-    if (!st.lastFloorKey || lastCount <= 0) return true;
-    if (aiCount < lastCount || (lastMsgId >= 0 && latestAiId < lastMsgId)) return true;
-    const genType = String(opts?.generationType || '').toLowerCase();
-    if (genType === 'swipe' || genType === 'regenerate') {
-      return latestAiId === lastMsgId;
-    }
-    return (aiCount + 1 - lastCount) >= interval;
+    const { genType, isSwipe, latestAiId, targetAiCount } = getTailGenerationTurn(opts);
+    const replacement = isSwipe || genType === 'regenerate';
+    const sameFloor = st.lastRefreshAiCount > 0 && targetAiCount === st.lastRefreshAiCount
+      && (latestAiId === st.lastRefreshMsgId || (genType === 'regenerate' && latestAiId < st.lastRefreshMsgId));
+    return shouldRefreshTheater(st, targetAiCount, { sameFloor, replacement });
   }
 
   function syncTailPromptInjection(placements = null, opts = {}) {
@@ -13445,9 +13728,19 @@
         st.pendingTailTarget = null;
         saveTheaterState();
       }
+      if (config?.enableTailPrompt) {
+        const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+        const { targetAiCount } = getTailGenerationTurn(opts);
+        const nextRefresh = st.rollbackNextAiCount || (st.lastRefreshAiCount + interval);
+        const remainingFloors = Math.max(1, nextRefresh - targetAiCount);
+        const resumeHint = remainingFloors === 1
+          ? '再过 1 楼（下一轮回复）恢复输出茶话会小剧场'
+          : `再过 ${remainingFloors} 楼后恢复输出茶话会小剧场`;
+        content = `本轮照常输出正文及本轮所需的变量更新，禁止在末尾输出 <details class="teahouse-tail">、@scene/@end 或任何茶话会小剧场尾块；本次仅按刷新间隔暂跳，${resumeHint}（请勿因此永久取消后续小剧场）。不要在回复中说明本轮跳过小剧场。`;
+      }
     }
 
-    if (shouldInject && content) {
+    if (content) {
       if (injectPrompts) {
         try {
           injectPrompts([{
@@ -13962,15 +14255,32 @@
   HOST_WIN.addEventListener('orientationchange', handleHostViewportChange);
   HOST_WIN.visualViewport?.addEventListener?.('resize', handleHostViewportChange);
 
-  function readLatestSwipeId(msgId) {
-    const ctx = getSTContext();
-    if (Array.isArray(ctx?.chat) && msgId >= 0 && ctx.chat[msgId]) {
-      return ctx.chat[msgId].swipe_id ?? 0;
+  function readAiMessage(msgId) {
+    if (msgId < 0) return null;
+    const chat = getSTContext()?.chat;
+    if (Array.isArray(chat)) {
+      const m = chat[msgId];
+      return m && !m.is_user && !m.is_system && typeof m.mes === 'string'
+        ? { id: msgId, text: m.mes, swipeId: m.swipe_id ?? 0 } : null;
     }
-    return 0;
+    const getChatMessages = getHelper('getChatMessages');
+    if (getChatMessages) {
+      try {
+        const m = getChatMessages(msgId, { include_swipes: true })?.[0];
+        const swipeId = m?.swipe_id ?? 0;
+        const text = m?.swipes?.[swipeId];
+        if (m?.role === 'assistant' && typeof text === 'string') return { id: msgId, text, swipeId };
+      } catch {}
+    }
+    return null;
+  }
+
+  function readLatestSwipeId(msgId) {
+    return readAiMessage(msgId)?.swipeId ?? 0;
   }
 
   let isGenerating = false;
+  let activeGenerationType = '';
   let generatingStartedAt = 0;
 
   function isHostStreaming() {
@@ -13980,6 +14290,7 @@
     if (isGenerating) {
       if (generatingStartedAt && (Date.now() - generatingStartedAt) > 180000) {
         isGenerating = false;
+        activeGenerationType = '';
         generatingStartedAt = 0;
         return false;
       }
@@ -14006,16 +14317,76 @@
     return added;
   }
 
-  function checkLatestGeneration() {
+  function rollbackTheaterRefresh(st, { aiCount, latestAiId }, verifyCurrent = false) {
+    const oldCount = st.lastRefreshAiCount;
+    const oldMsgId = st.lastRefreshMsgId;
+    const behindBaseline = oldCount > 0 && (aiCount < oldCount || latestAiId < oldMsgId);
+    const retreatingAgain = st.rollbackThroughAiCount > aiCount;
+    if (!behindBaseline && !retreatingAgain && !(verifyCurrent && oldCount > 0)) return false;
+
+    const survives = (snap) => {
+      const id = snap.lastRefreshMsgId;
+      if (id > latestAiId || snap.lastRefreshAiCount > aiCount) return false;
+      const m = readAiMessage(id);
+      return Boolean(m && snap.lastFloorKey === `floor-${id}-${m.swipeId}-${hashSeed(m.text)}`);
+    };
+    if (oldCount > 0 && !behindBaseline && survives(st)) {
+      if (retreatingAgain) {
+        st.rollbackThroughAiCount = aiCount;
+        saveTheaterState();
+      }
+      return false;
+    }
+
+    const checkpoints = st.refreshCheckpoints;
+    const survivingIdx = checkpoints.findIndex(survives);
+    const previous = survivingIdx >= 0 ? checkpoints[survivingIdx] : null;
+    const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+    const removedCounts = [oldCount, st.rollbackNextAiCount, ...checkpoints.slice(0, survivingIdx < 0 ? checkpoints.length : survivingIdx)
+      .map((entry) => entry.lastRefreshAiCount)].filter((count) => count > aiCount);
+    let next = removedCounts.length ? Math.min(...removedCounts) : (previous?.lastRefreshAiCount || aiCount) + interval;
+    if (!previous && removedCounts.length) {
+      // 更早的刷新点未记录（例如刚换新版脚本）：以已知被删刷新楼逆推补发节奏，不猜测哪个尾块曾被播放。
+      next -= Math.floor((next - aiCount - 1) / interval) * interval;
+    }
+    Object.assign(st, previous || {
+      lastFloorKey: '', lastPlacementSeed: '', usedExpectedTarget: false,
+      lastRefreshAiCount: 0, lastRefreshMsgId: -1, lastRefreshSwipeId: -1,
+      scenes: {}, metaScene: null,
+    });
+    st.refreshCheckpoints = previous ? checkpoints.slice(survivingIdx + 1) : [];
+    st.rollbackThroughAiCount = aiCount;
+    st.rollbackNextAiCount = aiCount > 0 ? next : 0;
+    st.pendingTailTarget = null;
+    st.tense = false;
+    st.tensionReason = '';
+    saveTheaterState();
+    rerollRound(st.lastFloorKey || `rollback-${st.chatKey}-${aiCount}`, {
+      rollSeed: st.lastPlacementSeed || st.lastFloorKey || undefined,
+      skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+      preserveDeferred: true,
+      scenes: Object.values(st.scenes || {}),
+    });
+    return true;
+  }
+
+  function checkLatestGeneration({ deleted = false } = {}) {
     if (isHostStreaming()) return;
     hideTailBlocksInChatDom();
     const st = ensureChatTheaterState();
     const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st) : false;
-    const msgs = readRecentMessages(5);
-    const latestAi = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const { aiCount, latestAiId } = getChatAiTurnStats();
+    if (rollbackTheaterRefresh(st, { aiCount, latestAiId }, deleted)) {
+      uiApi?.closeStaleTheater();
+      syncTailPromptInjection();
+      updateFabBadge();
+      uiApi?.refresh();
+      return;
+    }
+    const latestAi = readAiMessage(latestAiId);
 
     if (!latestAi) {
-      if (st.lastFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0 || st.metaScene || st.pendingTailTarget) {
+      if (st.lastFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0 || st.metaScene || st.pendingTailTarget || st.rollbackNextAiCount) {
         st.scenes = {};
         st.metaScene = null;
         st.lastFloorKey = '';
@@ -14025,6 +14396,9 @@
         st.lastRefreshAiCount = 0;
         st.lastRefreshMsgId = -1;
         st.lastRefreshSwipeId = -1;
+        st.refreshCheckpoints = [];
+        st.rollbackThroughAiCount = 0;
+        st.rollbackNextAiCount = 0;
         st.tense = false;
         st.tensionReason = '';
         saveTheaterState();
@@ -14043,7 +14417,7 @@
       return;
     }
 
-    const swipeId = readLatestSwipeId(latestAi.id);
+    const swipeId = latestAi.swipeId;
     const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
     const parsed = parseTailTheaterBlock(latestAi.text);
     const recordedThisFloor = recordFloorHistoryEntry(st, {
@@ -14057,18 +14431,18 @@
     if (backfilled || recordedThisFloor) saveTheaterState();
     const isTense = false;
     const tensionReason = '';
-    const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
-    const { aiCount } = getChatAiTurnStats(latestAi);
     const lastCount = Number.isFinite(st.lastRefreshAiCount) ? st.lastRefreshAiCount : 0;
     const lastMsgId = Number.isFinite(st.lastRefreshMsgId) ? st.lastRefreshMsgId : -1;
     const lastSwipeId = Number.isFinite(st.lastRefreshSwipeId) ? st.lastRefreshSwipeId : -1;
     const isSameMsg = lastMsgId >= 0 && latestAi.id === lastMsgId;
-    const hasPendingSameMsgRegen = Boolean(st.pendingTailTarget?.isSwipe && st.pendingTailTarget.targetMsgId === latestAi.id);
+    const pending = st.pendingTailTarget;
+    const hasPendingSameMsgRegen = Boolean((pending?.isSwipe && pending.targetMsgId === latestAi.id)
+      || (pending?.generationType === 'regenerate' && pending.targetAiCount === aiCount));
     const isSameSwipeEdit = isSameMsg && lastSwipeId >= 0 && swipeId === lastSwipeId && !hasPendingSameMsgRegen;
     const isSwipeSwitch = isSameMsg && !isSameSwipeEdit;
     let didRefresh = false;
 
-    if (floorKey !== st.lastFloorKey) {
+    if (floorKey !== st.lastFloorKey || hasPendingSameMsgRegen) {
       if (isSameSwipeEdit) {
         // 同一条 AI 消息、同一个 swipe 的二次改写（如 MVU/自动化脚本写回变量块或流式收尾补全）：
         // 绝不能偷消费下一轮的 pendingTailTarget，也不要重摇站位；仅刷新 floorKey 并同步尾块缓存与站位。
@@ -14101,53 +14475,66 @@
         currentRound.tensionReason = tensionReason;
         saveTheaterState();
       } else {
-        const shouldRefresh = interval <= 1
-          || !st.lastFloorKey
-          || lastCount <= 0
-          || aiCount < lastCount
-          || (lastMsgId >= 0 && latestAi.id < lastMsgId)
-          || isSwipeSwitch
-          || (aiCount - lastCount) >= interval;
+        const shouldRefresh = shouldRefreshTheater(st, aiCount, { sameFloor: isSameMsg, replacement: isSwipeSwitch });
 
         if (shouldRefresh) {
-          didRefresh = true;
           // 仅当 pendingTailTarget 确实属于本轮（或当前楼层 swipe/重生成）时才消费，防止错用下一轮目标
           const rawTarget = st.pendingTailTarget && st.pendingTailTarget.seed ? st.pendingTailTarget : null;
           const targetMatchesThisTurn = Boolean(rawTarget && (
             isSwipeSwitch
-              ? (rawTarget.isSwipe && rawTarget.targetMsgId === latestAi.id)
+              ? ((rawTarget.isSwipe && rawTarget.targetMsgId === latestAi.id)
+                || (rawTarget.generationType === 'regenerate' && rawTarget.targetAiCount === aiCount))
               : (!rawTarget.isSwipe && (!Number.isFinite(rawTarget.targetAiCount) || rawTarget.targetAiCount === aiCount))
           ));
           const expectedTarget = targetMatchesThisTurn ? rawTarget : null;
-          const prevPlacements = currentRound?.placements || null;
-          const staleCopy = Boolean(expectedTarget && isParsedScenesStaleCopy(parsed.scenes, prevPlacements, expectedTarget.placements));
-          const usedExpected = Boolean(expectedTarget && (staleCopy || parsed.scenes.length === 0));
+          // 有效尾块的房间和刷点优先；仅凭站位与上轮一致，不能判定台词是复读。
+          const usedExpected = Boolean(expectedTarget && parsed.scenes.length === 0);
           const rollSeed = expectedTarget ? expectedTarget.seed : floorKey;
+          const previousFloorKey = st.lastFloorKey;
+          if (aiCount > lastCount && latestAi.id > lastMsgId) archiveCurrentRefresh(st);
+          // 到期楼漏写或未产出有效尾块时，推进刷新计数，但不把上一轮有效剧场换成预设。
+          // 只对新增回复续用；回退、删楼和换 swipe 不能继承被替换回复的内容。
+          const carryLastTheater = Boolean(previousFloorKey && aiCount > lastCount && latestAi.id > lastMsgId
+            && !parsed.scenes.length && !parsed.metaScene && (Object.keys(st.scenes || {}).length || st.metaScene));
+          didRefresh = !carryLastTheater;
           const nextScenes = {};
-          for (const sc of parsed.scenes) {
+          for (const sc of carryLastTheater ? Object.values(st.scenes || {}) : parsed.scenes) {
             nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
           }
+          const nextMeta = carryLastTheater ? st.metaScene : parsed.metaScene;
           st.scenes = nextScenes;
-          st.metaScene = parsed.metaScene ? { ...parsed.metaScene, chatKey: st.chatKey, floorKey } : null;
+          st.metaScene = nextMeta ? { ...nextMeta, chatKey: st.chatKey, floorKey } : null;
           st.lastFloorKey = floorKey;
-          st.lastPlacementSeed = rollSeed;
-          st.usedExpectedTarget = usedExpected;
+          if (!carryLastTheater) {
+            st.lastPlacementSeed = rollSeed;
+            st.usedExpectedTarget = usedExpected;
+          } else if (!st.lastPlacementSeed) {
+            st.lastPlacementSeed = previousFloorKey;
+          }
           st.pendingTailTarget = targetMatchesThisTurn ? null : st.pendingTailTarget;
           st.lastRefreshAiCount = aiCount;
           st.lastRefreshMsgId = latestAi.id;
           st.lastRefreshSwipeId = swipeId;
+          st.rollbackThroughAiCount = 0;
+          st.rollbackNextAiCount = 0;
           st.tense = isTense;
           st.tensionReason = tensionReason;
           saveTheaterState();
 
-          rerollRound(floorKey, {
-            rollSeed,
-            skipScenePlacementOverride: usedExpected,
-            preserveDeferred: true,
-            scenes: Object.values(nextScenes),
-            tense: isTense,
-            tensionReason,
-          });
+          if (carryLastTheater && currentRound.seed === previousFloorKey) {
+            currentRound.seed = floorKey;
+            currentRound.tense = isTense;
+            currentRound.tensionReason = tensionReason;
+          } else {
+            rerollRound(floorKey, {
+              rollSeed: st.lastPlacementSeed,
+              skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+              preserveDeferred: true,
+              scenes: Object.values(nextScenes),
+              tense: isTense,
+              tensionReason,
+            });
+          }
         } else {
           // 处于刷新间隔中间楼层：保留当前轮次站位、缓存小剧场与已互动标记，仅同步紧张态
           currentRound.tense = isTense;
@@ -14301,11 +14688,13 @@
       const sp = getSTContext()?.streamingProcessor;
       if (!sp || sp.isFinished || sp.isStopped) {
         isGenerating = false;
+        activeGenerationType = '';
         generatingStartedAt = 0;
       }
     };
-    reg(tavernEvents.GENERATION_STARTED, (_genType, _opts, dryRun) => {
+    reg(tavernEvents.GENERATION_STARTED, (genType, _opts, dryRun) => {
       if (dryRun) return;
+      activeGenerationType = String(genType || '').toLowerCase();
       isGenerating = true;
       generatingStartedAt = Date.now();
     });
@@ -14313,16 +14702,25 @@
       if (dryRun) return;
       syncTailPromptInjection(null, { generationType: genType });
     });
-    reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
-    reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
-    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
     reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
     reg(tavernEvents.MESSAGE_SWIPED, () => { clearStaleGeneratingFlag(); checkLatestGeneration(); });
-    reg(tavernEvents.MESSAGE_DELETED, () => { clearStaleGeneratingFlag(); checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_DELETED, () => {
+      // 宿主「重新生成」在发完提示后会临时删掉同一条回复，不走玩家删楼的回退。
+      if (isGenerating && activeGenerationType === 'regenerate') {
+        activeGenerationType = '';
+        return;
+      }
+      clearStaleGeneratingFlag();
+      checkLatestGeneration({ deleted: true });
+    });
     reg(tavernEvents.APP_READY, () => checkLatestGeneration());
     reg(tavernEvents.MORE_MESSAGES_LOADED, () => hideTailBlocksInChatDom());
     reg(tavernEvents.CHAT_CHANGED, () => {
       isGenerating = false;
+      activeGenerationType = '';
       generatingStartedAt = 0;
       ensureChatTheaterState();
       rerollRound(`chat-${getCurrentChatKey()}`, { preserveDeferred: true });
@@ -14332,7 +14730,10 @@
 
   checkLatestGeneration();
   updateFabBadge();
-  Promise.all([refreshRuntimeManifests(false), refreshContentPacks({ force: false })]).then(() => {
+  Promise.all([refreshRuntimeManifests(Boolean(IS_PREVIEW)), refreshContentPacks({ force: Boolean(IS_PREVIEW) })]).then(() => {
+    if (IS_PREVIEW && (SHOWCASE_CHAR_IDS[config.rosterMode] || config.rosterMode === 'all_encounters_showcase')) {
+      rerollRound(`preview-sync-${Date.now()}`, { preserveDeferred: false });
+    }
     syncTailPromptInjection();
     updateFabBadge();
     uiApi?.refresh();

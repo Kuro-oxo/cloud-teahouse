@@ -1,7 +1,8 @@
 // 将 lounge-galgame.js 打包为酒馆助手可直接导入的脚本 JSON
 // 用法：
-//   node dist/云端茶话会-Galgame/pack-tavern-json.mjs            （轻量远程版：默认直连 Kuro-oxo/cloud-teahouse 与 cloud-teahouse-dlc 仓库，可在设置中切换镜像或填自定义 URL）
-//   node dist/云端茶话会-Galgame/pack-tavern-json.mjs --inline-bg （内联 dist/新建文件夹 里的房间图 + 哈基米坐姿 + 8套透明半身差分 + 深夜CG）
+//   node script/pack-tavern-json.mjs            （轻量远程版）
+//   node script/pack-tavern-json.mjs --inline-new-rooms （四张新增/更新背景内联，无需等待远端素材上线）
+//   node script/pack-tavern-json.mjs --inline-bg （内联房间图及可用的额外素材）
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -9,6 +10,13 @@ import path from 'node:path';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSET_DIR = path.resolve(DIR, '..', '新建文件夹');
 const inlineAll = process.argv.includes('--inline-bg') || process.argv.includes('--inline-all');
+const inlineNewRooms = process.argv.includes('--inline-new-rooms');
+const NEW_ROOM_FILES = {
+  corridor_back: '走廊后段-楼梯版.webp',
+  stairs_2f: '二楼楼梯口.webp',
+  corridor_2f: '二楼走廊.webp',
+  glm_room: '智谱卧室.webp',
+};
 
 async function buildEmbeddedValidatorBlock() {
   const src = (await readFile(path.join(DIR, 'content-pack-validator.mjs'), 'utf8')).replace(/\r\n/g, '\n');
@@ -96,17 +104,30 @@ if (markerStart !== -1 && markerEnd > markerStart) {
   }
 }
 
-if (inlineAll) {
+if (inlineAll || inlineNewRooms) {
   const roomMap = {};
-  for (const [roomId, filename] of Object.entries(ROOM_FILES)) {
-    try {
-      const buf = await readFile(path.join(ASSET_DIR, filename));
-      roomMap[roomId] = `data:image/png;base64,${buf.toString('base64')}`;
-      console.log(`已内联房间素材：${roomId} <- ${filename} (${(buf.length / 1024).toFixed(0)} KB)`);
-    } catch {
-      // 尚未放置的卧室图自动跳过
+  const mobileRoomMap = {};
+  if (inlineAll) {
+    for (const [roomId, filename] of Object.entries(ROOM_FILES)) {
+      if (NEW_ROOM_FILES[roomId]) continue;
+      const buf = await readFile(path.join(DIR, '..', 'rooms', filename));
+      const mime = buf[0] === 0xff && buf[1] === 0xd8 ? 'jpeg' : 'png';
+      roomMap[roomId] = `data:image/${mime};base64,${buf.toString('base64')}`;
     }
   }
+  for (const [roomId, filename] of Object.entries(NEW_ROOM_FILES)) {
+    const desktop = await readFile(path.join(DIR, '..', 'rooms', filename));
+    const mobile = await readFile(path.join(DIR, '..', 'rooms', 'mobile', filename));
+    roomMap[roomId] = `data:image/webp;base64,${desktop.toString('base64')}`;
+    mobileRoomMap[roomId] = `data:image/webp;base64,${mobile.toString('base64')}`;
+    console.log(`已内联桌面和移动端房间素材：${roomId} <- ${filename}`);
+  }
+  scriptText = scriptText
+    .replace('/*__INLINED_ROOM_BGS__*/{}', JSON.stringify(roomMap))
+    .replace('/*__INLINED_MOBILE_ROOM_BGS__*/{}', JSON.stringify(mobileRoomMap));
+}
+
+if (inlineAll) {
   const assetMap = {};
   for (const [key, filename] of Object.entries(EXTRA_ASSETS)) {
     try {
@@ -117,9 +138,7 @@ if (inlineAll) {
       // 尚未放置的素材自动跳过
     }
   }
-  scriptText = scriptText
-    .replace('/*__INLINED_ROOM_BGS__*/{}', JSON.stringify(roomMap))
-    .replace('/*__INLINED_ASSETS__*/{}', JSON.stringify(assetMap));
+  scriptText = scriptText.replace('/*__INLINED_ASSETS__*/{}', JSON.stringify(assetMap));
 }
 
 const payload = {
@@ -140,9 +159,9 @@ const payload = {
   content: scriptText,
 };
 
-const outName = inlineAll
-  ? '【命定核心】云端茶话会-Galgame(含全套内置素材).json'
-  : '【命定核心】云端茶话会-Galgame酒馆助手脚本.json';
+const outName = inlineAll ? '【命定核心】云端茶话会-Galgame(含全套内置素材).json'
+  : inlineNewRooms ? '【命定核心】云端茶话会-Galgame（内置二楼背景）.json'
+    : '【命定核心】云端茶话会-Galgame酒馆助手脚本.json';
 const outPath = path.join(DIR, outName);
 await writeFile(outPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
 console.log(`已生成酒馆助手导入包：${outPath}`);

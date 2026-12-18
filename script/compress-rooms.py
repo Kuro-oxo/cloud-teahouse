@@ -1,8 +1,9 @@
 """Build room WebPs from PNG masters; requires Pillow with WebP enabled.
 
 Run `python script/compress-rooms.py` from the distribution repo. By default
-reads legacy PNGs in rooms/. Pass the master folder as an argument if needed.
-Only updates room entries in manifest.json; legacy PNG URLs remain intact.
+reads PNGs in rooms/. Optionally pass the master folder and then individual PNG
+filenames to build only those rooms (creating entries for new PNGs).
+Only updates selected room entries in manifest.json; legacy PNG URLs remain intact.
 """
 from pathlib import Path
 import json
@@ -31,8 +32,20 @@ def main():
         raise RuntimeError('Pillow needs WebP encoding support')
     data = json.loads(MANIFEST.read_text(encoding='utf-8'))
     entries = [x for x in data['assets'] if x['path'].startswith('rooms/')]
-    if len(entries) != 10:
-        raise ValueError(f'Expected 10 room entries, got {len(entries)}')
+    requested = list(dict.fromkeys(sys.argv[2:]))
+    if requested:
+        by_source = {entry['source']: entry for entry in entries}
+        entries = []
+        for source in requested:
+            if Path(source).name != source or Path(source).suffix.lower() != '.png':
+                raise ValueError(f'Expected a room PNG filename, got {source}')
+            entry = by_source.get(source)
+            if entry is None:
+                entry = {'path': '', 'source': source}
+                data['assets'].append(entry)
+            entries.append(entry)
+    if not entries:
+        raise ValueError('No room entries in the manifest')
     png_total = full_total = mobile_total = 0
     for entry in entries:
         original = MASTER / entry['source']

@@ -1088,6 +1088,54 @@
       "size": 3438728,
       "bgmSlot": "meta_egg",
       "duration": 184
+    },
+    {
+      "path": "rooms/走廊后段-楼梯版.webp",
+      "source": "走廊后段-楼梯版.png",
+      "format": "webp",
+      "size": 353262,
+      "w": 2048,
+      "h": 1152,
+      "mobilePath": "rooms/mobile/走廊后段-楼梯版.webp",
+      "mobileSize": 163660,
+      "mobileW": 1440,
+      "mobileH": 810
+    },
+    {
+      "path": "rooms/二楼楼梯口.webp",
+      "source": "二楼楼梯口.png",
+      "format": "webp",
+      "size": 637288,
+      "w": 2048,
+      "h": 1152,
+      "mobilePath": "rooms/mobile/二楼楼梯口.webp",
+      "mobileSize": 290732,
+      "mobileW": 1440,
+      "mobileH": 810
+    },
+    {
+      "path": "rooms/二楼走廊.webp",
+      "source": "二楼走廊.png",
+      "format": "webp",
+      "size": 473970,
+      "w": 2048,
+      "h": 1152,
+      "mobilePath": "rooms/mobile/二楼走廊.webp",
+      "mobileSize": 216196,
+      "mobileW": 1440,
+      "mobileH": 810
+    },
+    {
+      "path": "rooms/智谱卧室.webp",
+      "source": "智谱卧室.png",
+      "format": "webp",
+      "size": 636018,
+      "w": 2048,
+      "h": 1152,
+      "mobilePath": "rooms/mobile/智谱卧室.webp",
+      "mobileSize": 295156,
+      "mobileW": 1440,
+      "mobileH": 810
     }
   ]
 }

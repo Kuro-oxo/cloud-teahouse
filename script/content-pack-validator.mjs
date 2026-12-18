@@ -14,7 +14,7 @@ export const VALID_ASSET_KINDS = new Set(['background', 'sprite', 'portrait', 'c
 export const VALID_EFFECT_CAMS = new Set(['normal', 'close', 'intimate']);
 export const VALID_EFFECT_FXS = new Set(['hop', 'shake', 'blush', 'sway', 'lean']);
 export const VALID_EFFECT_LIGHTS = new Set(['evening', 'dim', 'midnight', 'warm_night']);
-export const VALID_EXIT_DIRS = new Set(['left', 'right', 'down', 'door']);
+export const VALID_EXIT_DIRS = new Set(['left', 'right', 'up', 'down', 'door']);
 
 export const PACK_LIMITS = {
   maxJsonBytes: 524288,
@@ -38,6 +38,7 @@ export const VALIDATOR_BUILTIN_CHAR_IDS = new Set(['deepseek', 'gemini', 'gpt', 
 
 export const BUILTIN_FLOORS = [
   { id: '1f', label: '一楼 · 主居区', order: 1 },
+  { id: '2f', label: '二楼 · 观景阁', order: 2 },
 ];
 
 export const BUILTIN_BGM_SLOTS = {
@@ -54,7 +55,10 @@ export const BUILTIN_ROOM_GRAPH = {
   workshop: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'workshop' },
   player_room: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bedroom' },
   bathroom: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bathroom' },
-  corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front'], floorId: '1f', bgmTrackId: 'lounge' },
+  corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front', 'stairs_2f'], floorId: '1f', bgmTrackId: 'lounge' },
+  stairs_2f: { exits: ['corridor_back', 'corridor_2f'], floorId: '2f', bgmTrackId: 'lounge' },
+  corridor_2f: { exits: ['stairs_2f', 'glm_room'], floorId: '2f', bgmTrackId: 'lounge' },
+  glm_room: { exits: ['corridor_2f'], floorId: '2f', bgmTrackId: 'bedroom' },
   gemini_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
   deepseek_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
   gpt_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
