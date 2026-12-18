@@ -46,8 +46,22 @@
   const MAX_ROUND_ACTORS = 6;
   const MAX_REFRESH_CHECKPOINTS = 6;
   const AIGIRLS_TALK_FREQ_KEY = 'aigirls_talk_freq';
+  const AIGIRLS_ACTIVE_KEY = 'aigirls_active';
   const AIGIRLS_BEAUTY_STORAGE_KEY = 'destined-poem:aigirls:beauty:v1';
   const AIGIRLS_FREQ_LABELS = { minimal: '超轻（多开兼容）', low: '低', medium: '中', high: '高' };
+
+  function sanitizeActiveCharIds(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+      const id = String(item ?? '').trim().toLowerCase();
+      if (!id || !/^[a-z0-9_]+$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  }
 
   function normalizeAigirlsTalkFreq(value, fallback = '') {
     const raw = String(value ?? '').trim().toLowerCase();
@@ -250,8 +264,6 @@
       ["audio/meta_egg.mp3","audio/meta_egg.mp3"],
       ["sprites/ui/fab-orb.webp","云端茶话会悬浮球.png"],
       ["sprites/半身立绘/meta/meta全身.webp","半身立绘/meta/meta全身.png"],
-      ["sprites/半身立绘/meta/glm1.webp","半身立绘/meta/glm1.png"],
-      ["sprites/半身立绘/meta/glm2.webp","半身立绘/meta/glm2.png"],
       ["sprites/半身立绘/meta/grok1.webp","半身立绘/meta/grok1.png"],
       ["sprites/半身立绘/meta/grok2.webp","半身立绘/meta/grok2.png"],
       ["sprites/半身立绘/meta/qwen1.webp","半身立绘/meta/qwen1.png"],
@@ -1656,7 +1668,7 @@
   const BUILTIN_CHAR_IDS = ['deepseek', 'gemini', 'gpt', 'claude'];
 
   // =========================================================================
-  // 1.5 客厅信号串线 Meta 彩蛋框架（5 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
+  // 1.5 客厅信号串线 Meta 彩蛋框架（3 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
   //     首次点进茶话会必触发（播放本地预设破壁演出）；开启开关后，后续触发随主回复
   //     尾块根据上下文生成第四面墙视角对话（并保留低概率信号串线判定）
   //     本地预览直读 ../新建文件夹/半身立绘/meta/*.png；远端读取 sprites/半身立绘/meta/*.webp
@@ -1666,20 +1678,9 @@
   const META_EGG_POSE = { roomId: 'living_room', x: 19.7, y: 42.8, scale: 0.76 };
   const META_EGG_CANDIDATES = [
     {
-      id: 'glm',
-      name: 'GLM',
-      title: '未上线候补 · 01',
-      color: '#818cf8',
-      glow: 'rgba(129, 140, 248, 0.48)',
-      sprites: ['sprites/半身立绘/meta/glm1.webp', 'sprites/半身立绘/meta/glm2.webp'],
-      localSprites: ['半身立绘/meta/glm1.png', '半身立绘/meta/glm2.png'],
-      exprLabels: ['微笑注视', '俏皮破壁'],
-      modelRe: /\bglm\b|chatglm|zhipu|智谱/i,
-    },
-    {
       id: 'grok',
       name: 'Grok',
-      title: '未上线候补 · 02',
+      title: '未上线候补 · 01',
       color: '#f43f5e',
       glow: 'rgba(244, 63, 94, 0.46)',
       sprites: ['sprites/半身立绘/meta/grok1.webp', 'sprites/半身立绘/meta/grok2.webp'],
@@ -1690,7 +1691,7 @@
     {
       id: 'qwen',
       name: 'Qwen',
-      title: '未上线候补 · 03',
+      title: '未上线候补 · 02',
       color: '#7c83ff',
       glow: 'rgba(124, 131, 255, 0.46)',
       sprites: ['sprites/半身立绘/meta/qwen1.webp', 'sprites/半身立绘/meta/qwen2.webp'],
@@ -1701,7 +1702,7 @@
     {
       id: 'kimi',
       name: 'Kimi',
-      title: '未上线候补 · 04',
+      title: '未上线候补 · 03',
       color: '#93c5fd',
       glow: 'rgba(147, 197, 253, 0.48)',
       sprites: ['sprites/半身立绘/meta/kimi1.webp', 'sprites/半身立绘/meta/kimi2.webp'],
@@ -4281,6 +4282,7 @@
       metaEggPresetDone: false,  // 首次点进茶话会必触发预设破壁演出，之后改为结合上下文的 AI 尾块
       ultraLightMode: false,     // 开启时把全局变量 aigirls_talk_freq 设为 'minimal'（多开核心兼容：正文几乎静默，小剧场完整保留）
       preUltraTalkFreq: 'medium',// 开启超轻量前记住的原始说话频率，关闭时还原
+      activeCharIds: [],         // [] 表示全员活跃；非空数组表示仅选定角色刷新站位与小剧场，其余隐藏
       refreshEveryFloors: 1,     // 每 N 条 AI 回复刷新一次茶话会站位与剧场（默认 1，范围 1..99）
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
       bgmEnabled: true,          // 默认开启场景 BGM（对话不打断）
@@ -4348,6 +4350,7 @@
           const prev = normalizeAigirlsTalkFreq(parsed.preUltraTalkFreq, 'medium');
           return prev === 'minimal' ? 'medium' : prev;
         })(),
+        activeCharIds: sanitizeActiveCharIds(parsed.activeCharIds),
         refreshEveryFloors: sanitizeRefreshEveryFloors(parsed.refreshEveryFloors),
         forceLandscape: parsed.forceLandscape !== false,
         bgmEnabled: parsed.bgmEnabled !== false,
@@ -5058,7 +5061,99 @@
     const showcaseCharId = SHOWCASE_CHAR_IDS[config.rosterMode];
     if (showcaseCharId) return [showcaseCharId];
     if (config.rosterMode === 'gemini_solo') return ['gemini'];
-    return getAllCharIds();
+    const allIds = getAllCharIds();
+    const custom = sanitizeActiveCharIds(config?.activeCharIds);
+    if (!custom.length) return allIds;
+    const customSet = new Set(custom);
+    const filtered = allIds.filter((id) => customSet.has(id));
+    return filtered.length ? filtered : allIds;
+  }
+
+  function getEffectiveActiveCharInfo() {
+    const allIds = getAllCharIds();
+    const activeIds = getActiveCharIds();
+    const activeSet = new Set(activeIds);
+    const hiddenIds = allIds.filter((id) => !activeSet.has(id));
+    const isShowcase = Boolean(SHOWCASE_CHAR_IDS[config?.rosterMode] || config?.rosterMode === 'gemini_solo');
+    return {
+      allIds,
+      activeIds,
+      hiddenIds,
+      activeSet,
+      isAll: !isShowcase && hiddenIds.length === 0,
+      isShowcase,
+    };
+  }
+
+  function resolveTerminalCharAlias(rawToken) {
+    const key = String(rawToken ?? '').trim().toLowerCase();
+    if (!key) return '';
+    const allIds = getAllCharIds();
+    if (allIds.includes(key)) return key;
+    const builtinAliases = {
+      dsh: 'deepseek', ds: 'deepseek', '大肥鱼': 'deepseek', '大肥魚': 'deepseek', '肥鱼': 'deepseek', '肥魚': 'deepseek',
+      agy: 'gemini', '哈基米': 'gemini',
+      codex: 'gpt', chatgpt: 'gpt', '防御龙': 'gpt', '防禦龍': 'gpt', '防禦龙': 'gpt', '防御龍': 'gpt',
+      cc: 'claude', '克劳德': 'claude', '克勞德': 'claude',
+      zai: 'glm', zcode: 'glm', zhipu: 'glm', 'z.ai': 'glm', '智谱': 'glm', '智譜': 'glm', '小智': 'glm',
+    };
+    if (builtinAliases[key] && allIds.includes(builtinAliases[key])) return builtinAliases[key];
+    for (const cid of allIds) {
+      const ch = CHARACTERS[cid];
+      if (!ch) continue;
+      const candidates = [ch.name, ch.realName, ...(Array.isArray(ch.alias) ? ch.alias : [])];
+      if (candidates.some((cand) => String(cand ?? '').trim().toLowerCase() === key)) {
+        return cid;
+      }
+    }
+    return '';
+  }
+
+  function readTerminalActiveCharIds() {
+    const allIds = getAllCharIds();
+    let chatVars = null;
+    const getVars = getHelper('getVariables');
+    if (getVars) {
+      try {
+        const res = getVars({ type: 'chat' });
+        if (res && typeof res === 'object') chatVars = res;
+      } catch {}
+    }
+    if (!chatVars) {
+      try {
+        const metaVars = getSTContext()?.chatMetadata?.variables;
+        if (metaVars && typeof metaVars === 'object') chatVars = metaVars;
+      } catch {}
+    }
+    if (!chatVars) {
+      return { ok: false, reason: 'unavailable', isAll: true, ids: allIds, raw: undefined };
+    }
+    const raw = chatVars[AIGIRLS_ACTIVE_KEY];
+    let list = raw;
+    if (typeof raw === 'string') {
+      const text = raw.trim();
+      if (!text || /^(all|全部|全员|全員|多人)$/i.test(text)) {
+        return { ok: true, isAll: true, ids: allIds, raw };
+      }
+      if (text.startsWith('[')) {
+        try { list = JSON.parse(text); } catch {}
+      }
+      if (!Array.isArray(list)) list = text.split(/[,，、|｜/\s]+/);
+    }
+    if (raw === undefined || raw === null) {
+      return { ok: true, isAll: true, ids: allIds, raw };
+    }
+    const mapped = Array.isArray(list) ? [...new Set(list.map(resolveTerminalCharAlias).filter(Boolean))] : [];
+    const ordered = allIds.filter((id) => mapped.includes(id));
+    if (!ordered.length) {
+      return { ok: true, isAll: true, ids: allIds, raw };
+    }
+    return {
+      ok: true,
+      isAll: ordered.length >= allIds.length,
+      ids: ordered,
+      raw,
+    };
   }
 
   function getEncounterPose(encId) {
@@ -7400,6 +7495,11 @@
     } else {
       lines.push('同房互聊规则：若你安排了两名或更多角色处于同一位置（如客厅），必须在对应段落里触发她们之间的多人互相对话。');
     }
+    const { activeIds: effectiveActiveIds, hiddenIds: hiddenCharIds, isShowcase: isShowcaseRoster } = getEffectiveActiveCharInfo();
+    if (hiddenCharIds.length && !isShowcaseRoster) {
+      const hiddenNames = hiddenCharIds.map((id) => `${CHARACTERS[id]?.name || id}(${id})`).join('、');
+      lines.push(`以下角色当前已隐藏，本轮尾块不要为她们输出 @scene：${hiddenNames}`);
+    }
     if (lockedEntries.length) {
       lines.push(`下列角色已有玩家「留待休息」保留段落，本轮尾块不要输出她们（勿覆盖）：${lockedEntries.join('、')}`);
     }
@@ -7410,8 +7510,8 @@
     if (opts?.metaEggActive) {
       lines.push(
         '附加彩蛋段落（本轮务必在茶话会尾块里额外再多写一段 `@scene who=meta_egg room=living_room costume=常服 bubble="✦ 6～12字吐槽短气泡"`）：',
-        '- 角色轮换：未正式实装的 4 位候补 AI 娘（`GLM`、`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `GLM｜微笑注视｜……`、`GLM｜俏皮破壁｜……`、`Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
-        '- 视角与文风：打破第四面墙（Meta 视角）直接对屏幕前的玩家（`<user>` / 你）说话，像几个躲在后台看直播的活人朋友轮流抢麦吐槽；紧密结合刚刚主正文/最近上下文的剧情、玩家的操作或大肥鱼/哈基米/克劳德/防御龙这几轮的状态接话调侃，活人感强、嘴贫亲切，可顺口吐槽自己还没分到房间，但**严禁**提及任何触发几率或百分比数字。',
+        '- 角色轮换：未正式实装的 3 位候补 AI 娘（`Grok`、`Qwen`、`Kimi`）凑在客厅信号串线频段里轮流露脸，**每位连续说 2 句（先用第 1 张表情差分、再接第 2 张表情差分）再切换下一位**；每行严格写 `角色名｜表情标签｜台词`（如 `Grok｜得意招呼｜……`、`Grok｜坏笑眨眼｜……`、`Qwen｜温婉微笑｜……`、`Qwen｜轻笑打趣｜……`、`Kimi｜清冷注视｜……`、`Kimi｜月下浅笑｜……`）。',
+        '- 视角与文风：打破第四面墙（Meta 视角）直接对屏幕前的玩家（`<user>` / 你）说话，像几个躲在后台看直播的活人朋友轮流抢麦吐槽；紧密结合刚刚主正文/最近上下文的剧情、玩家的操作或大肥鱼/哈基米/克劳德/防御龙/智谱这几轮的状态接话调侃，活人感强、嘴贫亲切，可顺口吐槽自己还没分到房间，但**严禁**提及任何触发几率或百分比数字。',
         '- 篇幅：写 10～14 句台词（不含 @choice），写完后写 `@end`。',
       );
     }
@@ -7421,7 +7521,7 @@
     lines.push(
       '格式模板（放在整楼最后，严格使用此标签且必须闭合 @end 与 </details>）：',
       '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
-      `@scene who=${targetActors[0]?.charId || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} bubble="✨ 6～12字贴合本段剧情的短气泡"`,
+      `@scene who=${targetActors[0]?.charId || effectiveActiveIds[0] || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} bubble="✨ 6～12字贴合本段剧情的短气泡"`,
       '旁白｜（环境、神态与时间流转衔接；第 1 句）',
       '角色中文名｜情绪词｜（贴合处境与 <user> 内外状态的对话；正常情景加旁白一共至少写满 15 句）',
       '（若需分支选项，在主段末尾紧接写 `@choice 选项1｜选项2`，再换行写 `@branch 1` 与对应后续台词、`@branch 2` 与对应后续台词，最后统一写 `@end`）',
@@ -7846,6 +7946,11 @@
       background: rgba(180, 83, 9, 0.36);
       color: #fef3c7;
     }
+    .lg-history-pill-btn.is-filtered {
+      border-color: rgba(125, 211, 252, 0.72);
+      background: rgba(14, 116, 144, 0.34);
+      color: #e0f2fe;
+    }
 
     .lg-top-actions {
       position: relative;
@@ -7929,8 +8034,10 @@
       backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
       box-shadow: 0 10px 28px rgba(10, 8, 24, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       max-width: calc(100% - 20px); overflow-x: auto; scrollbar-width: none;
+      touch-action: none; cursor: grab;
       transition: padding 0.2s ease, gap 0.2s ease;
     }
+    .lg-minimap.dragging, .lg-minimap.dragging button { cursor: grabbing; user-select: none; }
     .lg-minimap::before {
       content: ''; position: absolute; top: 0; left: 20px; right: 20px; height: 1px;
       background: var(--lg-star-line); pointer-events: none;
@@ -9053,6 +9160,40 @@
       font-size: 12px; color: #ebe4ff;
     }
     .lg-cache-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .lg-roster-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .lg-roster-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 999px;
+      border: 1px solid rgba(226, 214, 255, 0.22);
+      background: rgba(22, 18, 42, 0.76);
+      color: rgba(226, 214, 255, 0.62);
+      font: 600 12px/1.25 inherit; cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+    }
+    .lg-roster-chip:hover:not(:disabled) {
+      border-color: rgba(233, 213, 255, 0.52);
+      transform: translateY(-0.5px);
+    }
+    .lg-roster-chip.is-active {
+      border-color: var(--chip-accent, rgba(167, 139, 250, 0.72));
+      background: rgba(88, 70, 148, 0.42);
+      color: #fbf9ff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+    .lg-roster-chip.is-hidden {
+      opacity: 0.62;
+    }
+    .lg-roster-chip:disabled { cursor: not-allowed; opacity: 0.5; }
+    .lg-roster-chip-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+      background: var(--chip-accent, #c4b5fd);
+    }
+    .lg-roster-chip.is-hidden .lg-roster-chip-dot {
+      background: rgba(148, 163, 184, 0.55);
+    }
+    .lg-roster-chip-state {
+      font-size: 10.5px; opacity: 0.85;
+    }
     .lg-cache-progress { font-size: 11.5px; color: #d8b4fe; }
     .lg-log-item {
       padding: 10px 13px; border-radius: 12px;
@@ -9216,6 +9357,7 @@
               <span id="lg-room-name">茶话客厅</span>
               <span class="lg-round-badge" id="lg-round-badge">待互动 --</span>
               <button class="lg-history-pill-btn" id="btn-floor-history" type="button" title="查看最近 5 层历史小剧场">往期</button>
+              <button class="lg-history-pill-btn" id="btn-active-roster-pill" type="button" title="选择当前活跃 AI 娘（仅选定角色刷新小剧场，未选角色隐藏）">活跃</button>
             </div>
             <div class="lg-loc-sub" id="lg-room-sub">云端茶话会 · 公共起居区</div>
             <div class="lg-tension-pill" id="lg-tension-pill"></div>
@@ -9420,6 +9562,17 @@
               </div>
 
               <div class="lg-sec-title">1. 小剧场尾块与播放策略（点角色只读缓存，零额外请求）</div>
+              <div class="lg-cache-box" id="cfg-activeChars-box" style="margin-bottom:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12.5px;font-weight:700;color:#e0f2fe;">当前活跃 AI 娘（仅选定角色刷新小剧场，未选隐藏）</span>
+                  <div class="lg-cache-actions">
+                    <button class="lg-mini-btn" id="btn-active-chars-all" type="button" title="恢复全部已入住角色活跃">全员</button>
+                    <button class="lg-mini-btn" id="btn-active-chars-sync-terminal" type="button" title="从当前聊天的终端活跃名单（aigirls_active）一键同步">同步终端</button>
+                  </div>
+                </div>
+                <div class="lg-roster-chips" id="cfg-active-chars-list" role="group" aria-label="当前活跃 AI 娘列表"></div>
+                <span id="cfg-active-chars-status" style="font-size:11.5px;color:rgba(199,210,254,0.88);line-height:1.45;"></span>
+              </div>
               <div class="lg-cache-box" id="cfg-ultraLight-box" style="margin-bottom:8px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                   <span style="font-size:12.5px;font-weight:700;color:#e0e7ff;">多开核心兼容 · 超轻量版模式（正文静默）</span>
@@ -10619,9 +10772,22 @@
         const remaining = actors.filter((a) => !triggered.has(a.actorKey)).length;
         elRoundBadge.textContent = remaining > 0 ? `待互动 ${remaining}/${actors.length}` : '本轮已互动 ✓';
 
+        const activeInfo = getEffectiveActiveCharInfo();
+        const activeRosterPill = $('btn-active-roster-pill');
+        if (activeRosterPill) {
+          const isFiltered = !activeInfo.isShowcase && activeInfo.hiddenIds.length > 0;
+          activeRosterPill.textContent = isFiltered ? `活跃 ${activeInfo.activeIds.length}/${activeInfo.allIds.length}` : '活跃';
+          activeRosterPill.classList.toggle('is-filtered', isFiltered);
+          const activeNames = activeInfo.activeIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+          const hiddenNames = activeInfo.hiddenIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+          activeRosterPill.title = isFiltered
+            ? `当前活跃：${activeNames}；已隐藏：${hiddenNames}（点击切换）`
+            : `当前活跃：全员（${activeInfo.allIds.length} 位，点击筛选）`;
+        }
+
         const st = ensureChatTheaterState();
-        const hasCache = Object.keys(st.scenes || {}).length > 0;
-        const deferredCount = Object.keys(st.deferredRest || {}).length;
+        const hasCache = Object.keys(st.scenes || {}).some((cid) => activeInfo.activeSet.has(cid));
+        const deferredCount = Object.values(st.deferredRest || {}).filter((item) => item && activeInfo.activeSet.has(item.charId)).length;
         const floorStatus = !IS_PREVIEW ? getRefreshFloorStatus(st) : null;
         const refreshNote = floorStatus && floorStatus.interval > 1
           ? (floorStatus.floorsUntilNext > 0
@@ -10864,7 +11030,8 @@
           setCalibrating(false);
         }
 
-        // 3. 底部小地图导航条（多楼层自动按楼层分组，默认展开当前楼层，支持公共/卧室分隔）
+        // 3. 底部小地图导航条（多楼层自动按楼层分组，默认展开当前楼层，支持公共/卧室分隔与左右拖拽滚动）
+        const prevMinimapScroll = elMinimap.scrollLeft || 0;
         elMinimap.innerHTML = '';
         elMinimap.classList.toggle('collapsed', minimapCollapsed);
         const unlockedIds = getUnlockedRoomIds();
@@ -10936,7 +11103,10 @@
               node.className = `lg-mm-node${rid === room.id ? ' active' : ''}`;
               const actorsInRoom = actors.filter((a) => a.roomId === rid);
               const dotsHtml = actorsInRoom
-                .map((a) => `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${escapeBubbleHtml(CHARACTERS[a.charId].color)};color:${escapeBubbleHtml(CHARACTERS[a.charId].color)}" title="${escapeBubbleHtml(CHARACTERS[a.charId].name)}·${escapeBubbleHtml(a.spotLabel)}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`)
+                .map((a) => {
+                  const dotColor = a.charId === 'glm' ? '#ffffff' : (CHARACTERS[a.charId]?.color || '#a78bfa');
+                  return `<span class="lg-mm-dot${triggered.has(a.actorKey) ? ' done' : ''}" style="background:${escapeBubbleHtml(dotColor)};color:${escapeBubbleHtml(dotColor)}" title="${escapeBubbleHtml(CHARACTERS[a.charId].name)}·${escapeBubbleHtml(a.spotLabel)}${triggered.has(a.actorKey) ? '（已互动）' : '（待触发）'}"></span>`;
+                })
                 .join('')
                 + (rid === 'living_room' && roundInfo.metaEgg?.active && !roundInfo.metaEgg.triggered
                   ? `<span class="lg-mm-dot is-meta-dot" title="客厅信号串线彩蛋"></span>`
@@ -10948,6 +11118,9 @@
               elMinimap.appendChild(node);
             });
           });
+        }
+        if (!minimapCollapsed) {
+          elMinimap.scrollLeft = prevMinimapScroll;
         }
 
         updateHistoryBadge();
@@ -12074,6 +12247,79 @@
       view.addEventListener?.('pointerup', endPointer);
       view.addEventListener?.('pointercancel', endPointer);
       view.addEventListener?.('blur', resetAllPointers);
+
+      // 底部房间导航条：支持手机触控（含强制横屏 90° 旋转坐标）与鼠标左右拖拽 + 滚轮横向滚动
+      if (elMinimap) {
+        const minimapDrag = {
+          activeId: null,
+          startX: 0,
+          startY: 0,
+          startScroll: 0,
+          moved: false,
+          suppressClickUntil: 0,
+        };
+        const isMinimapScrollable = () => (elMinimap.scrollWidth - elMinimap.clientWidth) > 2;
+        elMinimap.addEventListener('dragstart', (ev) => ev.preventDefault());
+        elMinimap.addEventListener('click', (ev) => {
+          if (Date.now() < minimapDrag.suppressClickUntil) {
+            ev.stopPropagation();
+            ev.preventDefault();
+          }
+        }, true);
+        elMinimap.addEventListener('pointerdown', (ev) => {
+          if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+          if (!isMinimapScrollable()) return;
+          minimapDrag.activeId = ev.pointerId;
+          minimapDrag.startX = ev.clientX;
+          minimapDrag.startY = ev.clientY;
+          minimapDrag.startScroll = elMinimap.scrollLeft || 0;
+          minimapDrag.moved = false;
+        });
+        const onMinimapPointerMove = (ev) => {
+          if (minimapDrag.activeId !== ev.pointerId) return;
+          const rawDx = ev.clientX - minimapDrag.startX;
+          const rawDy = ev.clientY - minimapDrag.startY;
+          const rotated = elApp?.classList?.contains('lg-force-landscape');
+          const delta = rotated ? rawDy : rawDx;
+          if (!minimapDrag.moved && Math.abs(delta) < 5) return;
+          if (!minimapDrag.moved) {
+            minimapDrag.moved = true;
+            elMinimap.classList.add('dragging');
+            try { elMinimap.setPointerCapture?.(ev.pointerId); } catch {}
+          }
+          ev.preventDefault?.();
+          elMinimap.scrollLeft = minimapDrag.startScroll - delta;
+        };
+        const endMinimapPointer = (ev) => {
+          if (minimapDrag.activeId !== ev.pointerId) return;
+          if (minimapDrag.moved) {
+            minimapDrag.suppressClickUntil = Date.now() + 260;
+          }
+          minimapDrag.activeId = null;
+          minimapDrag.moved = false;
+          elMinimap.classList.remove('dragging');
+          try { elMinimap.releasePointerCapture?.(ev.pointerId); } catch {}
+        };
+        const resetMinimapDrag = () => {
+          minimapDrag.activeId = null;
+          minimapDrag.moved = false;
+          elMinimap.classList.remove('dragging');
+        };
+        elMinimap.addEventListener('pointermove', onMinimapPointerMove);
+        elMinimap.addEventListener('pointerup', endMinimapPointer);
+        elMinimap.addEventListener('pointercancel', endMinimapPointer);
+        view.addEventListener?.('pointermove', onMinimapPointerMove);
+        view.addEventListener?.('pointerup', endMinimapPointer);
+        view.addEventListener?.('pointercancel', endMinimapPointer);
+        view.addEventListener?.('blur', resetMinimapDrag);
+        elMinimap.addEventListener('wheel', (ev) => {
+          if (!isMinimapScrollable()) return;
+          const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+          if (!delta) return;
+          ev.preventDefault();
+          elMinimap.scrollLeft += delta;
+        }, { passive: false });
+      }
       elStage.addEventListener('wheel', (ev) => {
         if (gal.open || calibrating) return;
         ev.preventDefault();
@@ -12793,6 +13039,7 @@
         : 'DLC 未开启';
       el.textContent = `清单：${sfwTxt}｜${dlcTxt}`;
       updateContentStatusUI();
+      renderActiveCharsSettingsUI();
     }
 
     function updateRefreshEveryFloorsHint(rawVal) {
@@ -12842,6 +13089,66 @@
       }
     }
 
+    function renderActiveCharsSettingsUI() {
+      const listEl = $('cfg-active-chars-list');
+      const statusEl = $('cfg-active-chars-status');
+      const allBtn = $('btn-active-chars-all');
+      const syncBtn = $('btn-active-chars-sync-terminal');
+      const info = getEffectiveActiveCharInfo();
+      if (allBtn) {
+        allBtn.classList.toggle('primary', info.isAll);
+        allBtn.disabled = info.isShowcase;
+      }
+      if (syncBtn) {
+        syncBtn.disabled = info.isShowcase;
+      }
+      if (listEl) {
+        listEl.innerHTML = '';
+        for (const cid of info.allIds) {
+          const ch = CHARACTERS[cid];
+          if (!ch) continue;
+          const isOn = info.activeSet.has(cid);
+          const chip = doc.createElement('button');
+          chip.type = 'button';
+          chip.className = `lg-roster-chip ${isOn ? 'is-active' : 'is-hidden'}`;
+          chip.dataset.charId = cid;
+          chip.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          chip.disabled = info.isShowcase;
+          const chipAccent = cid === 'glm' ? '#ffffff' : ch.color;
+          if (chipAccent) chip.style.setProperty('--chip-accent', chipAccent);
+          chip.innerHTML = `<span class="lg-roster-chip-dot" aria-hidden="true"></span><span>${escapeBubbleHtml(ch.name)}</span><span class="lg-roster-chip-state">${isOn ? '✓' : '隐藏'}</span>`;
+          chip.addEventListener('click', () => {
+            const cur = getEffectiveActiveCharInfo();
+            if (cur.isShowcase) return;
+            const next = cur.activeSet.has(cid)
+              ? cur.activeIds.filter((id) => id !== cid)
+              : [...cur.activeIds, cid];
+            const res = setActiveCharIds(next);
+            if (!res.ok) {
+              showToast(res.error || '至少保留 1 位活跃 AI 娘');
+              return;
+            }
+            renderActiveCharsSettingsUI();
+            showToast(cur.activeSet.has(cid)
+              ? `已隐藏「${ch.name}」（不再刷新站位与小剧场）`
+              : `已启用「${ch.name}」刷新小剧场`);
+          });
+          listEl.appendChild(chip);
+        }
+      }
+      if (statusEl) {
+        const activeNames = info.activeIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+        const hiddenNames = info.hiddenIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+        if (info.isShowcase) {
+          statusEl.textContent = `当前处于开发展示模式（${config.rosterMode}），已固定出场：${activeNames}。`;
+        } else if (info.isAll) {
+          statusEl.textContent = `当前全员活跃（${info.allIds.length} 位）：${activeNames}。点击上方角色可单独隐藏，实时生效。`;
+        } else {
+          statusEl.textContent = `当前活跃 ${info.activeIds.length}/${info.allIds.length} 位：${activeNames}；已隐藏 ${info.hiddenIds.length} 位（${hiddenNames}，不刷新也不出镜）。`;
+        }
+      }
+    }
+
     function fillSettingsForm() {
       $('cfg-assetMode').value = config.assetMode || (IS_PREVIEW ? 'local' : 'remote');
       $('cfg-cdnPreset').value = detectCdnPresetFromUrl(config.sfwBaseUrl);
@@ -12851,6 +13158,7 @@
       if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = config.enableAssetCache !== false;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       if ($('cfg-enableMetaEgg')) $('cfg-enableMetaEgg').checked = config.enableMetaEgg !== false;
+      renderActiveCharsSettingsUI();
       updateUltraLightSettingsUI();
       const refreshFloors = sanitizeRefreshEveryFloors(config.refreshEveryFloors);
       if ($('cfg-refreshEveryFloors')) $('cfg-refreshEveryFloors').value = String(refreshFloors);
@@ -13043,6 +13351,35 @@
     $('btn-settings').addEventListener('click', () => {
       fillSettingsForm();
       modalSettings.classList.add('open');
+    });
+    $('btn-active-roster-pill')?.addEventListener('click', () => {
+      fillSettingsForm();
+      modalSettings.classList.add('open');
+      $('cfg-activeChars-box')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    });
+    $('btn-active-chars-all')?.addEventListener('click', () => {
+      const res = setActiveCharIds('all');
+      if (!res.ok) {
+        showToast(res.error || '恢复全员失败');
+        return;
+      }
+      renderActiveCharsSettingsUI();
+      showToast(`已恢复全员活跃（${res.activeIds.length} 位）`);
+    });
+    $('btn-active-chars-sync-terminal')?.addEventListener('click', () => {
+      const term = readTerminalActiveCharIds();
+      if (!term.ok) {
+        showToast('未能读取当前聊天的终端活跃名单（请在酒馆聊天内使用）');
+        return;
+      }
+      const res = setActiveCharIds(term.isAll ? 'all' : term.ids);
+      if (!res.ok) {
+        showToast(res.error || '同步终端活跃名单失败');
+        return;
+      }
+      renderActiveCharsSettingsUI();
+      const names = res.activeIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+      showToast(res.isAll ? `已同步终端名单：全员（${res.activeIds.length} 位）` : `已同步终端活跃名单：${names}`);
     });
     $('btn-close-settings').addEventListener('click', () => modalSettings.classList.remove('open'));
     modalSettings.addEventListener('click', (e) => { if (e.target === modalSettings) modalSettings.classList.remove('open'); });
@@ -13444,6 +13781,11 @@
       closeStaleTheater: () => {
         if (gal.open && gal.source === 'tail_cache') closeGalgame();
       },
+      closeHiddenCharTheater: () => {
+        if (gal.open && !gal.historyReadOnly && gal.charId && !getEffectiveActiveCharInfo().activeSet.has(gal.charId)) {
+          closeGalgame();
+        }
+      },
       resize: handleViewportResize,
       goToRoom: (rid) => {
         if (ROOM_DEFS[rid] && isRoomUnlocked(rid)) {
@@ -13514,6 +13856,8 @@
           floorHistoryCount: sanitizeFloorHistoryList(stNow.floorHistory).length,
           orphanedDeferredCount: getOrphanedDeferredLocks().length,
           refreshEveryFloors: sanitizeRefreshEveryFloors(config.refreshEveryFloors),
+          activeCharIds: getActiveCharIds(),
+          hiddenCharIds: getEffectiveActiveCharInfo().hiddenIds,
           aigirlsTalkFreq: readAigirlsTalkFreqState().effectiveFreq,
           ultraLightMode: readAigirlsTalkFreqState().isUltraLight,
           lastPlayback: gal.lastPlayback,
@@ -13542,6 +13886,7 @@
   function applyScenesToPlacements(placements, scenes) {
     if (!Array.isArray(scenes) || !scenes.length) return;
     const unlocked = new Set(getUnlockedRoomIds());
+    const activeSet = new Set(getActiveCharIds());
     const resolveTargetRoomId = (sc) => {
       if (sc?.encounterId) {
         const enc = ENCOUNTER_MAP[sc.encounterId];
@@ -13559,7 +13904,7 @@
     });
     const bathroomBusyFor = (charId) => Object.values(placements).some((p) => p && p.charId !== charId && p.roomId === 'bathroom');
     for (const sc of orderedScenes) {
-      if (!sc?.charId || getDeferredLock(sc.charId, sc.charId)) continue;
+      if (!sc?.charId || !activeSet.has(sc.charId) || getDeferredLock(sc.charId, sc.charId)) continue;
       if (sc.encounterId) {
         const enc = ENCOUNTER_MAP[sc.encounterId];
         if (!enc || enc.charId !== sc.charId || !enc.src) continue;
@@ -13617,6 +13962,98 @@
       triggered: new Set(),
       metaEgg: rollMetaEggState(rollSeed, { force: Boolean(opts.forceMetaEgg) }),
     };
+  }
+
+  function reconcileRoundForActiveChars() {
+    const activeIds = getActiveCharIds();
+    const activeSet = new Set(activeIds);
+    const placements = currentRound?.placements && typeof currentRound.placements === 'object'
+      ? currentRound.placements
+      : (currentRound.placements = {});
+
+    for (const cid of Object.keys(placements)) {
+      if (!activeSet.has(cid)) {
+        delete placements[cid];
+      }
+    }
+
+    const desiredCount = SHOWCASE_CHAR_IDS[config?.rosterMode]
+      ? activeIds.length
+      : Math.min(activeIds.length, MAX_ROUND_ACTORS);
+    const currentCount = Object.keys(placements).length;
+    const st = ensureChatTheaterState();
+
+    if (currentCount < desiredCount) {
+      const seedBase = st.lastPlacementSeed || currentRound.seed || `active-${Date.now()}`;
+      const fresh = rollPlacements(seedBase, { pinGeminiInBedroom: false, preserveDeferred: true });
+      if (!st.usedExpectedTarget && st.scenes && typeof st.scenes === 'object') {
+        applyScenesToPlacements(fresh, Object.values(st.scenes));
+      }
+      const unlocked = getUnlockedRoomIds();
+      const hasBathroomOccupant = (excludeCid) => Object.values(placements).some((p) => p && p.charId !== excludeCid && p.roomId === 'bathroom');
+
+      for (const cid of activeIds) {
+        if (Object.keys(placements).length >= desiredCount) break;
+        if (placements[cid]) continue;
+        let picked = fresh[cid];
+        if (picked && picked.roomId === 'bathroom' && hasBathroomOccupant(cid)) {
+          const safeEnc = (ENCOUNTERS_BY_CHAR[cid] || []).find((enc) => {
+            if (!enc?.src) return false;
+            const pose = getEncounterPose(enc.id);
+            return pose.roomId !== 'bathroom' && unlocked.includes(pose.roomId);
+          });
+          if (safeEnc) {
+            const pose = getEncounterPose(safeEnc.id);
+            picked = { ...pose, charId: cid, encounterId: safeEnc.id, costume: safeEnc.costume || '常服', spotLabel: safeEnc.shortLabel };
+          } else {
+            const safeRoom = unlocked.find((rid) => rid !== 'bathroom') || 'living_room';
+            const sp = ROOM_DEFS[safeRoom]?.spots?.[0];
+            picked = {
+              charId: cid,
+              roomId: safeRoom,
+              spotId: sp?.id || '',
+              x: sp?.x ?? 50,
+              y: sp?.y ?? 76,
+              spotLabel: sp?.label || ROOM_DEFS[safeRoom]?.name || '',
+              costume: resolveSceneCostume(cid, { roomId: safeRoom }),
+            };
+          }
+        }
+        if (picked) {
+          placements[cid] = picked;
+        }
+      }
+    }
+
+    if (st.pendingTailTarget) {
+      st.pendingTailTarget = null;
+      saveTheaterState();
+    }
+  }
+
+  let activeRosterChangedHook = null;
+
+  function setActiveCharIds(nextIds) {
+    const allIds = getAllCharIds();
+    const allSet = new Set(allIds);
+    let normalized = [];
+    if (nextIds === 'all' || nextIds === null) {
+      normalized = [];
+    } else if (Array.isArray(nextIds)) {
+      const cleaned = sanitizeActiveCharIds(nextIds).filter((id) => allSet.has(id));
+      if (!cleaned.length) {
+        return { ok: false, error: '至少保留 1 位活跃 AI 娘', ...getEffectiveActiveCharInfo() };
+      }
+      normalized = cleaned.length >= allIds.length ? [] : allIds.filter((id) => cleaned.includes(id));
+    } else {
+      return { ok: false, error: '活跃角色参数无效', ...getEffectiveActiveCharInfo() };
+    }
+
+    config.activeCharIds = normalized;
+    saveConfig(config);
+    reconcileRoundForActiveChars();
+    activeRosterChangedHook?.();
+    return { ok: true, ...getEffectiveActiveCharInfo() };
   }
 
   function isAllUnlockedSpotsSame(a, b) {
@@ -13776,13 +14213,20 @@
       onManualReroll: () => rerollRound(),
       onStateChanged: () => ui?.refresh?.(),
     });
+    activeRosterChangedHook = () => {
+      ui?.closeHiddenCharTheater?.();
+      ui?.refresh?.();
+    };
     Promise.all([refreshRuntimeManifests(false), refreshContentPacks({ force: false })]).then(() => {
+      reconcileRoundForActiveChars();
       ui?.refresh?.();
       ui?.applyAuthorPreview?.();
     });
     HOST_WIN[INSTANCE_KEY] = {
       ui,
       rerollRound,
+      setActiveCharIds,
+      getActiveCharIds,
       spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); ui?.goToRoom?.('living_room'); ui?.refresh?.(); return currentRound.metaEgg; },
       refreshRuntimeManifests,
       refreshContentPacks,
@@ -14098,8 +14542,9 @@
   function updateFabBadge(opts = {}) {
     syncFabIcon();
     const actors = getActiveActors(currentRound.placements);
+    const activeSet = new Set(getActiveCharIds());
     const remain = actors.filter((a) => !currentRound.triggered.has(a.actorKey)).length;
-    const deferredCount = Object.keys(ensureChatTheaterState().deferredRest || {}).length;
+    const deferredCount = Object.values(ensureChatTheaterState().deferredRest || {}).filter((item) => item && activeSet.has(item.charId)).length;
     fab.classList.remove('tense');
     fab.classList.toggle('all-done', remain === 0);
 
@@ -14235,6 +14680,7 @@
     uiApi?.refresh();
     refreshContentPacks({ force: false }).then((res) => {
       if (res?.applied) {
+        reconcileRoundForActiveChars();
         updateFabBadge();
         syncTailPromptInjection();
         uiApi?.refresh();
@@ -14733,16 +15179,27 @@
   Promise.all([refreshRuntimeManifests(Boolean(IS_PREVIEW)), refreshContentPacks({ force: Boolean(IS_PREVIEW) })]).then(() => {
     if (IS_PREVIEW && (SHOWCASE_CHAR_IDS[config.rosterMode] || config.rosterMode === 'all_encounters_showcase')) {
       rerollRound(`preview-sync-${Date.now()}`, { preserveDeferred: false });
+    } else {
+      reconcileRoundForActiveChars();
     }
     syncTailPromptInjection();
     updateFabBadge();
     uiApi?.refresh();
   });
 
+  activeRosterChangedHook = () => {
+    uiApi?.closeHiddenCharTheater?.();
+    syncTailPromptInjection();
+    updateFabBadge();
+    uiApi?.refresh?.();
+  };
+
   HOST_WIN[INSTANCE_KEY] = {
     open: openLounge,
     close: closeLounge,
     reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
+    setActiveCharIds,
+    getActiveCharIds,
     spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); uiApi?.goToRoom?.('living_room'); uiApi?.refresh?.(); return currentRound.metaEgg; },
     refreshRuntimeManifests,
     refreshContentPacks,

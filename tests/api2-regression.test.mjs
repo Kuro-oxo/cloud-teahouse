@@ -280,6 +280,7 @@ async function mountRuntimeHarness({
   idbOptions = {},
   chatMessages = [],
   globalVars = null,
+  chatVars = null,
   compact = false,
   scriptCode = null,
 } = {}) {
@@ -370,13 +371,15 @@ async function mountRuntimeHarness({
         },
       };
     },
-    ...(globalVars ? {
+    ...(globalVars || chatVars ? {
       getVariables({ type }) {
-        if (type === 'global') return { ...globalVars };
+        if (type === 'global') return { ...(globalVars || {}) };
+        if (type === 'chat') return { ...(chatVars || {}) };
         return {};
       },
       insertOrAssignVariables(patch, { type }) {
-        if (type === 'global') Object.assign(globalVars, patch);
+        if (type === 'global' && globalVars) Object.assign(globalVars, patch);
+        if (type === 'chat' && chatVars) Object.assign(chatVars, patch);
       },
     } : {}),
   };
@@ -936,7 +939,7 @@ test('07. 往期回放同步切换对应房间背景与 BGM 并在退出时恢�
     `正文第${id + 1}楼。\n<details class="teahouse-tail"><summary>茶话会</summary>\n<scene who="${who}" room="${room}">\n${line}\n</scene>${extraMeta}\n</details>`
   );
   h.api.recordFloorHistoryFromText(
-    makeRoomMsg(0, 'gemini', 'gemini_room', '哈基米｜开心｜卧室里可比客厅安静多啦！', '\n<scene who="meta_egg" room="living_room">\nGLM｜微笑注视｜信号又串进来啦！\n</scene>'),
+    makeRoomMsg(0, 'gemini', 'gemini_room', '哈基米｜开心｜卧室里可比客厅安静多啦！', '\n<scene who="meta_egg" room="living_room">\nKimi｜清冷注视｜信号又串进来啦！\n</scene>'),
     { msgId: 0, floorNumber: 1, swipeId: 0 },
   );
   h.api.recordFloorHistoryFromText(
@@ -1526,6 +1529,119 @@ test('16. 导入版新增背景优先使用内置图，移动端可回退桌面�
     assert.equal(img.src, mobile.stairs_2f);
     img.onerror();
     assert.equal(img.src, desktop.stairs_2f);
+  } finally {
+    h.api.destroy();
+  }
+});
+
+test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选隐藏并支持同步终端名单', async () => {
+  const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
+  const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
+  const storage = createMemoryStorage();
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 1,
+  }));
+  const chatMessages = [];
+  const chatVars = { aigirls_active: 'dsh,zai' };
+  const h = await mountRuntimeHarness({
+    preview: false,
+    storage,
+    chatMessages,
+    chatVars,
+    fetchImpl: async (url) => {
+      if (url.includes('content/channel-v2.json')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(realChannel) };
+      }
+      if (url.includes(realChannel.packPath)) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(realPack) };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+  const prompt = () => h.promptInjections.get('cloud_teahouse_theater_tail') || '';
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h.api.open();
+    const doc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
+
+    // 1) 默认全员活跃（5 位）
+    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm']);
+    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 5);
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃');
+
+    // 2) 通过顶栏「活跃」按钮进入设置，取消勾选 deepseek / gpt / claude，仅保留 gemini + glm
+    doc.getElementById('btn-active-roster-pill').click();
+    const chipList = doc.getElementById('cfg-active-chars-list');
+    assert.equal(chipList.children.length, 5);
+    const clickChip = (cid) => {
+      const chip = chipList.children.find((node) => node.dataset.charId === cid);
+      assert(chip, `Missing chip for ${cid}`);
+      chip.click();
+    };
+    clickChip('deepseek');
+    clickChip('gpt');
+    clickChip('claude');
+
+    assert.deepEqual([...h.api.getActiveCharIds()], ['gemini', 'glm']);
+    assert.deepEqual([...h.api.getState().config.activeCharIds], ['gemini', 'glm']);
+    const placedIds = Object.keys(h.api.getState().currentRound.placements).sort();
+    assert.deepEqual(placedIds, ['gemini', 'glm']);
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/5');
+    assert.equal(doc.getElementById('lg-round-badge').textContent, '待互动 2/2');
+
+    // 尾块注入提示词只列出活跃角色，并明确告知未选角色隐藏
+    const pSub = prompt();
+    const whoLines = pSub.split('\n').filter((line) => /^- who=/.test(line));
+    assert.equal(whoLines.length, 2, `Expected 2 - who= lines, got ${whoLines.length}`);
+    assert(whoLines.some((l) => l.includes('who=gemini(')));
+    assert(whoLines.some((l) => l.includes('who=glm(')));
+    assert(whoLines.every((l) => !l.includes('who=deepseek(') && !l.includes('who=gpt(') && !l.includes('who=claude(')));
+    assert(pSub.includes('以下角色当前已隐藏，本轮尾块不要为她们输出 @scene'));
+
+    // 3) 即使 AI 尾块错误输出了已隐藏角色 deepseek，也不得出现在站位或舞台中
+    chatMessages.push({ role: 'user', text: '去茶话会看看' });
+    h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    chatMessages.push({
+      role: 'ai',
+      text: [
+        '正文回复。',
+        '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+        '@scene who=deepseek room=living_room costume=常服 bubble="💰 算账中"',
+        '大肥鱼｜平静｜偷偷溜进来的测试台词。',
+        '@end',
+        '@scene who=glm room=living_room costume=常服 bubble="☕ 摸鱼喝茶"',
+        '智谱｜平静｜这轮只有我和哈基米在客厅哦。',
+        '@end',
+        '</details>',
+      ].join('\n'),
+    });
+    h.emitTavernEvent('MESSAGE_RECEIVED');
+    const placedAfterMsg = Object.keys(h.api.getState().currentRound.placements).sort();
+    assert.deepEqual(placedAfterMsg, ['gemini', 'glm']);
+    assert.equal(h.api.getState().currentRound.placements.deepseek, undefined);
+
+    // 4) 尝试关闭最后 1 位活跃角色会被拦截（至少保留 1 位）
+    clickChip('gemini');
+    assert.deepEqual([...h.api.getActiveCharIds()], ['glm']);
+    clickChip('glm');
+    assert.deepEqual([...h.api.getActiveCharIds()], ['glm']);
+    assert.equal(h.api.setActiveCharIds([]).ok, false);
+
+    // 5) 点击「同步终端」读取 chatVars.aigirls_active ('dsh,zai' -> deepseek + glm)
+    doc.getElementById('btn-active-chars-sync-terminal').click();
+    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'glm']);
+    assert.deepEqual(Object.keys(h.api.getState().currentRound.placements).sort(), ['deepseek', 'glm']);
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/5');
+
+    // 6) 点击「全员」恢复全员并清空筛选数组
+    doc.getElementById('btn-active-chars-all').click();
+    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm']);
+    assert.deepEqual([...h.api.getState().config.activeCharIds], []);
+    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 5);
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃');
   } finally {
     h.api.destroy();
   }

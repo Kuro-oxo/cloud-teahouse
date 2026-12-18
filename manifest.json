@@ -1010,22 +1010,6 @@
       "h": 1216
     },
     {
-      "path": "sprites/半身立绘/meta/glm1.webp",
-      "source": "半身立绘/meta/glm1.png",
-      "format": "webp",
-      "size": 174340,
-      "w": 832,
-      "h": 1216
-    },
-    {
-      "path": "sprites/半身立绘/meta/glm2.webp",
-      "source": "半身立绘/meta/glm2.png",
-      "format": "webp",
-      "size": 176886,
-      "w": 832,
-      "h": 1216
-    },
-    {
       "path": "sprites/半身立绘/meta/grok1.webp",
       "source": "半身立绘/meta/grok1.png",
       "format": "webp",
@@ -1061,9 +1045,9 @@
       "path": "sprites/半身立绘/meta/meta全身.webp",
       "source": "半身立绘/meta/meta全身.png",
       "format": "webp",
-      "size": 181956,
-      "w": 832,
-      "h": 1216
+      "size": 175616,
+      "w": 700,
+      "h": 1024
     },
     {
       "path": "sprites/半身立绘/meta/qwen1.webp",
