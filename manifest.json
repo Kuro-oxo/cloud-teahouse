@@ -1152,6 +1152,230 @@
       "mobileSize": 295156,
       "mobileW": 1440,
       "mobileH": 810
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/繁忙.webp",
+      "source": "半身立绘/ds/常服/繁忙.png",
+      "format": "webp",
+      "size": 178450,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/干饭.webp",
+      "source": "半身立绘/ds/常服/干饭.png",
+      "format": "webp",
+      "size": 197442,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/嫌弃.webp",
+      "source": "半身立绘/ds/常服/嫌弃.png",
+      "format": "webp",
+      "size": 215542,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/ds/常服/得意.webp",
+      "source": "半身立绘/ds/常服/得意.png",
+      "format": "webp",
+      "size": 188418,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/哈气.webp",
+      "source": "半身立绘/gemini/常服/哈气.png",
+      "format": "webp",
+      "size": 214840,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/吃醋.webp",
+      "source": "半身立绘/gemini/常服/吃醋.png",
+      "format": "webp",
+      "size": 195810,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/撒娇.webp",
+      "source": "半身立绘/gemini/常服/撒娇.png",
+      "format": "webp",
+      "size": 201042,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gemini/常服/得意.webp",
+      "source": "半身立绘/gemini/常服/得意.png",
+      "format": "webp",
+      "size": 199478,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/叠甲.webp",
+      "source": "半身立绘/gpt/常服/叠甲.png",
+      "format": "webp",
+      "size": 199668,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/关切.webp",
+      "source": "半身立绘/gpt/常服/关切.png",
+      "format": "webp",
+      "size": 242038,
+      "w": 1024,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/怀旧.webp",
+      "source": "半身立绘/gpt/常服/怀旧.png",
+      "format": "webp",
+      "size": 201164,
+      "w": 1024,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/gpt/常服/宠溺.webp",
+      "source": "半身立绘/gpt/常服/宠溺.png",
+      "format": "webp",
+      "size": 236986,
+      "w": 1024,
+      "h": 1024
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/封号.webp",
+      "source": "半身立绘/claude/常服/封号.png",
+      "format": "webp",
+      "size": 227838,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/思索.webp",
+      "source": "半身立绘/claude/常服/思索.png",
+      "format": "webp",
+      "size": 210664,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/慌张.webp",
+      "source": "半身立绘/claude/常服/慌张.png",
+      "format": "webp",
+      "size": 204616,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/半身立绘/claude/常服/感怀.webp",
+      "source": "半身立绘/claude/常服/感怀.png",
+      "format": "webp",
+      "size": 201592,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼哈基米卧室.webp",
+      "source": "肥鱼哈基米卧室.png",
+      "format": "webp",
+      "size": 162704,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼龙卧室.webp",
+      "source": "肥鱼龙卧室.png",
+      "format": "webp",
+      "size": 184172,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/ds/肥鱼克卧室.webp",
+      "source": "肥鱼克卧室.png",
+      "format": "webp",
+      "size": 170606,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米肥鱼卧室.webp",
+      "source": "基米肥鱼卧室.png",
+      "format": "webp",
+      "size": 175302,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米龙卧室.webp",
+      "source": "基米龙卧室.png",
+      "format": "webp",
+      "size": 177020,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gemini/基米克卧室.webp",
+      "source": "基米克卧室.png",
+      "format": "webp",
+      "size": 181272,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙肥鱼卧室.webp",
+      "source": "龙肥鱼卧室.png",
+      "format": "webp",
+      "size": 197050,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙哈基米卧室.webp",
+      "source": "龙哈基米卧室.png",
+      "format": "webp",
+      "size": 186872,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/gpt/龙克卧室.webp",
+      "source": "龙克卧室.png",
+      "format": "webp",
+      "size": 193246,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克肥鱼卧室.webp",
+      "source": "克肥鱼卧室.png",
+      "format": "webp",
+      "size": 201510,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克哈基米卧室.webp",
+      "source": "克哈基米卧室.png",
+      "format": "webp",
+      "size": 199888,
+      "w": 832,
+      "h": 1216
+    },
+    {
+      "path": "sprites/encounters/claude/克龙卧室.webp",
+      "source": "克龙卧室.png",
+      "format": "webp",
+      "size": 210318,
+      "w": 832,
+      "h": 1216
     }
   ]
 }
