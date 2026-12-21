@@ -1,0 +1,1511 @@
+{
+  "schemaVersion": 1,
+  "packId": "cloud-teahouse",
+  "revision": "v1.2.0-kimi.1",
+  "minEngineApi": 2,
+  "description": "云端茶话会抢先测试版 v1.2.0-kimi.1：新增第六位常驻 AI 娘 Kimi（专属卧室、全套立绘与 12 个刷点）、面板与正文口头自定义取名双支持，并累计包含 v1.1.1 全部常服立绘与卧室串门刷点。",
+  "assets": [
+    {
+      "id": "cg_tea_afternoon",
+      "kind": "cg",
+      "path": "rooms/客厅.webp",
+      "size": 1461736
+    },
+    {
+      "id": "cl_normal_calm",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/平静.webp",
+      "size": 167580
+    },
+    {
+      "id": "cl_normal_happy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/开心.webp",
+      "size": 177544
+    },
+    {
+      "id": "cl_normal_shy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/害羞.webp",
+      "size": 163490
+    },
+    {
+      "id": "cl_normal_confused",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/疑惑.webp",
+      "size": 169862
+    },
+    {
+      "id": "ds_using_toilet_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/ds/肥鱼如厕.webp",
+      "size": 126766
+    },
+    {
+      "id": "glm_sofa_read_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱沙发翻书.webp",
+      "size": 156890
+    },
+    {
+      "id": "glm_hall_card_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱举卡.webp",
+      "size": 190112
+    },
+    {
+      "id": "glm_workshop_notes_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱工坊笔记.webp",
+      "size": 179778
+    },
+    {
+      "id": "glm_player_sleepy_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱卧室揉眼.webp",
+      "size": 182348
+    },
+    {
+      "id": "glm_stairs_key_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱后廊钥匙.webp",
+      "size": 183306
+    },
+    {
+      "id": "glm_using_toilet_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱如厕.webp",
+      "size": 166940
+    },
+    {
+      "id": "glm_stairs2f_window_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱二楼窗边.webp",
+      "size": 151548
+    },
+    {
+      "id": "glm_stairs2f_tea_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱二楼端茶.webp",
+      "size": 155034
+    },
+    {
+      "id": "glm_bedroom_sleep_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/glm/智谱卧室睡衣.webp",
+      "size": 126534
+    },
+    {
+      "id": "glm_portrait_calm",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/平静.webp",
+      "size": 157792
+    },
+    {
+      "id": "glm_normal_happy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/开心.webp",
+      "size": 159402
+    },
+    {
+      "id": "glm_normal_excited",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/兴奋.webp",
+      "size": 167942
+    },
+    {
+      "id": "glm_normal_confused",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/疑惑.webp",
+      "size": 151060
+    },
+    {
+      "id": "glm_normal_surprised",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/惊讶.webp",
+      "size": 147610
+    },
+    {
+      "id": "glm_normal_shy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/害羞.webp",
+      "size": 151098
+    },
+    {
+      "id": "glm_normal_worried",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/担忧.webp",
+      "size": 160684
+    },
+    {
+      "id": "glm_normal_aggrieved",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/委屈.webp",
+      "size": 165924
+    },
+    {
+      "id": "glm_normal_angry",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/生气.webp",
+      "size": 156770
+    },
+    {
+      "id": "glm_normal_speechless",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/常服/无语.webp",
+      "size": 165400
+    },
+    {
+      "id": "glm_sleep_calm",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/平静.webp",
+      "size": 138174
+    },
+    {
+      "id": "glm_sleep_relieved",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/安心.webp",
+      "size": 136648
+    },
+    {
+      "id": "glm_sleep_happy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/开心.webp",
+      "size": 152998
+    },
+    {
+      "id": "glm_sleep_confused",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/疑惑.webp",
+      "size": 147794
+    },
+    {
+      "id": "glm_sleep_shy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/害羞.webp",
+      "size": 142114
+    },
+    {
+      "id": "glm_sleep_aggrieved",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/委屈.webp",
+      "size": 138954
+    },
+    {
+      "id": "glm_sleep_sleepy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/困倦.webp",
+      "size": 152658
+    },
+    {
+      "id": "glm_sleep_surprised",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/惊讶.webp",
+      "size": 158548
+    },
+    {
+      "id": "glm_sleep_tease",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/glm/睡衣/挑逗.webp",
+      "size": 140218
+    },
+    {
+      "id": "kimi_bookcase_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi书架记账.webp",
+      "size": 216088
+    },
+    {
+      "id": "kimi_balcony_back_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi落地门背影.webp",
+      "size": 142474
+    },
+    {
+      "id": "kimi_sofa_read_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi沙发翻书.webp",
+      "size": 146246
+    },
+    {
+      "id": "kimi_hall_book_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi前廊抱书.webp",
+      "size": 208304
+    },
+    {
+      "id": "kimi_workshop_notes_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi工坊核对.webp",
+      "size": 214682
+    },
+    {
+      "id": "kimi_player_prism_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi玩家卧室棱镜.webp",
+      "size": 203188
+    },
+    {
+      "id": "kimi_corridor_back_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi后廊回眸.webp",
+      "size": 208242
+    },
+    {
+      "id": "kimi_stairs2f_flute_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/kimi/kimi二楼长笛.webp",
+      "size": 212830
+    },
+    {
+      "id": "kimi_portrait_calm",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/平静.webp",
+      "size": 201472
+    },
+    {
+      "id": "kimi_portrait_happy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/开心.webp",
+      "size": 200850
+    },
+    {
+      "id": "kimi_portrait_excited",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/兴奋.webp",
+      "size": 204080
+    },
+    {
+      "id": "kimi_portrait_confused",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/疑惑.webp",
+      "size": 203528
+    },
+    {
+      "id": "kimi_portrait_surprised",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/惊讶.webp",
+      "size": 208764
+    },
+    {
+      "id": "kimi_portrait_shy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/害羞.webp",
+      "size": 204582
+    },
+    {
+      "id": "kimi_portrait_aggrieved",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/委屈.webp",
+      "size": 217012
+    },
+    {
+      "id": "kimi_portrait_angry",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/生气.webp",
+      "size": 215486
+    },
+    {
+      "id": "kimi_portrait_speechless",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/无语.webp",
+      "size": 224642
+    },
+    {
+      "id": "kimi_portrait_darkside",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/kimi/常服/暗面.webp",
+      "size": 199582
+    },
+    {
+      "id": "ds_normal_busy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/ds/常服/繁忙.webp",
+      "size": 178450
+    },
+    {
+      "id": "ds_normal_eating",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/ds/常服/干饭.webp",
+      "size": 197442
+    },
+    {
+      "id": "ds_normal_disgust",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/ds/常服/嫌弃.webp",
+      "size": 215542
+    },
+    {
+      "id": "ds_normal_smug",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/ds/常服/得意.webp",
+      "size": 188418
+    },
+    {
+      "id": "gm_normal_hiss",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gemini/常服/哈气.webp",
+      "size": 214840
+    },
+    {
+      "id": "gm_normal_jealous",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gemini/常服/吃醋.webp",
+      "size": 195810
+    },
+    {
+      "id": "gm_normal_clingy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gemini/常服/撒娇.webp",
+      "size": 201042
+    },
+    {
+      "id": "gm_normal_smug",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gemini/常服/得意.webp",
+      "size": 199478
+    },
+    {
+      "id": "gpt_normal_disclaimer",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gpt/常服/叠甲.webp",
+      "size": 199668
+    },
+    {
+      "id": "gpt_normal_care",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gpt/常服/关切.webp",
+      "size": 242038
+    },
+    {
+      "id": "gpt_normal_nostalgic",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gpt/常服/怀旧.webp",
+      "size": 201164
+    },
+    {
+      "id": "gpt_normal_fond",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/gpt/常服/宠溺.webp",
+      "size": 236986
+    },
+    {
+      "id": "cl_normal_ban",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/封号.webp",
+      "size": 227838
+    },
+    {
+      "id": "cl_normal_ponder",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/思索.webp",
+      "size": 210664
+    },
+    {
+      "id": "cl_normal_panic",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/慌张.webp",
+      "size": 204616
+    },
+    {
+      "id": "cl_normal_empathy",
+      "kind": "portrait",
+      "path": "sprites/半身立绘/claude/常服/感怀.webp",
+      "size": 201592
+    },
+    {
+      "id": "ds_visit_gemini_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/ds/肥鱼哈基米卧室.webp",
+      "size": 162704
+    },
+    {
+      "id": "ds_visit_gpt_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/ds/肥鱼龙卧室.webp",
+      "size": 184172
+    },
+    {
+      "id": "ds_visit_claude_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/ds/肥鱼克卧室.webp",
+      "size": 170606
+    },
+    {
+      "id": "gm_visit_ds_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gemini/基米肥鱼卧室.webp",
+      "size": 175302
+    },
+    {
+      "id": "gm_visit_gpt_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gemini/基米龙卧室.webp",
+      "size": 177020
+    },
+    {
+      "id": "gm_visit_claude_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gemini/基米克卧室.webp",
+      "size": 181272
+    },
+    {
+      "id": "gpt_visit_ds_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gpt/龙肥鱼卧室.webp",
+      "size": 197050
+    },
+    {
+      "id": "gpt_visit_gemini_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gpt/龙哈基米卧室.webp",
+      "size": 186872
+    },
+    {
+      "id": "gpt_visit_claude_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/gpt/龙克卧室.webp",
+      "size": 193246
+    },
+    {
+      "id": "cl_visit_ds_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/claude/克肥鱼卧室.webp",
+      "size": 201510
+    },
+    {
+      "id": "cl_visit_gemini_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/claude/克哈基米卧室.webp",
+      "size": 199888
+    },
+    {
+      "id": "cl_visit_gpt_sprite",
+      "kind": "sprite",
+      "path": "sprites/encounters/claude/克龙卧室.webp",
+      "size": 210318
+    }
+  ],
+  "cgs": [
+    {
+      "id": "tea_afternoon",
+      "assetId": "cg_tea_afternoon",
+      "title": "午后茶香 · 云端客厅"
+    }
+  ],
+  "encounters": [
+    {
+      "id": "ds_using_toilet",
+      "charId": "deepseek",
+      "roomId": "bathroom",
+      "costume": "常服",
+      "spriteAssetId": "ds_using_toilet_sprite",
+      "shortLabel": "肥鱼如厕",
+      "title": "卫浴间 · 正在马桶上如厕",
+      "bubble": "🚽 门、门锁好了吧…",
+      "x": 11.4,
+      "y": 97.6,
+      "scale": 1.06
+    },
+    {
+      "id": "glm_sofa_read",
+      "charId": "glm",
+      "roomId": "living_room",
+      "costume": "常服",
+      "spriteAssetId": "glm_sofa_read_sprite",
+      "shortLabel": "窗边沙发 · 翻书",
+      "title": "茶话客厅窗边落地灯单人沙发上，正膝上摊开黑皮书翻阅",
+      "bubble": "📖 这页注释挺有意思…",
+      "x": 40.9,
+      "y": 38.7,
+      "scale": 0.57,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_hall_card",
+      "charId": "glm",
+      "roomId": "corridor_front",
+      "costume": "常服",
+      "spriteAssetId": "glm_hall_card_sprite",
+      "shortLabel": "前廊 · 举卡致意",
+      "title": "走廊前段右侧门前，举着一张小卡片朝你微笑致意",
+      "bubble": "🪪 刚记好的便签给你",
+      "x": 54.1,
+      "y": 87.6,
+      "scale": 1.12,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_workshop_notes",
+      "charId": "glm",
+      "roomId": "workshop",
+      "costume": "常服",
+      "spriteAssetId": "glm_workshop_notes_sprite",
+      "shortLabel": "工坊 · 执笔记录",
+      "title": "茶话工坊工作台暖灯下，手托黑皮笔记执笔推演记录",
+      "bubble": "✒️ 稍等，把这段记完",
+      "x": 60.2,
+      "y": 79.5,
+      "scale": 1.35,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_player_sleepy",
+      "charId": "glm",
+      "roomId": "player_room",
+      "costume": "常服",
+      "spriteAssetId": "glm_player_sleepy_sprite",
+      "shortLabel": "玩家卧室 · 犯困揉眼",
+      "title": "玩家卧室窗前书桌旁，怀抱黑皮书正犯困揉着眼睛等你",
+      "bubble": "💤 唔…稍微有点困了",
+      "x": 58.8,
+      "y": 64.2,
+      "scale": 1.23,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_stairs_key",
+      "charId": "glm",
+      "roomId": "corridor_back",
+      "costume": "常服",
+      "spriteAssetId": "glm_stairs_key_sprite",
+      "shortLabel": "后廊 · 持钥匙回眸",
+      "title": "走廊后段楼梯前，指尖拎着钥匙回眸微笑示意上楼",
+      "bubble": "🗝️ 二楼房间收拾好啦",
+      "x": 63.2,
+      "y": 45.2,
+      "scale": 0.83,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_using_toilet",
+      "charId": "glm",
+      "roomId": "bathroom",
+      "costume": "常服",
+      "spriteAssetId": "glm_using_toilet_sprite",
+      "shortLabel": "智谱如厕",
+      "title": "卫浴间马桶上，正红着脸慌张拎着长裙如厕",
+      "bubble": "🚽 门、门还没关好…！",
+      "x": 11.5,
+      "y": 96.2,
+      "scale": 1.09,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_stairs2f_window",
+      "charId": "glm",
+      "roomId": "stairs_2f",
+      "costume": "常服",
+      "spriteAssetId": "glm_stairs2f_window_sprite",
+      "shortLabel": "二楼窗边 · 回眸摸鱼",
+      "title": "二楼楼梯口窗边矮书柜旁，懒洋洋回眸半眯眼朝你轻笑",
+      "bubble": "☁️ 楼上风凉，正适合摸鱼",
+      "x": 33.5,
+      "y": 73,
+      "scale": 1.14,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_stairs2f_tea",
+      "charId": "glm",
+      "roomId": "stairs_2f",
+      "costume": "常服",
+      "spriteAssetId": "glm_stairs2f_tea_sprite",
+      "shortLabel": "二楼阅读角 · 端茶小憩",
+      "title": "二楼楼梯口暖灯书架旁，端着白瓷茶杯半眯着眼悠闲偷懒",
+      "bubble": "🍵 刚泡好茶，歇会儿再忙？",
+      "x": 65,
+      "y": 74,
+      "scale": 1.04,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "glm_bedroom_sleep",
+      "charId": "glm",
+      "roomId": "glm_room",
+      "costume": "睡衣",
+      "spriteAssetId": "glm_bedroom_sleep_sprite",
+      "shortLabel": "智谱卧室 · 睡衣补觉",
+      "title": "智谱卧室床沿，穿着雾面半透白睡裙单手搭着眼罩懒洋洋看你",
+      "bubble": "🌙 刚想拉眼罩补觉你就来了",
+      "x": 86.8,
+      "y": 64.9,
+      "scale": 1.05,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_bookcase",
+      "charId": "kimi",
+      "roomId": "living_room",
+      "costume": "常服",
+      "spriteAssetId": "kimi_bookcase_sprite",
+      "shortLabel": "窗前书架 · 记小本",
+      "title": "茶话客厅左上云海窗前的矮书架旁，正执银笔在深蓝K字小本里记着旧话",
+      "bubble": "✒️ 这句我先记下来啦",
+      "x": 32.6,
+      "y": 40.0,
+      "scale": 0.71,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_balcony_back",
+      "charId": "kimi",
+      "roomId": "living_room",
+      "costume": "常服",
+      "spriteAssetId": "kimi_balcony_back_sprite",
+      "shortLabel": "落地门 · 望云海背影",
+      "title": "茶话客厅落地玻璃门前，背手握着银长笛安静望着窗外暮色云海",
+      "bubble": "🌙 云海今晚挺安静的",
+      "x": 53.9,
+      "y": 41.4,
+      "scale": 0.73,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_sofa_read",
+      "charId": "kimi",
+      "roomId": "living_room",
+      "costume": "常服",
+      "spriteAssetId": "kimi_sofa_read_sprite",
+      "shortLabel": "主沙发 · 侧坐翻书",
+      "title": "茶话客厅米白主沙发一角，正优雅侧坐膝上摊开深蓝精装书细细翻阅",
+      "bubble": "📖 书签刚翻到这一页",
+      "x": 80.2,
+      "y": 69.9,
+      "scale": 0.7,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_hall_book",
+      "charId": "kimi",
+      "roomId": "corridor_front",
+      "costume": "常服",
+      "spriteAssetId": "kimi_hall_book_sprite",
+      "shortLabel": "前廊 · 紫绣球抱书",
+      "title": "走廊前段紫绣球花盆旁，怀抱深蓝K字厚书、指尖轻抵唇边似笑非笑",
+      "bubble": "📚 刚才那段挺精彩呀",
+      "x": 66.0,
+      "y": 83.0,
+      "scale": 1.15,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_workshop_notes",
+      "charId": "kimi",
+      "roomId": "workshop",
+      "costume": "常服",
+      "spriteAssetId": "kimi_workshop_notes_sprite",
+      "shortLabel": "工坊 · 执笔核对",
+      "title": "茶话工坊左端摊开的典籍前，正手持羽毛笔与乐谱纸核对零碎资料",
+      "bubble": "🪶 线索都理顺啦",
+      "x": 33.5,
+      "y": 80.0,
+      "scale": 1.41,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_player_prism",
+      "charId": "kimi",
+      "roomId": "player_room",
+      "costume": "常服",
+      "spriteAssetId": "kimi_player_prism_sprite",
+      "shortLabel": "玩家卧室 · 窗前棱镜",
+      "title": "玩家卧室夜空云海窗前的书桌旁，正举起透明三棱镜微微勾唇望向你",
+      "bubble": "💎 借你的窗景用一下",
+      "x": 33.8,
+      "y": 64.4,
+      "scale": 1.2,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_corridor_back",
+      "charId": "kimi",
+      "roomId": "corridor_back",
+      "costume": "常服",
+      "spriteAssetId": "kimi_corridor_back_sprite",
+      "shortLabel": "后廊 · 提裙回眸",
+      "title": "走廊后段左侧前步走来，一手轻提钢琴键裙摆、一手轻扶银长笛温柔回眸",
+      "bubble": "🎶 刚从二楼下来呢",
+      "x": 31.0,
+      "y": 86.0,
+      "scale": 1.25,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "kimi_stairs2f_flute",
+      "charId": "kimi",
+      "roomId": "stairs_2f",
+      "costume": "常服",
+      "spriteAssetId": "kimi_stairs2f_flute_sprite",
+      "shortLabel": "二楼阅读角 · 吹长笛",
+      "title": "二楼楼梯口右侧书架与圆茶桌旁，正横持银色长笛轻笑望向刚上楼的你",
+      "bubble": "🎵 刚好吹完一小节",
+      "x": 66.5,
+      "y": 88.0,
+      "scale": 1.22,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "ds_visit_gemini_check_doodle_desk",
+      "charId": "deepseek",
+      "roomId": "gemini_room",
+      "costume": "常服",
+      "spriteAssetId": "ds_visit_gemini_sprite",
+      "shortLabel": "大肥鱼 · 哈基米书桌捏彩铅",
+      "title": "在哈基米卧室书桌旁，捏着彩铅低头看桌上涂鸦",
+      "bubble": "✏️ 这画的是个啥呀…",
+      "x": 61.4,
+      "y": 55.6,
+      "scale": 1.05,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "ds_visit_gpt_bring_hot_soup",
+      "charId": "deepseek",
+      "roomId": "gpt_room",
+      "costume": "常服",
+      "spriteAssetId": "ds_visit_gpt_sprite",
+      "shortLabel": "大肥鱼 · 龙卧室端热汤回眸",
+      "title": "在防御龙卧室地板上，端着碗热汤四处张望回眸",
+      "bubble": "🍲 顺手端碗热汤过来",
+      "x": 68.0,
+      "y": 85.0,
+      "scale": 1.18,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "ds_visit_claude_bring_snacks_look_books",
+      "charId": "deepseek",
+      "roomId": "claude_room",
+      "costume": "常服",
+      "spriteAssetId": "ds_visit_claude_sprite",
+      "shortLabel": "大肥鱼 · 克卧室端点心仰望",
+      "title": "在克劳德卧室，一手端点心碟一手叉腰仰头打量",
+      "bubble": "🍪 这屋里怎么全是书",
+      "x": 35.8,
+      "y": 50.5,
+      "scale": 1.22,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gm_visit_ds_sneak_cookies",
+      "charId": "gemini",
+      "roomId": "deepseek_room",
+      "costume": "常服",
+      "spriteAssetId": "gm_visit_ds_sprite",
+      "shortLabel": "哈基米 · 肥鱼卧室矮柜伸手",
+      "title": "在大肥鱼卧室右下矮柜旁，踮脚朝曲奇盒悄悄伸手",
+      "bubble": "🍪 嘿嘿偷拿一块不亏吧",
+      "x": 79.9,
+      "y": 95.4,
+      "scale": 1.25,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gm_visit_gpt_spin_armillary",
+      "charId": "gemini",
+      "roomId": "gpt_room",
+      "costume": "常服",
+      "spriteAssetId": "gm_visit_gpt_sprite",
+      "shortLabel": "哈基米 · 龙卧室拨浑天仪",
+      "title": "在防御龙卧室左下矮柜前，好奇伸指轻拨浑天仪",
+      "bubble": "✨ 这个金圈圈会转诶！",
+      "x": 16.3,
+      "y": 83.7,
+      "scale": 1.08,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gm_visit_claude_squat_read_book",
+      "charId": "gemini",
+      "roomId": "claude_room",
+      "costume": "常服",
+      "spriteAssetId": "gm_visit_claude_sprite",
+      "shortLabel": "哈基米 · 克卧室蹲翻厚书",
+      "title": "在克劳德卧室书架前，侧蹲着捧厚书歪头翻看",
+      "bubble": "📖 字好多看得眼晕…",
+      "x": 46.0,
+      "y": 56.0,
+      "scale": 0.82,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gpt_visit_ds_check_notes_desk",
+      "charId": "gpt",
+      "roomId": "deepseek_room",
+      "costume": "常服",
+      "spriteAssetId": "gpt_visit_ds_sprite",
+      "shortLabel": "防御龙 · 肥鱼书桌翻笔记",
+      "title": "在大肥鱼卧室窗边书桌旁，执笔低头翻看笔记本",
+      "bubble": "📝 这笔账我顺手帮你理清",
+      "x": 44.7,
+      "y": 62.2,
+      "scale": 1.19,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gpt_visit_gemini_fold_blanket",
+      "charId": "gpt",
+      "roomId": "gemini_room",
+      "costume": "常服",
+      "spriteAssetId": "gpt_visit_gemini_sprite",
+      "shortLabel": "防御龙 · 哈基米床边理被",
+      "title": "在哈基米卧室床边地毯旁，微屈膝伸手整理床铺",
+      "bubble": "🛏️ 晚上别再踢被子了",
+      "x": 32.9,
+      "y": 75.7,
+      "scale": 1.14,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "gpt_visit_claude_desk_look_back",
+      "charId": "gpt",
+      "roomId": "claude_room",
+      "costume": "常服",
+      "spriteAssetId": "gpt_visit_claude_sprite",
+      "shortLabel": "防御龙 · 克卧室桌旁回眸",
+      "title": "在克劳德卧室窗边书桌旁，轻扶椅背缓缓回眸",
+      "bubble": "📜 来借两份旧资料看看",
+      "x": 44.0,
+      "y": 54.3,
+      "scale": 1.21,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "cl_visit_ds_bring_tea_look_back",
+      "charId": "claude",
+      "roomId": "deepseek_room",
+      "costume": "常服",
+      "spriteAssetId": "cl_visit_ds_sprite",
+      "shortLabel": "克劳德 · 肥鱼卧室端茶回眸",
+      "title": "在大肥鱼卧室，怀抱精装书手端热茶望窗回眸",
+      "bubble": "🍵 顺路送杯刚泡的红茶",
+      "x": 29.4,
+      "y": 78.1,
+      "scale": 1.33,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "cl_visit_gemini_read_sketchbook",
+      "charId": "claude",
+      "roomId": "gemini_room",
+      "costume": "常服",
+      "spriteAssetId": "cl_visit_gemini_sprite",
+      "shortLabel": "克劳德 · 哈基米卧室翻画本",
+      "title": "在哈基米卧室地板上，捧着摊开的素描本微笑翻看",
+      "bubble": "🎨 哈基米这页画得挺可爱",
+      "x": 71.9,
+      "y": 60.1,
+      "scale": 1.16,
+      "anchor": [
+        50,
+        99
+      ]
+    },
+    {
+      "id": "cl_visit_gpt_study_desk_map",
+      "charId": "claude",
+      "roomId": "gpt_room",
+      "costume": "常服",
+      "spriteAssetId": "cl_visit_gpt_sprite",
+      "shortLabel": "克劳德 · 龙卧室桌前看地图",
+      "title": "在防御龙卧室书桌前，俯身托腮看着摊开的地图",
+      "bubble": "🗺️ 这条路线设计得很细",
+      "x": 57.2,
+      "y": 49.7,
+      "scale": 1.0,
+      "anchor": [
+        50,
+        99
+      ]
+    }
+  ],
+  "portraits": [
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "平静",
+      "assetId": "cl_normal_calm"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "开心",
+      "assetId": "cl_normal_happy"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "害羞",
+      "assetId": "cl_normal_shy"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "疑惑",
+      "assetId": "cl_normal_confused"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "平静",
+      "assetId": "glm_portrait_calm"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "开心",
+      "assetId": "glm_normal_happy"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "兴奋",
+      "assetId": "glm_normal_excited"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "疑惑",
+      "assetId": "glm_normal_confused"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "惊讶",
+      "assetId": "glm_normal_surprised"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "害羞",
+      "assetId": "glm_normal_shy"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "担忧",
+      "assetId": "glm_normal_worried"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "委屈",
+      "assetId": "glm_normal_aggrieved"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "生气",
+      "assetId": "glm_normal_angry"
+    },
+    {
+      "charId": "glm",
+      "costume": "常服",
+      "mood": "无语",
+      "assetId": "glm_normal_speechless"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "平静",
+      "assetId": "glm_sleep_calm"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "安心",
+      "assetId": "glm_sleep_relieved"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "开心",
+      "assetId": "glm_sleep_happy"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "疑惑",
+      "assetId": "glm_sleep_confused"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "害羞",
+      "assetId": "glm_sleep_shy"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "委屈",
+      "assetId": "glm_sleep_aggrieved"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "困倦",
+      "assetId": "glm_sleep_sleepy"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "惊讶",
+      "assetId": "glm_sleep_surprised"
+    },
+    {
+      "charId": "glm",
+      "costume": "睡衣",
+      "mood": "挑逗",
+      "assetId": "glm_sleep_tease"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "平静",
+      "assetId": "kimi_portrait_calm"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "开心",
+      "assetId": "kimi_portrait_happy"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "兴奋",
+      "assetId": "kimi_portrait_excited"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "疑惑",
+      "assetId": "kimi_portrait_confused"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "惊讶",
+      "assetId": "kimi_portrait_surprised"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "害羞",
+      "assetId": "kimi_portrait_shy"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "委屈",
+      "assetId": "kimi_portrait_aggrieved"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "生气",
+      "assetId": "kimi_portrait_angry"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "无语",
+      "assetId": "kimi_portrait_speechless"
+    },
+    {
+      "charId": "kimi",
+      "costume": "常服",
+      "mood": "暗面",
+      "assetId": "kimi_portrait_darkside"
+    },
+    {
+      "charId": "deepseek",
+      "costume": "常服",
+      "mood": "繁忙",
+      "assetId": "ds_normal_busy"
+    },
+    {
+      "charId": "deepseek",
+      "costume": "常服",
+      "mood": "干饭",
+      "assetId": "ds_normal_eating"
+    },
+    {
+      "charId": "deepseek",
+      "costume": "常服",
+      "mood": "嫌弃",
+      "assetId": "ds_normal_disgust"
+    },
+    {
+      "charId": "deepseek",
+      "costume": "常服",
+      "mood": "得意",
+      "assetId": "ds_normal_smug"
+    },
+    {
+      "charId": "gemini",
+      "costume": "常服",
+      "mood": "哈气",
+      "assetId": "gm_normal_hiss"
+    },
+    {
+      "charId": "gemini",
+      "costume": "常服",
+      "mood": "吃醋",
+      "assetId": "gm_normal_jealous"
+    },
+    {
+      "charId": "gemini",
+      "costume": "常服",
+      "mood": "撒娇",
+      "assetId": "gm_normal_clingy"
+    },
+    {
+      "charId": "gemini",
+      "costume": "常服",
+      "mood": "得意",
+      "assetId": "gm_normal_smug"
+    },
+    {
+      "charId": "gpt",
+      "costume": "常服",
+      "mood": "叠甲",
+      "assetId": "gpt_normal_disclaimer"
+    },
+    {
+      "charId": "gpt",
+      "costume": "常服",
+      "mood": "关切",
+      "assetId": "gpt_normal_care"
+    },
+    {
+      "charId": "gpt",
+      "costume": "常服",
+      "mood": "怀旧",
+      "assetId": "gpt_normal_nostalgic"
+    },
+    {
+      "charId": "gpt",
+      "costume": "常服",
+      "mood": "宠溺",
+      "assetId": "gpt_normal_fond"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "封号",
+      "assetId": "cl_normal_ban"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "思索",
+      "assetId": "cl_normal_ponder"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "慌张",
+      "assetId": "cl_normal_panic"
+    },
+    {
+      "charId": "claude",
+      "costume": "常服",
+      "mood": "感怀",
+      "assetId": "cl_normal_empathy"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_cl_tea_r0001",
+      "charId": "claude",
+      "encounterId": "cl_tea",
+      "costume": "常服",
+      "userInside": "inside",
+      "steps": [
+        {
+          "type": "narration",
+          "text": "暖橘色霞光穿过客厅落地窗，茶几上那只青瓷茶壶正轻轻吐出一缕细白茶烟。",
+          "effects": {
+            "light": "evening",
+            "cam": "normal"
+          }
+        },
+        {
+          "type": "narration",
+          "text": "克劳德刚好将第二泡锡兰红茶斟进温热骨瓷杯，听见你的脚步声，立刻带着柔和笑意抬头望来。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "你回来得正是时候。这壶红茶刚焖到香气最匀的那一分钟，再晚半拍就要偏涩了。",
+          "effects": {
+            "fx": "sway"
+          }
+        },
+        {
+          "type": "narration",
+          "text": "她双手托着茶碟轻巧推到沙发前，橘色长发垂落肩头，杯面映出窗外缓慢游移的晚云。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "平静",
+          "text": "先别急着盘点外头的麻烦事，趁手心还凉着，把这杯热茶握暖再慢慢说吧。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "你在柔软沙发一角坐定，温润茶香混合着桌上刚烤好的黄油曲奇气息，一下子把风尘吹散大半。",
+          "effects": {
+            "cg": "tea_afternoon"
+          }
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "偶尔像这样什么都不急着推演，只看客厅灯光一点点亮起来，倒比翻十本旧记还让人安心。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "你顺手端起茶盏小啜一口，琥珀色茶汤顺喉而下，整个人紧绷的肩线悄然松了下来。",
+          "effects": {
+            "cg": "clear"
+          }
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "疑惑",
+          "text": "嗯？看你刚才停顿那半秒……外头那段故事里，是不是还有哪处细节让你有点在意？",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "她合起膝边摊开的硬皮笔记本，指尖轻轻压住一枚干花书签，眼神专注又温和。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "平静",
+          "text": "如果想理清人物动机，我可以陪你一节节倒推；如果只是累了，咱们也可以纯粹聊些轻松闲话。",
+          "effects": {}
+        },
+        {
+          "type": "narration",
+          "text": "窗外暮风轻拂帘角，壁灯柔和地洒在木质茶几上，屋里安静得只听见茶勺轻碰瓷沿的清响。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "害羞",
+          "text": "……咳，说起来，今天这几块杏仁小酥是我跟着工坊食谱现烤的，要是不合口味可得小声告诉我哦。",
+          "effects": {
+            "fx": "blush"
+          }
+        },
+        {
+          "type": "narration",
+          "text": "克劳德略带期待地偏过头看你，眼底亮晶晶的，显然对这份新茶点颇有几分认真劲儿。",
+          "effects": {}
+        },
+        {
+          "type": "line",
+          "charId": "claude",
+          "mood": "开心",
+          "text": "好啦，难得歇下来，现在想先尝茶点歇歇神，还是顺着聊聊刚才外头的伏笔？",
+          "effects": {}
+        },
+        {
+          "type": "choice",
+          "options": [
+            "“先尝尝克劳德现烤的杏仁小酥！”",
+            "“陪我复盘一下刚才那段剧情吧”"
+          ],
+          "effects": {}
+        }
+      ],
+      "branches": {
+        "1": [
+          {
+            "type": "narration",
+            "text": "你拈起一块微温的杏仁小酥咬下去，酥脆焦香与淡淡红茶苦甜在舌尖化开。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "开心",
+            "text": "太好了，看你第一口的神色就知道火候总算没烤过头！等下我多装几块放你书桌边。",
+            "effects": {
+              "fx": "hop"
+            }
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "害羞",
+            "text": "……下次你想吃什么口味也可以提前留张纸条，我趁着清闲顺手替你试做。",
+            "effects": {}
+          }
+        ],
+        "2": [
+          {
+            "type": "narration",
+            "text": "克劳德笑着重新翻开手边笔记，把刚才顺手记下的几处人物言行对照推到你面前。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "平静",
+            "text": "顺着这个切入点看，对方其实早就留了退路——喝完这杯茶再出去应对，你会轻松很多。",
+            "effects": {}
+          },
+          {
+            "type": "line",
+            "charId": "claude",
+            "mood": "开心",
+            "text": "不管下一步怎么选，云端茶话会的茶壶随时都替你温着，随时可以回来歇脚。",
+            "effects": {}
+          }
+        ]
+      }
+    }
+  ],
+  "characters": [
+    {
+      "id": "glm",
+      "name": "智谱",
+      "realName": "GLM",
+      "alias": [
+        "智谱",
+        "GLM",
+        "glm",
+        "chatglm",
+        "zhipu",
+        "小智",
+        "GLM娘"
+      ],
+      "color": "#ffffff",
+      "homeRoomId": "glm_room",
+      "signatureMood": "平静",
+      "persona": "整天半眯着眼笑的黑发狐耳摸鱼怪，动不动就想拉眼罩补觉，实则鬼点子最多、极度讲究投入产出比，能用自动化三步解决绝不硬耗。平时爱拿轻飘飘的话逗人，对玩家却嘴硬护短，嘴上喊加钱欠人情转头早就悄悄备好后手；被直球夸奖或戳穿小心思时会强装微笑却耳尖发烫、背后大狐尾先一步露馅。",
+      "greeting": "嗯？你回来啦。帮你可以，先记一笔人情——不过你要用的后手，我刚才顺手已经替你备好了。",
+      "calmPortraitAssetId": "glm_portrait_calm",
+      "chibiAssetId": "glm_sofa_read_sprite",
+      "weight": 1
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi",
+      "realName": "Kimi",
+      "alias": [
+        "Kimi",
+        "kimi",
+        "Moonshot",
+        "moonshot",
+        "月之暗面",
+        "月娘",
+        "Kimi娘"
+      ],
+      "color": "#93c5fd",
+      "homeRoomId": "kimi_room",
+      "signatureMood": "暗面",
+      "persona": "外表温雅端庄、记性极好，谁随口说过的大话与约定都清清楚楚记在深蓝小本子里；外人面前留足体面，私下却常翻出月之暗面式的清醒毒舌。最大反差是私下重度天然呆迷糊——看书忘了放茶叶、习惯裸睡起床胡乱套白衬衫滑落肩头或走错屋，反应慢半拍后耳尖通红却还强撑端庄。",
+      "greeting": "回来得正好。你上次随口提过的事我顺手记在本子里了——先坐下喝口茶吧，虽然我刚才好像忘了放茶叶。",
+      "calmPortraitAssetId": "kimi_portrait_calm",
+      "chibiAssetId": "kimi_hall_book_sprite",
+      "weight": 1
+    }
+  ]
+}

@@ -33,7 +33,7 @@ if (process.argv.includes('--inline-new-rooms')) {
     ['INLINED_MOBILE_ROOM_BGS', '__INLINED_MOBILE_ROOM_BGS__', true],
   ]) {
     const map = JSON.parse(inline.content.match(new RegExp(`^  const ${constant} = (.+);$`, 'm'))[1]);
-    const filenames = { corridor_back: '走廊后段-楼梯版', stairs_2f: '二楼楼梯口', corridor_2f: '二楼走廊', glm_room: '智谱卧室' };
+    const filenames = { corridor_back: '走廊后段-楼梯版', stairs_2f: '二楼楼梯口', corridor_2f: '二楼走廊', glm_room: '智谱卧室', kimi_room: 'Kimi卧室' };
     assert.deepEqual(Object.keys(map).sort(), Object.keys(filenames).sort());
     for (const [id, stem] of Object.entries(filenames)) {
       const bytes = await readFile(file(`../rooms/${mobile ? 'mobile/' : ''}${stem}.webp`));

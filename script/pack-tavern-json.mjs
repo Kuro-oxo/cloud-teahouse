@@ -16,6 +16,7 @@ const NEW_ROOM_FILES = {
   stairs_2f: '二楼楼梯口.webp',
   corridor_2f: '二楼走廊.webp',
   glm_room: '智谱卧室.webp',
+  kimi_room: 'Kimi卧室.webp',
 };
 
 async function buildEmbeddedValidatorBlock() {
@@ -144,9 +145,9 @@ if (inlineAll) {
 const payload = {
   type: 'script',
   enabled: true,
-  name: '【命定核心】云端茶话会Galgame',
+  name: '【内测】云端茶话会-Kimi抢先版',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会 v1.1.1 (API 2)',
+  info: '云端茶话会 v1.2.0-kimi.1（preview-kimi 独立抢先测试版，含 Kimi 与自定义取名）',
   button: {
     enabled: true,
     buttons: [],

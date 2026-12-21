@@ -35,18 +35,20 @@
     try { HOST_WIN[INSTANCE_KEY].destroy?.(); } catch {}
   }
 
-  const STORAGE_KEY = PREVIEW_OPTIONS.storageKey || (PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2');
-  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2';
-  const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
+  const STORAGE_KEY = PREVIEW_OPTIONS.storageKey || (PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2_preview_kimi');
+  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2_preview_kimi';
+  const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1_preview_kimi:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
-  const SCRIPT_VERSION = '1.1.1';
+  const SCRIPT_VERSION = '1.2.0-kimi.1';
   const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 6;
   const MAX_REFRESH_CHECKPOINTS = 6;
   const AIGIRLS_TALK_FREQ_KEY = 'aigirls_talk_freq';
   const AIGIRLS_ACTIVE_KEY = 'aigirls_active';
+  const AIGIRLS_NAMES_KEY = 'aigirls_names';
+  const AIGIRLS_NAMES_STYLE_ID = 'aigirls-custom-names-style';
   const AIGIRLS_BEAUTY_STORAGE_KEY = 'destined-poem:aigirls:beauty:v1';
   const AIGIRLS_FREQ_LABELS = { minimal: '超轻（多开兼容）', low: '低', medium: '中', high: '高' };
 
@@ -71,8 +73,8 @@
     if (/^(medium|mid|中|2|3)$/.test(raw)) return 'medium';
     return fallback;
   }
-  const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/';
-  const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/';
+  const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/preview-kimi/';
+  const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/preview-kimi/';
   const DEFAULT_ASSET_PREFIX = IS_PREVIEW ? '../新建文件夹/' : DEFAULT_SFW_BASE;
   const INLINED_ROOM_BGS = /*__INLINED_ROOM_BGS__*/{};
   const INLINED_MOBILE_ROOM_BGS = /*__INLINED_MOBILE_ROOM_BGS__*/{};
@@ -249,6 +251,7 @@
       ["rooms/二楼楼梯口.webp","二楼楼梯口.png","rooms/mobile/二楼楼梯口.webp"],
       ["rooms/二楼走廊.webp","二楼走廊.png","rooms/mobile/二楼走廊.webp"],
       ["rooms/智谱卧室.webp","智谱卧室.png","rooms/mobile/智谱卧室.webp"],
+      ["rooms/Kimi卧室.webp","Kimi卧室.png","rooms/mobile/Kimi卧室.webp"],
       ["sprites/encounters/gpt/龙医疗包.webp","龙医疗包.png"],
       ["rooms/龙卧室.webp","龙卧室.png","rooms/mobile/龙卧室.webp"],
       ["sprites/encounters/gpt/龙工坊.webp","龙工坊.png"],
@@ -327,6 +330,7 @@
     stairs_2f: '二楼楼梯口.png',
     corridor_2f: '二楼走廊.png',
     glm_room: '智谱卧室.png',
+    kimi_room: 'Kimi卧室.png',
     gemini_room: '哈基米卧室.png',
     deepseek_room: '肥鱼卧室.png',
     gpt_room: '龙卧室.png',
@@ -334,7 +338,7 @@
   };
 
   // 新布局使用独立路径；旧版 manifest 不应把新脚本的楼梯图换回旧书柜图。
-  const UPDATED_ROOM_IDS = new Set(['corridor_back', 'stairs_2f', 'corridor_2f', 'glm_room']);
+  const UPDATED_ROOM_IDS = new Set(['corridor_back', 'stairs_2f', 'corridor_2f', 'glm_room', 'kimi_room']);
 
   const ROOM_BGM_SLOT = {
     living_room: 'lounge',
@@ -343,6 +347,7 @@
     stairs_2f: 'lounge',
     corridor_2f: 'lounge',
     glm_room: 'bedroom',
+    kimi_room: 'bedroom',
     player_room: 'bedroom',
     deepseek_room: 'bedroom',
     gemini_room: 'bedroom',
@@ -442,6 +447,7 @@
     sleepy: '困倦', tired: '困倦', drowsy: '困倦',
     relaxed: '放松', relax: '放松', 放鬆: '放松',
     tease: '挑逗', teasing: '挑逗', flirt: '挑逗', seductive: '挑逗',
+    darkside: '暗面', dark_side: '暗面', moon_dark: '暗面', 暗面: '暗面', 毒舌: '暗面',
     busy: '繁忙', 繁忙: '繁忙', 宕机: '繁忙',
     eating: '干饭', 干饭: '干饭', 护食: '干饭',
     clingy: '撒娇', 撒娇: '撒娇', 贴贴: '撒娇',
@@ -455,8 +461,11 @@
   };
 
   const MOOD_SYNONYM_MAP = {
-    担忧: ['担忧', '担心'],
-    担心: ['担心', '担忧'],
+    担忧: ['担忧', '担心', '委屈'],
+    担心: ['担心', '担忧', '委屈'],
+    放松: ['放松', '开心', '安心'],
+    开心: ['开心', '放松'],
+    安心: ['安心', '放松', '平静'],
   };
 
   const MOOD_ANIM_CLASS = {
@@ -464,6 +473,7 @@
     开心: 'mood-happy',
     兴奋: 'mood-excited',
     得意: 'mood-smug',
+    暗面: 'mood-smug',
     害羞: 'mood-shy',
     惊讶: 'mood-surprised',
     生气: 'mood-angry',
@@ -1570,7 +1580,7 @@
     ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 门怎么没锁紧'],
   ]);
   const BUILTIN_ENCOUNTERS_BY_CHAR = { deepseek: DEEPSEEK_ENCOUNTERS, gemini: GEMINI_ENCOUNTERS, gpt: GPT_ENCOUNTERS, claude: CLAUDE_ENCOUNTERS };
-  const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude', glm_showcase: 'glm' };
+  const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude', glm_showcase: 'glm', kimi_showcase: 'kimi' };
   const BUILTIN_ENCOUNTER_MAP = Object.fromEntries(Object.values(BUILTIN_ENCOUNTERS_BY_CHAR).flat().map((enc) => [enc.id, enc]));
 
   const BUILTIN_CHARACTERS = {
@@ -2382,6 +2392,7 @@
       exits: [
         { exitId: 'ex_hall2f_to_stairs', to: 'stairs_2f', label: '返回楼梯口', dir: 'down', x: 50, y: 88, basis: 'bg' },
         { exitId: 'ex_hall2f_to_glm', to: 'glm_room', label: '智谱卧室', dir: 'door', x: 10.7, y: 50, basis: 'bg', accent: '#8498eb' },
+        { exitId: 'ex_hall2f_to_kimi', to: 'kimi_room', label: 'Kimi卧室', dir: 'door', x: 89.3, y: 50, basis: 'bg', accent: '#93c5fd' },
       ],
       spots: [
         { id: 'cf2_lamp', x: 34, y: 78, label: '左侧壁灯下' },
@@ -2403,6 +2414,23 @@
       spots: [
         { id: 'glm_desk', x: 37, y: 75, label: '窗边书桌旁' },
         { id: 'glm_bedside', x: 65, y: 84, label: '床边过道' },
+      ],
+    },
+    kimi_room: {
+      id: 'kimi_room',
+      name: 'Kimi卧室',
+      subtitle: 'Kimi 的卧室 · 立式钢琴、书架与星月大床',
+      desc: '左侧立着古典钢琴与高耸书架，深紫星月帘外飘着暮色云海，柔软的紫白大床边铺着星月地毯。',
+      floorId: '2f',
+      locationAliases: ['Kimi 卧室', 'Kimi房间', 'Kimi娘的房间', '月娘卧室'],
+      get defaultBg() { return resolveRoomDefaultBg('kimi_room', ROOM_ASSET_SOURCES.kimi_room); },
+      fallbackGradient: 'linear-gradient(135deg, #21223a 0%, #3a3456 50%, #171829 100%)',
+      exits: [
+        { exitId: 'ex_kimi_to_hall2f', to: 'corridor_2f', label: '返回二楼走廊', dir: 'right', x: 91, y: 53, basis: 'bg' },
+      ],
+      spots: [
+        { id: 'kimi_bedside', x: 64, y: 78, label: '星月地毯床边' },
+        { id: 'kimi_piano', x: 34, y: 82, label: '钢琴与床尾凳旁' },
       ],
     },
   };
@@ -2474,8 +2502,9 @@
     bathroom: { exits: ['corridor_front'], floorId: '1f', bgmTrackId: 'bathroom' },
     corridor_back: { exits: ['deepseek_room', 'gemini_room', 'claude_room', 'gpt_room', 'corridor_front', 'stairs_2f'], floorId: '1f', bgmTrackId: 'lounge' },
     stairs_2f: { exits: ['corridor_back', 'corridor_2f'], floorId: '2f', bgmTrackId: 'lounge' },
-    corridor_2f: { exits: ['stairs_2f', 'glm_room'], floorId: '2f', bgmTrackId: 'lounge' },
+    corridor_2f: { exits: ['stairs_2f', 'glm_room', 'kimi_room'], floorId: '2f', bgmTrackId: 'lounge' },
     glm_room: { exits: ['corridor_2f'], floorId: '2f', bgmTrackId: 'bedroom' },
+    kimi_room: { exits: ['corridor_2f'], floorId: '2f', bgmTrackId: 'bedroom' },
     gemini_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
     deepseek_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
     gpt_room: { exits: ['corridor_back'], floorId: '1f', bgmTrackId: 'bedroom' },
@@ -5144,6 +5173,7 @@
       codex: 'gpt', chatgpt: 'gpt', '防御龙': 'gpt', '防禦龍': 'gpt', '防禦龙': 'gpt', '防御龍': 'gpt',
       cc: 'claude', '克劳德': 'claude', '克勞德': 'claude',
       zai: 'glm', zcode: 'glm', zhipu: 'glm', 'z.ai': 'glm', '智谱': 'glm', '智譜': 'glm', '小智': 'glm',
+      kimi: 'kimi', moonshot: 'kimi', '月之暗面': 'kimi', '月娘': 'kimi', 'kimi娘': 'kimi',
     };
     if (builtinAliases[key] && allIds.includes(builtinAliases[key])) return builtinAliases[key];
     for (const cid of allIds) {
@@ -5202,6 +5232,355 @@
       ids: ordered,
       raw,
     };
+  }
+
+  let previewCustomNamesVar = '';
+  let customNamesChangedHook = null;
+  const CUSTOM_NAME_ALIAS_SETS = {
+    deepseek: ['deepseek', 'dsh', 'ds', '大肥鱼', '大肥魚', '肥鱼', '肥魚'],
+    gemini: ['gemini', 'agy', '哈基米'],
+    gpt: ['gpt', 'codex', 'chatgpt', '防御龙', '防禦龍', '防禦龙', '防御龍'],
+    claude: ['claude', 'cc', '克劳德', '克勞德'],
+    glm: ['glm', 'zai', 'zcode', 'zhipu', 'z.ai', '智谱', '智譜', '小智'],
+    kimi: ['kimi', 'moonshot', '月之暗面'],
+  };
+
+  function sanitizeCustomCharName(raw) {
+    const cleaned = String(raw ?? '')
+      .replace(/[\r\n\t\0<>|｜:："'\\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return Array.from(cleaned).slice(0, 12).join('').trim();
+  }
+
+  function sanitizeCustomCharNote(raw) {
+    const cleaned = String(raw ?? '')
+      .replace(/[\r\n\t\0<>"'\\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return Array.from(cleaned).slice(0, 40).join('').trim();
+  }
+
+  function resolveBaseCharId(raw) {
+    const t = String(raw || '').trim().toLowerCase();
+    if (!t) return '';
+    for (const id of getAllCharIds()) {
+      const c = CHARACTERS[id];
+      if (!c) continue;
+      if (
+        c.id === t
+        || String(c.name || '').toLowerCase() === t
+        || String(c.realName || '').toLowerCase() === t
+        || (Array.isArray(c.alias) && c.alias.some((a) => String(a).toLowerCase() === t))
+      ) {
+        return id;
+      }
+    }
+    for (const [id, aliases] of Object.entries(CUSTOM_NAME_ALIAS_SETS)) {
+      if (aliases.some((a) => a.toLowerCase() === t)) return id;
+    }
+    return '';
+  }
+
+  function readHostChatVarsObj() {
+    const getVars = getHelper('getVariables');
+    if (getVars) {
+      try {
+        const res = getVars({ type: 'chat' });
+        if (res && typeof res === 'object') return res;
+      } catch {}
+    }
+    try {
+      const metaVars = getSTContext()?.chatMetadata?.variables;
+      if (metaVars && typeof metaVars === 'object') return metaVars;
+    } catch {}
+    return null;
+  }
+
+  function writeHostChatVarsObj(patch) {
+    const assign = getHelper('insertOrAssignVariables');
+    if (assign) {
+      try {
+        assign(patch, { type: 'chat' });
+        return true;
+      } catch {}
+    }
+    try {
+      const ctx = getSTContext();
+      if (ctx?.chatMetadata?.variables && typeof ctx.chatMetadata.variables === 'object') {
+        Object.assign(ctx.chatMetadata.variables, patch);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function readAllHostChatMessagesForNames() {
+    try {
+      const chat = getSTContext()?.chat;
+      if (Array.isArray(chat)) {
+        return chat.map((m, i) => (m ? { id: i, is_user: m.is_user === true, is_system: m.is_system === true, mes: typeof m.mes === 'string' ? m.mes : '' } : null)).filter(Boolean);
+      }
+    } catch {}
+    const getChatMsgs = getHelper('getChatMessages');
+    const getLastId = getHelper('getLastMessageId');
+    if (getChatMsgs && getLastId) {
+      try {
+        const last = Number(getLastId());
+        if (Number.isFinite(last) && last >= 0) {
+          return (getChatMsgs(`0-${last}`) || []).map((m) => ({
+            id: Number(m.message_id),
+            is_user: m.role === 'user',
+            is_system: m.role === 'system',
+            mes: typeof m.message === 'string' ? m.message : '',
+          }));
+        }
+      } catch {}
+    }
+    return [];
+  }
+
+  function readNameTagAttr(attrs, key) {
+    const m = String(attrs || '').match(new RegExp(`\\b${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>\\/]+))`, 'i'));
+    return m ? (m[1] ?? m[2] ?? m[3] ?? '') : '';
+  }
+
+  function parseCustomNamesVarMap(raw) {
+    if (!raw) return {};
+    let obj = raw;
+    if (typeof raw === 'string') {
+      const text = raw.trim();
+      if (!text) return {};
+      try { obj = JSON.parse(text); } catch { return {}; }
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const id = resolveBaseCharId(k);
+      if (!id) continue;
+      if (typeof v === 'string') {
+        out[id] = { name: sanitizeCustomCharName(v), note: '', floor: -1, source: 'panel' };
+      } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const nm = sanitizeCustomCharName(v.name ?? '');
+        out[id] = {
+          name: nm,
+          note: nm ? sanitizeCustomCharNote(v.note ?? '') : '',
+          floor: Number.isFinite(Number(v.floor)) ? Number(v.floor) : -1,
+          source: v.source === 'chat' ? 'chat' : 'panel',
+        };
+      }
+    }
+    return out;
+  }
+
+  function scanChatCustomNameTags(messages) {
+    const out = {};
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (!m || m.is_user || m.is_system || !m.mes || !/<ainame\b/i.test(m.mes)) continue;
+      const floor = Number.isFinite(Number(m.id)) ? Number(m.id) : i;
+      for (const match of m.mes.matchAll(/<ainame\b([^>]*?)(?:\/>|>\s*<\/ainame>)/gi)) {
+        const attrs = match[1] || '';
+        const id = resolveBaseCharId(readNameTagAttr(attrs, 'who'));
+        if (!id || !/\bname\s*=/i.test(attrs)) continue;
+        const nm = sanitizeCustomCharName(readNameTagAttr(attrs, 'name'));
+        out[id] = { name: nm, note: nm ? sanitizeCustomCharNote(readNameTagAttr(attrs, 'note')) : '', floor, source: 'chat' };
+      }
+    }
+    return out;
+  }
+
+  function serializeCustomNamesMap(map) {
+    const out = {};
+    for (const [id, entry] of Object.entries(map || {})) {
+      if (!entry) continue;
+      out[id] = {
+        name: sanitizeCustomCharName(entry.name),
+        note: entry.name ? sanitizeCustomCharNote(entry.note) : '',
+        floor: Number.isFinite(Number(entry.floor)) ? Number(entry.floor) : -1,
+        source: entry.source === 'chat' ? 'chat' : 'panel',
+      };
+    }
+    return Object.keys(out).length ? JSON.stringify(out) : '';
+  }
+
+  function resolveEffectiveCustomNames() {
+    const chatVars = readHostChatVarsObj();
+    const rawVar = chatVars ? chatVars[AIGIRLS_NAMES_KEY] : previewCustomNamesVar;
+    const stored = parseCustomNamesVarMap(rawVar);
+    const messages = readAllHostChatMessagesForNames();
+    const chatTags = scanChatCustomNameTags(messages);
+    const allIds = new Set([...Object.keys(stored), ...Object.keys(chatTags)]);
+    const merged = {};
+    for (const id of allIds) {
+      const p = stored[id] || null;
+      const c = chatTags[id] || null;
+      if (p?.source === 'chat') {
+        if (c) merged[id] = c;
+      } else if (p && c) {
+        merged[id] = c.floor > p.floor ? c : p;
+      } else if (c) {
+        merged[id] = c;
+      } else if (p) {
+        merged[id] = p;
+      }
+    }
+    const ordered = Object.entries(merged).sort(([, a], [, b]) => {
+      if (b.floor !== a.floor) return b.floor - a.floor;
+      if (a.source !== b.source) return a.source === 'panel' ? -1 : 1;
+      return 0;
+    });
+    const usedLower = new Map();
+    const activeNames = {};
+    const cleanMap = {};
+    for (const [id, entry] of ordered) {
+      if (!entry.name) {
+        if (entry.source === 'panel' && chatTags[id]?.name) cleanMap[id] = entry;
+        continue;
+      }
+      const lower = entry.name.toLowerCase();
+      const aliasOwner = resolveBaseCharId(lower);
+      if (aliasOwner && aliasOwner !== id) continue;
+      if (usedLower.has(lower) && usedLower.get(lower) !== id) continue;
+      usedLower.set(lower, id);
+      cleanMap[id] = entry;
+      activeNames[id] = entry;
+    }
+    let dirtyVar = false;
+    const storedKeys = Object.keys(stored);
+    const cleanKeys = Object.keys(cleanMap);
+    if (storedKeys.length !== cleanKeys.length) {
+      dirtyVar = true;
+    } else {
+      for (const k of cleanKeys) {
+        const a = stored[k];
+        const b = cleanMap[k];
+        if (!a || a.name !== b.name || a.note !== b.note || a.floor !== b.floor || a.source !== b.source) {
+          dirtyVar = true;
+          break;
+        }
+      }
+    }
+    return { map: cleanMap, activeNames, dirtyVar, hasHostVars: Boolean(chatVars), chatVars, messageCount: messages.length };
+  }
+
+  function getCharDisplayName(charId) {
+    const custom = resolveEffectiveCustomNames().activeNames?.[charId]?.name;
+    return custom || CHARACTERS[charId]?.name || charId;
+  }
+
+  function buildHostDialogueCustomNamesCss(activeNames) {
+    const attrEq = (a, v) => (/^[a-z0-9_.-]+$/i.test(v) ? `[${a}="${v}" i]` : `[${a}="${v}"]`);
+    const rules = [];
+    for (const [id, entry] of Object.entries(activeNames || {})) {
+      if (!entry?.name) continue;
+      const ch = CHARACTERS[id];
+      const tokens = [...new Set([id, ch?.name, ch?.realName, ...(ch?.alias || []), ...(CUSTOM_NAME_ALIAS_SETS[id] || [])].filter(Boolean))];
+      const cssText = JSON.stringify(entry.name);
+      const selectors = [];
+      for (const tok of tokens) {
+        const w = attrEq('data-who', tok);
+        const l = attrEq('data-l', tok);
+        const r = attrEq('data-r', tok);
+        const sp = attrEq('data-sp', tok);
+        selectors.push(
+          `.custom-ai-one${w} .custom-ai-name::before`,
+          `.ai-one${w} .ai-name::before`,
+          `.custom-ai-duo${l} .custom-ai-dtop .custom-ai-dname::before`,
+          `.ai-duo${l} .ai-dtop .ai-dname::before`,
+          `.custom-ai-duo${r} .custom-ai-dbot .custom-ai-dname::before`,
+          `.ai-duo${r} .ai-dbot .ai-dname::before`,
+          `.custom-ai-tm${w} .custom-ai-tm-who::before`,
+          `.ai-tm${w} .ai-tm-who::before`,
+          `.custom-ai-rp${w} .custom-ai-rp-who::before`,
+          `.ai-rp${w} .ai-rp-who::before`,
+          `.custom-ai-dchat .custom-ai-ln${sp} .custom-ai-spk::after`,
+          `.ai-dchat .ai-ln${sp} .ai-spk::after`,
+        );
+      }
+      if (selectors.length) rules.push(`${selectors.join(',')}{content:${cssText}!important}`);
+    }
+    return rules.join('\n');
+  }
+
+  function syncHostDialogueCustomNamesDom(activeNames) {
+    const hostDoc = HOST_WIN?.document;
+    if (!hostDoc?.head || typeof hostDoc.getElementById !== 'function') return;
+    let style = hostDoc.getElementById(AIGIRLS_NAMES_STYLE_ID);
+    const cssText = buildHostDialogueCustomNamesCss(activeNames);
+    if (!style && cssText && typeof hostDoc.createElement === 'function') {
+      style = hostDoc.createElement('style');
+      style.id = AIGIRLS_NAMES_STYLE_ID;
+      hostDoc.head.appendChild(style);
+    }
+    if (style && style.textContent !== cssText) style.textContent = cssText;
+    if (typeof hostDoc.querySelectorAll !== 'function') return;
+    const opts = hostDoc.querySelectorAll('.custom-ai-bt-opt[data-who], .ai-bt-opt[data-who]');
+    for (const opt of opts) {
+      const id = resolveBaseCharId(opt.getAttribute('data-who'));
+      if (!id) continue;
+      const nameEl = opt.querySelector('.custom-ai-bt-name, .ai-bt-name');
+      if (!nameEl) continue;
+      if (!nameEl.hasAttribute('data-default-name')) {
+        nameEl.setAttribute('data-default-name', nameEl.textContent || CHARACTERS[id]?.name || id);
+      }
+      const target = activeNames?.[id]?.name || nameEl.getAttribute('data-default-name') || CHARACTERS[id]?.name || id;
+      if (nameEl.textContent !== target) nameEl.textContent = target;
+    }
+  }
+
+  function syncCustomNamesState({ persistChatTags = true } = {}) {
+    const resolved = resolveEffectiveCustomNames();
+    syncHostDialogueCustomNamesDom(resolved.activeNames);
+    if (persistChatTags && resolved.hasHostVars && resolved.dirtyVar) {
+      const nextRaw = serializeCustomNamesMap(resolved.map);
+      if (nextRaw || Object.prototype.hasOwnProperty.call(resolved.chatVars || {}, AIGIRLS_NAMES_KEY)) {
+        writeHostChatVarsObj({ [AIGIRLS_NAMES_KEY]: nextRaw });
+      }
+    }
+    return resolved;
+  }
+
+  function saveCustomNamesFromPanel(draftMap) {
+    const used = new Map();
+    const cleaned = {};
+    for (const cid of getAllCharIds()) {
+      if (!Object.prototype.hasOwnProperty.call(draftMap || {}, cid)) continue;
+      const raw = draftMap[cid];
+      const nm = sanitizeCustomCharName(typeof raw === 'string' ? raw : raw?.name);
+      const nt = nm ? sanitizeCustomCharNote(typeof raw === 'string' ? '' : raw?.note) : '';
+      if (nm) {
+        const lower = nm.toLowerCase();
+        const aliasOwner = resolveBaseCharId(lower);
+        if (aliasOwner && aliasOwner !== cid) {
+          return { ok: false, error: `「${nm}」与其他 AI 娘的内置称呼冲突，请换一个名字。` };
+        }
+        if (used.has(lower) && used.get(lower) !== cid) {
+          return { ok: false, error: `「${nm}」重复分配给了多位 AI 娘，请分别起名。` };
+        }
+        used.set(lower, cid);
+      }
+      cleaned[cid] = { name: nm, note: nt };
+    }
+    const prev = resolveEffectiveCustomNames();
+    const messages = readAllHostChatMessagesForNames();
+    const floor = messages.length ? Math.max(...messages.map((m) => Number(m.id) || 0)) + 1 : 0;
+    const nextMap = { ...prev.map };
+    for (const [cid, entry] of Object.entries(cleaned)) {
+      const prevActive = prev.activeNames[cid];
+      const changed = (prevActive?.name || '') !== (entry.name || '') || (prevActive?.note || '') !== (entry.note || '');
+      if (!changed && nextMap[cid]) continue;
+      nextMap[cid] = { name: entry.name || '', note: entry.name ? (entry.note || '') : '', floor, source: 'panel' };
+    }
+    const serializedDraft = serializeCustomNamesMap(nextMap);
+    if (prev.hasHostVars) {
+      writeHostChatVarsObj({ [AIGIRLS_NAMES_KEY]: serializedDraft });
+    } else {
+      previewCustomNamesVar = serializedDraft;
+    }
+    const finalResolved = syncCustomNamesState({ persistChatTags: true });
+    customNamesChangedHook?.();
+    return { ok: true, activeNames: finalResolved.activeNames, hasHostVars: prev.hasHostVars };
   }
 
   function getEncounterPose(encId) {
@@ -5304,6 +5683,7 @@
     const ids = getActiveCharIds();
     const out = [];
     for (const cid of ids) {
+      if (!CHARACTERS[cid]) continue;
       const lock = !SHOWCASE_CHAR_IDS[config.rosterMode] ? getDeferredLock(cid, cid) : null;
       const p = placements[cid];
       if (!p && !lock) continue;
@@ -5508,14 +5888,13 @@
   }
 
   function resolveCharId(raw) {
+    const base = resolveBaseCharId(raw);
+    if (base) return base;
     const t = String(raw || '').trim().toLowerCase();
     if (!t) return '';
-    for (const id of getAllCharIds()) {
-      const c = CHARACTERS[id];
-      if (!c) continue;
-      if (c.id === t || String(c.name || '').toLowerCase() === t || String(c.realName || '').toLowerCase() === t || (Array.isArray(c.alias) && c.alias.some((a) => String(a).toLowerCase() === t))) {
-        return id;
-      }
+    const activeNames = resolveEffectiveCustomNames().activeNames;
+    for (const [id, entry] of Object.entries(activeNames || {})) {
+      if (entry?.name && entry.name.toLowerCase() === t) return id;
     }
     return '';
   }
@@ -6221,6 +6600,24 @@
             `智谱｜平静｜行了，快点冲净泡沫擦干头发，早点回二楼卧室换睡衣补觉才是最高性价比的安排。`,
             `旁白｜她将背后沾了水汽的大狐尾顺手拢到身侧甩去浮水，微眯着灰蓝眼眸继续享受这份无人打扰的暖雾时光。`,
           ],
+          kimi: [
+            `@mood_light evening`,
+            `旁白｜细密温暖的水流从花洒落下，白雾很快漫过整间${room.name}，把镜面熏得一片朦胧。`,
+            `旁白｜卸下繁复发饰的Kimi赤身立在暖雾里，极长的银白淡蓝卷发被热水打湿，柔顺垂贴在光洁的肩背与腰侧。`,
+            `Kimi｜平静｜……呼，热水冲在肩上真舒服。刚才在客厅帮大家理完那堆旧笔记，脖子都有点发僵了。`,
+            `旁白｜她慢悠悠抬指拂开贴在颊边的湿发，眼神还带着点没完全回神的迷糊，顺手摸向一旁的洗发水瓶。`,
+            `Kimi｜疑惑｜咦……这瓶怎么闻起来像沐浴露？唔，难怪刚才搓了半天觉得香味不太一样。`,
+            `旁白｜发现自己又犯迷糊拿错瓶子，她悄悄抿嘴笑了一下，趁屋里没人看见赶紧把瓶子摆回原位。`,
+            `Kimi｜放松｜也好，反正这会儿外头还没收工，就当难得偷一会儿清静，不用端着平时的体面架子了。`,
+            `旁白｜热雾里，门外走廊忽然传来一阵拖鞋踢踏的轻响，吓得她整个人先愣了整整两秒才想起抬头看门。`,
+            `@fx shake`,
+            `Kimi｜惊讶｜……诶？我进门的时候，门闩好像只顺手拨了一半……？`,
+            `旁白｜屏息听了片刻，外头脚步声径直走去了客厅方向，想来是哈基米又在找零食。`,
+            `@fx blush`,
+            `Kimi｜害羞｜……真是的，幸好没被人直接推门撞进来。要是真被他撞见这副呆呆站着的样子，平时攒的从容形象可就全白费了。`,
+            `Kimi｜暗面｜不过话又说回来……要是哪天他真不敲门闯进来，我可不会白白吃亏，肯定要原原本本记进小本本里慢慢讨回来。`,
+            `旁白｜她轻哼一声关小了半分水温，任由柔和白雾裹住修长白皙的身影，慢条斯理继续冲洗发梢。`,
+          ],
         };
         return (bathPrivate[charId] || bathPrivate.claude).join('\n');
       }
@@ -6258,6 +6655,7 @@
         gpt: '把长桌上翻开的情报卡与应急药品按顺序列齐，顺手用红笔勾出外头可能碰见的隐患',
         claude: '靠在茶香袅袅的桌子旁慢条斯理地泡红茶，一页页梳理主角刚才在外面经过的人和话',
         glm: '半眯着眼靠在桌边，指尖漫不经心搭着额头眼罩边缘，实则早就把外界的省力后手与快捷脚本悄悄排好',
+        kimi: '翻开随身那本深蓝硬皮小笔记本，正安静替大家把乱成一团的旧纸页理齐，结果手边那杯茶忘了放茶叶已经凉透了',
       };
       if (others.length) {
         const banterByPair = {
@@ -6266,6 +6664,7 @@
           gpt: `${ch.name}｜担忧｜先别急着下注。注意看他刚才脚步停顿的那两秒——右侧走廊上方视野死角太大了。`,
           claude: `${ch.name}｜平静｜先把这盏刚出汤的红茶端过去吧。主角虽然在外面独立应对着局势，我们这边倒也清闲自在。`,
           glm: `${ch.name}｜开心｜哎呀，别急着替他硬耗精力嘛——前面那道麻烦用三步捷径托管掉，省下来的时间拿来补觉不好么？`,
+          kimi: `${ch.name}｜暗面｜嗯，这番话听着挺耳熟——上回某位也是这么信誓旦旦立誓，结果十分钟后就全忘了，我本子里还留着原话呢。`,
         };
         const replyByOther = {
           deepseek: `${other.name}｜无语｜你连我们喝半杯花茶都要记成损耗啊？不过说正经的，外头这波他处理得确实比前两轮利索多了。`,
@@ -6273,6 +6672,7 @@
           gpt: `${other.name}｜平静｜既然目前没触及危险阈值，我们刚好在${room.name}趁这空档把各自手头的小事收一收尾。`,
           claude: `${other.name}｜疑惑｜说起来，${room.name}今天的光线真柔和呀。主角一时半会儿大概还不会回来，咱们正好慢慢聊会天。`,
           glm: `${other.name}｜无语｜听起来很像摸鱼，不过我刚才顺手帮他把备用路线也写进自动提醒里了——回头记得算我一个人情。`,
+          kimi: `${other.name}｜开心｜真热闹呢。不过刚说完那句我顺手也记下来了，回头等他回来，咱们再一起对一对账吧。`,
         };
         const thirdLine = third
           ? `${third.name}｜开心｜哈哈，你们俩一凑到一块就能从茶点一路聊到主角的下一步去向，连${room.name}都一下子热闹起来了！`
@@ -6312,7 +6712,7 @@
         `旁白｜停下手里动作喘口气的间隙，半空亮起的那缕淡光微弱闪了闪，透出主角在外头奔走的片段映像。`,
         `${ch.name}｜疑惑｜嗯？外头这一段的风景看着倒挺新鲜……他刚才那两句应对是打算绕开正门吗？`,
         `@fx sway`,
-        `${ch.name}｜${ch.id === 'glm' ? '兴奋' : '得意'}｜思路越来越像样了嘛，总算懂得先探明边角再往里走了。`,
+        `${ch.name}｜${ch.id === 'glm' ? '兴奋' : ch.id === 'kimi' ? '暗面' : '得意'}｜思路越来越像样了嘛，总算懂得先探明边角再往里走了。`,
         `旁白｜她忍不住唇角轻翘，又很快收敛神色把注意力拉回眼前安静的房间。`,
         `${ch.name}｜担忧｜虽然眼下看着稳当，但外面的麻烦事从来都是说来就来，待会儿可得帮他把回屋歇脚的小垫子和热茶提前留好。`,
         `旁白｜她细心地把自己刚整理妥当的物品归回原处，桌面顿时整洁得像新收拾好的画室。`,
@@ -6473,11 +6873,47 @@
           `旁白｜热雾绕着赤身少女微微发烫的肌肤缓缓升腾，大狐尾诚实地在身后轻晃，静静等着你的选择。`,
           `@choice 反手带上门走进水雾，替她冲背抵债｜红着脸道歉，把门外干浴巾递进来再退回走廊`,
         ],
+        kimi: [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你顺手拧开浴室门，带着淡淡花香的温热白雾扑面而来。`,
+          `旁白｜花洒下水流细密，Kimi正赤着身子背对门站着冲洗极长的银白卷发，水珠顺着雪白流畅的脊背与腰臀缓缓滑落。`,
+          `旁白｜听见开门声，她慢悠悠回过头来，水润的淡紫眼眸里还带着刚被热水熏出的朦胧倦意。`,
+          `Kimi｜平静｜……嗯？门怎么自己开了……外头风这么大吗？`,
+          `旁白｜对上你僵在门口的目光，她竟没第一时间尖叫，反而认真歪了歪头，一根手指轻轻抵在唇边打量起你。`,
+          `Kimi｜疑惑｜咦，你怎么站在浴室门口一动不动呀？……我记得今天好像没约好一起修花洒吧？`,
+          `旁白｜安静僵持了足足三秒，她顺着你的视线慢半拍低头看了一眼自己浑身光洁的模样，整个人这才“轰”地回过神来。`,
+          `@fx shake`,
+          `Kimi｜惊讶｜……诶？！我、我忘了反锁门了吗？！`,
+          `旁白｜慌乱间两只手僵在身侧竟忘了先去拿浴巾，绯红瞬间从发烫的耳尖一路烧过锁骨，她赶紧别开眼神用手背贴住滚烫的脸颊。`,
+          `@fx blush`,
+          `Kimi｜害羞｜……那、那个……刚才那几秒不算！请把你方才看见的画面原封不动从脑子里忘掉……`,
+          `旁白｜说着说着，声音却越发轻软下来，水汽蒙蒙的眼眶微微泛红，透出平时难得一见的无措与委屈。`,
+          `Kimi｜委屈｜明明进门前还特意提醒过自己要把门锁拧到底的……结果还是光顾着想书里的事走神了，你还一直盯着看……`,
+          `旁白｜察觉你的目光半天没移开，她深吸一口气挺直背脊，单手轻叉腰侧努力端起平日的体面架子瞪了过来。`,
+          `Kimi｜生气｜站够了没有？再不把视线挪开，这笔账可不是几句道歉就能勾销的。`,
+          `旁白｜话音落下，她忽地停顿片刻，盯着你同样手足无措的模样，唇角反而缓缓勾起一抹熟悉又危险的温雅浅笑。`,
+          `@cam close`,
+          `Kimi｜暗面｜不过嘛……反正从头到脚都已经被你看完了，现在再赶你出去好像也太便宜你了。既然撞见了，你是打算乖乖把干浴巾递进来再退回走廊，还是……走进来替我把后背冲干净，顺便抵掉一半利息？`,
+          `旁白｜雾光柔和地落满少女微红的肩颈，她微微垂眸轻绕一缕湿润的淡蓝银发，眼底带着卸下防备后的松弛笑意等你回答。`,
+          `Kimi｜放松｜门再这么敞着，热气可都要散光了哦。`,
+          `@choice 反手带上门走进水雾，帮她冲干净后背抵债｜红着脸道歉，把门外干浴巾递进来再退回走廊`,
+        ],
       };
       if (choiceText) {
         const ch = CHARACTERS[charId];
         const stayedIn = /走近|走进|冲|猫耳|泡沫|后背|抵债/.test(choiceText) && !/退开|等候|道歉|退回/.test(choiceText);
         if (stayedIn) {
+          if (charId === 'kimi') {
+            return [
+              `@cam close`,
+              `旁白｜你反手轻带上浴室门隔住凉风，走进温热氤氲的水雾来到Kimi身旁。`,
+              `@fx blush`,
+              `Kimi｜害羞｜……唔，你还真毫不犹豫就走进来了呀。先说好，只准老老实实帮我把肩背和长发冲干净，眼神别乱飘……`,
+              `旁白｜温热的水流顺着指尖轻柔滑过她光洁的肩背，发烫的耳尖在水雾里泛着淡淡的粉，她却渐渐放松下来轻轻舒了口气。`,
+              `Kimi｜放松｜……嗯，水温刚好。真是拿你没办法……这笔账今天先算你抵掉一半，剩下那半，等我回屋再慢慢算。`,
+            ].join('\n');
+          }
           if (charId === 'glm') {
             return [
               `@cam close`,
@@ -6584,6 +7020,29 @@
             `智谱｜困倦｜呼……有你在旁边守着，我连后台警报都懒得挂了。晚安啦，明天再算人情账……`,
           ].join('\n');
         }
+        if (charId === 'kimi') {
+          const teased = /帮她扣|衣领|别挡|戳穿|挑逗|好看/.test(choiceText);
+          if (teased) {
+            return [
+              `@cam close`,
+              `旁白｜你笑着走近一步，没急着移开目光，反而伸手轻轻替她把滑落肩头的宽大白衬衫往回拉了拉，顺口夸她刚睡醒犯迷糊的样子比平时更可爱。`,
+              `@fx blush`,
+              `Kimi｜害羞｜……！你、你别靠这么近突然说这种话呀……我只是刚醒一时没找到扣子而已，才不是特意穿成这样等你推门的！`,
+              `旁白｜尽管嘴上还在极力维持平时端庄从容的语调，她耳尖却早已红透，微微抿唇瞪了你一眼，很快又软下神色笑了起来。`,
+              `@mood_light dim`,
+              `Kimi｜暗面｜……不过既然你连这份迷糊劲都见过了，以后在客厅里要是敢拿这件事笑话我，我可会翻出你上回说过的梦话来报复的哦。`,
+              `Kimi｜开心｜好啦，门都带上了，今晚就留在这儿陪我安静坐一会儿吧。`,
+            ].join('\n');
+          }
+          return [
+            `@cam close`,
+            `旁白｜你体贴地递过一杯温水，顺手替她把滑落的薄毯轻轻搭在肩头，在她身旁安静坐下。`,
+            `@mood_light dim`,
+            `Kimi｜开心｜嗯……谢谢。难得你没有趁机打趣我，倒叫我有点不好意思了呢。`,
+            `旁白｜屋里灯光温柔柔和，她往你肩侧轻轻靠了半寸，原本发僵的肩线彻底放松下来。`,
+            `Kimi｜困倦｜呼……今天确实看书看得太晚了。你要是不急着走，就再陪我待几分钟吧……`,
+          ].join('\n');
+        }
         return [
           `@mood_light dim`,
           `@fx blush`,
@@ -6678,6 +7137,78 @@
           `智谱｜安心｜好啦，桌上的后手明早再拿也不迟。今晚不讲什么投入产出比了，要不要顺便在床边坐会儿，陪我偷个懒？`,
           `@choice 直球夸她睡裙很好看，并戳穿她早就备好后手｜“好啊，今晚不聊任务，陪你一起偷懒补觉”`,
         ],
+        kimi: encounterId === 'kimi_player_bed_sleep' ? [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你推开自己卧室的门，暖黄床头灯温柔照着床尾，屋里安静得只听见窗外云海掠过的微风。`,
+          `旁白｜让人意外的是，习惯裸睡的Kimi正赤着脚抱膝坐在你床尾的绿毛毯上——身上只胡乱披着一件宽大白衬衫，松开的衣领滑落双肩，整个人睡眼惺忪、一脸还没睡醒的呆萌模样。`,
+          `Kimi｜困倦｜……唔？今天屋里的风怎么比平时暖一点……枕头也换了味道……`,
+          `旁白｜听见门响，她慢悠悠抬起半眯的淡紫眼眸望过来，竟然还迷迷糊糊冲你轻轻点了点头。`,
+          `Kimi｜平静｜晚上好……书签我帮你夹在第三章了哦。`,
+          `旁白｜你一时没忍住轻咳一声提醒她看看周围——没有立式钢琴，也没有星月紫帘，这儿分明是你的卧室。`,
+          `Kimi｜疑惑｜咦？我的钢琴怎么搬去走廊外面了……等等，这张床好像也不是我二楼那张？`,
+          `旁白｜等她慢三拍环顾一圈、再低头瞥见自己滑落肩头露出一边的宽大白衬衫，空气瞬间凝固了整整两秒。`,
+          `@fx shake`,
+          `Kimi｜惊讶｜……诶？！我怎么走错楼层摸到你床上来了？！而、而且衣服居然连扣子都没扣！！`,
+          `旁白｜她慌忙抬起左手整掌平贴着捂住滑出来的胸口，结果因为太匆忙手掌偏了半寸，边缘还是不小心漏出一抹淡粉，整张脸瞬间从耳尖烧到了脖颈。`,
+          `@fx blush`,
+          `Kimi｜害羞｜别、别盯着看呀！我平时绝对不是这么迷糊的人……只是半夜起来找水喝，一走神就顺着习惯推错门了！`,
+          `Kimi｜委屈｜呜……明明平时在客厅里大家都觉得我最清醒端庄，怎么偏偏老是在你面前掉链子……`,
+          `旁白｜见你忍着笑一动不动站在床前，她耳根红得滴血，却还是硬撑着轻哼一声瞪了回来。`,
+          `Kimi｜生气｜不许笑！刚才那段请你当成从来没发生过，现在立刻帮我把灯调暗一点！`,
+          `旁白｜话刚落音，对上你含笑不退的目光，她忽地轻叹口气，眼底闪过一丝破罐破摔般的狡黠微光。`,
+          `@cam close`,
+          `Kimi｜暗面｜……不过话又说回来，既然人都在你床上了，你现在才装正人君子是不是稍微晚了一点？`,
+          `旁白｜她微微倾身凑近半寸，原本慌忙遮挡的左手手指竟然故意微微张开了一丝缝隙，含笑的淡紫眼眸直直锁住你。`,
+          `Kimi｜挑逗｜怎么突然不说话了？平时不是挺会拿话逗我的吗……现在要不要过来，替我把滑下去的衣领整理好呀？`,
+          `旁白｜暖灯下少女银白卷发散落肩头，嘴硬又迷糊的反差让人心跳漏了半拍。`,
+          `@choice 走过去帮她理好衣领，顺口直球夸她迷糊的样子很好看｜递一杯温水过去，在她身旁坐下陪她清醒一会儿`,
+        ] : encounterId === 'kimi_using_toilet' ? [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你顺手拧开浴室门，柔和的暖灯下，左下角传来一阵极轻微的衣料摩擦声。`,
+          `旁白｜只见习惯裸睡的Kimi正赤脚坐在马桶上打瞌睡，身上那件随手套上的宽大白衬衫扣子全开、松垮滑落到双肩之下，偏偏她睡眼惺忪、满脸没睡醒地呆呆垂着脑袋，浑然不觉自己早就走光了。`,
+          `Kimi｜困倦｜……唔？谁把浴室灯调亮了……再让我眯三分钟……`,
+          `旁白｜听见门口的动静，她慢半拍抬起迷糊的淡紫眼眸望过来，甚至还没反应过来进门的人是谁。`,
+          `Kimi｜疑惑｜咦……门怎么没关严？……不对，你今天怎么起得比我还早？`,
+          `旁白｜足足愣了两秒，她才顺着你僵住的视线低头看了一眼自己滑落双肩的白衬衫，整个人瞬间彻底惊醒。`,
+          `@fx shake`,
+          `Kimi｜惊讶｜……呀！！你、你进来之前怎么不先敲敲门呀！！而、而且我衣服怎么滑成这样了！！`,
+          `旁白｜手忙脚乱抓起衣襟遮挡，一只手赶紧按在滑落的一侧胸前却还是慌得没完全捂严实，耳尖红得几乎要滴出血来。`,
+          `@fx blush`,
+          `Kimi｜害羞｜别看别看！不许盯着看！我只是太困了没扣扣子，平时在屋里才不是这副样子……`,
+          `Kimi｜委屈｜呜……每次都是半睡半醒的时候刚好被你撞见，这下就算我再怎么装从容也圆不回来了……`,
+          `旁白｜见你还傻站在门边，她强撑着端起平日的语调轻嗔一声，只是满脸绯红毫无威慑力。`,
+          `Kimi｜生气｜请立刻退出去把门带严！刚才这一幕要是敢记下来打趣我，我就翻旧账罚你写十页检讨！`,
+          `旁白｜可盯着你慌乱道歉的模样，她眼尾又悄悄弯起一点无奈又危险的笑意。`,
+          `@cam close`,
+          `Kimi｜暗面｜……不过说实话，你站在门口呆住的那副表情，我也一清二楚记在心里了哦。回头可别想赖账。`,
+          `Kimi｜开心｜好啦，快退回走廊等我两分钟，我马上整理好衣服出来。`,
+          `@choice 红着脸退回走廊守门，顺口夸她没睡醒的样子其实挺可爱｜赶紧把门轻轻带严，转身去倒杯温水等她出来`,
+        ] : [
+          `@mood_light evening`,
+          `@cam normal`,
+          `旁白｜你顺着二楼走廊推开右侧那扇深木房门，柔和暖光映出屋里的立式钢琴、满墙藏书与铺着星月地毯的紫白大床。`,
+          `旁白｜习惯裸睡的Kimi刚从被窝起身，赤着双脚站在星月地毯边缘——身上只匆忙套了一件宽大的纯白长袖衬衫，扣子没扣好、右肩滑落露出一侧，银白长卷发睡得蓬松微乱。`,
+          `Kimi｜困倦｜……唔？听见走廊有脚步声，我顺手把门开了……怎么这么晚还上二楼来了呀？`,
+          `旁白｜她刚睡醒还有点迷糊，说话慢吞吞的，过了一拍才察觉你的视线落点不太对劲，顺势低头一看，立刻“轰”一下烧红了耳尖。`,
+          `@fx shake`,
+          `Kimi｜惊讶｜……诶？！衬衫领口什么时候滑下来这么多……我明明刚才只是想下床倒杯水喝的！`,
+          `旁白｜她慌忙抬起左手整掌平按着捂住滑出来的右侧胸口，结果仓促间手掌稍微偏了一点，指缘旁还是漏出一抹极浅的淡粉。`,
+          `@fx blush`,
+          `Kimi｜害羞｜……咳、别盯着看了！我平时穿得最端庄整齐了，只是睡觉嫌繁琐习惯不穿那么多而已……刚才那一眼不算，你什么也没看见，对吧？`,
+          `旁白｜嘴上努力维持着平时知书达理的淡定语调，眼神却完全不敢直视你，银发下的耳根红得透亮。`,
+          `Kimi｜委屈｜明明在楼下客厅的时候我还把大家治得服服帖帖的，怎么一回到自己屋里就老是被你撞见犯迷糊的瞬间……`,
+          `旁白｜见你忍着笑没有第一时间移开目光，她微微蹙起细眉，强装严肃地轻嗔了一声。`,
+          `Kimi｜生气｜还不转过去吗？再看下去，我可真要把今晚这笔账记进深蓝小本子里、连本带利向你讨回来哦。`,
+          `旁白｜屋里静了两秒，窗外云海月色透过靛紫窗帘洒进星月地毯。看着你站在门边进退两难的样子，她眼底忽然掠过一丝狡黠微光。`,
+          `@cam close`,
+          `Kimi｜暗面｜……算了，反正被你看见也不是头一回了。既然都推门进到二楼来了，干脆别在门边吹风，过来坐吧。`,
+          `旁白｜她微微倾身靠近半寸，原本慌忙遮住胸口的左手五指竟然故意微微张开了一道撩人的缝隙，含笑的淡紫眼眸直直望进你眼里。`,
+          `Kimi｜挑逗｜怎么反倒轮到你不敢看了？平时不是挺大胆的嘛……门带一下，今晚要不要留下来，顺手替我把这件不听话的衬衫整理好呀？`,
+          `旁白｜暖黄床头灯光映着少女微红的脸颊与雪白肩颈，整间卧室弥漫着柔和又让人心跳加快的静谧气息。`,
+          `@choice 走过去帮她理好衣领，直球夸她迷糊的反差太犯规｜递杯温水坐到星月地毯边，陪刚睡醒的她慢慢清醒`,
+        ],
       };
       return (sleepScripts[charId] || sleepScripts.claude).join('\n');
     }
@@ -6724,6 +7255,23 @@
           `智谱｜开心｜这才像话嘛——能三步托管解决的麻烦，本来就该留出精力来喝茶摸鱼。`,
           `旁白｜她半眯着眼把早就整理好的便签推到你手边，指尖轻敲杯沿。`,
           `智谱｜平静｜先在${room.name}歇够了再出门，外面真遇上硬茬，随时叫我把后手接上就是了。`,
+        ].join('\n');
+      }
+      if (charId === 'kimi') {
+        const teasedBack = /戳穿|夸|迷糊|茶|忘放|暗面/.test(choiceText);
+        if (teasedBack) {
+          return [
+            `@fx blush`,
+            `Kimi｜害羞｜……！你别冷不丁把刚才泡茶忘了放茶叶的事翻出来说呀！那只是一时看书太入神顺手倒了白开水而已……`,
+            `旁白｜话音未落，她已经慌忙举起手里的深蓝K字精装书挡住下半张脸，只露出一双慌乱闪躲的淡紫眼眸和红透的耳尖。`,
+            `Kimi｜暗面｜哼……先记着你这一句。下次你在外头立下什么离谱承诺，我可会一字不漏念出来提醒你的哦。`,
+          ].join('\n');
+        }
+        return [
+          `@fx sway`,
+          `Kimi｜开心｜嗯，果然还是你最懂分寸。那本小笔记里刚才替你理好的几条要点，回头拿去慢慢看就好。`,
+          `旁白｜她轻轻掩唇弯起眼角，替你把桌上的茶杯换成了刚沏好的温热花茶。`,
+          `Kimi｜平静｜先在${room.name}歇一会儿吧，外面再乱，到了这儿总能慢下来理清头绪。`,
         ].join('\n');
       }
       return [
@@ -7004,6 +7552,11 @@
           `智谱｜害羞｜喂……拆台也要讲究基本法好不好？那叫提高投入产出比，顺手备个后手而已！`,
           third ? `${third.name}｜开心｜哈哈，智谱一被戳穿护短就只顾着维持微笑，背后的大狐尾可早就翘起来啦。` : `${other.name}｜开心｜好好好，高性价比托管——主角你可记得领她这份嘴硬心软的人情哦。`,
         ],
+        kimi: [
+          `${other.name}｜无语｜（同在${room.name}的${other.name}忍不住轻笑拆台）别看Kimi平时拿小本本记别人旧账记得滴水不漏，其实她刚才泡茶连茶叶都忘了放呢。`,
+          `Kimi｜害羞｜……咳！那只是我刚好想先润一润茶杯而已，才不是看书看走神了！`,
+          third ? `${third.name}｜开心｜哈哈，平时被Kimi拿三两句大实话噎得说不出话，也就只有抓到她犯迷糊的时候能扳回一城了。` : `${other.name}｜开心｜好啦好啦不揭你短了——主角快坐下来喝杯真正放了茶叶的热茶吧。`,
+        ],
       };
       return quips[charKey] || [];
     };
@@ -7125,6 +7678,32 @@
         `旁白｜暖灯映着女孩微弯的眉眼，她指尖轻点茶杯沿，半眯着眼等你接话。`,
         `智谱｜开心｜好啦，茶也温好了，现在是直接听我讲那套三步摸鱼捷径，还是顺便在这里陪我偷会儿懒？`,
         `@choice “听智谱的三步捷径方案！”｜直球夸她嘴硬心软，顺便戳穿她背后露馅的大狐尾`,
+      ].filter(Boolean),
+      kimi: [
+        `@mood_light evening`,
+        `@cam normal`,
+        `旁白｜你走进${room.name}时，暖灯正洒在身穿星空月相乐师裙的Kimi身上：${ENCOUNTER_MAP[encounterId]?.title || '正安静地翻着随身那本深蓝硬皮小笔记本'}。`,
+        `旁白｜听到你的脚步声，她不急不缓地抬眸望来，银白淡蓝卷发在灯光下泛起柔和微光，唇角带着恰到好处的温雅笑意。`,
+        `Kimi｜平静｜回来得正好。你三天前出门时随口提过想找的那几页旧资料，我顺手替你理成一份清清爽爽的目录了。`,
+        `旁白｜她说着把一只温热的白瓷杯推到你手边，只是低头一看——杯里清澈见底，居然连一片茶叶都忘了放。`,
+        `Kimi｜惊讶｜……咦？这杯怎么是纯白开水？我明明刚才烧水的时候还把茶叶罐摆在手边来着……`,
+        `旁白｜她愣了半秒才红着耳尖赶紧把白开水端回自己面前，装作若无其事地重新翻开了深蓝小笔记本。`,
+        `Kimi｜无语｜……咳，刚才那个小插曲就当没看见吧。说回正题——你方才在外头答应别人的那句话，我已经一字不差记下来了哦。`,
+        ...otherBridge('kimi'),
+        !other ? `旁白｜她抬起银钢笔在纸页边缘轻轻一点，眼尾弯起一抹看热闹不嫌事大的窃笑。` : '',
+        !other ? `Kimi｜开心｜外头那些人嘴上绕来绕去的套话其实一点也不高明，拆开来看前后矛盾得挺好笑的呢。` : '',
+        !other ? `旁白｜她顺手从袖边拈起一枚晶莹的小三棱镜举到眼角，透过微微折射的微光朝你勾了勾唇角。` : '',
+        `Kimi｜暗面｜外人面前我总要留几分体面，不过就咱们俩的时候，我可要说句大实话了——你刚才明明看穿对方在敷衍，却还是心软放了一马，对吧？`,
+        `Kimi｜疑惑｜还是说，你其实早就暗中留了另一层打算，故意想试试我能不能猜中？`,
+        `旁白｜被你笑着反夸一句“记性这么好、连我随口提过的小喜好都全记在小本子里，其实一直在等我回来吧”，她原本游刃有余的姿态瞬间一滞。`,
+        `@fx blush`,
+        `Kimi｜害羞｜……！什、什么特意等你……我只是顺手把顺眼的东西随手记下来而已，别突然用这种直球话捉弄人呀！`,
+        `旁白｜她慌忙举起深蓝K字精装书挡住下半张脸，只露出一双慌乱飘开的淡紫眼眸与从银发缝里透出来的绯红耳尖。`,
+        `Kimi｜生气｜再这么打趣我，我可要合上本子不帮你整理后面的零碎线索了哦。`,
+        `旁白｜话虽这么说，见你笑意温和地坐定下来，她还是很快收起那点佯装的严厉，眼底重新浮起柔和兴致。`,
+        `Kimi｜兴奋｜不过说起来，你刚才带回来的那段见闻里有个转折特别有意思——要不要坐下先喝杯真正放了茶叶的茶，听我帮你把前后的脉络顺一遍？`,
+        `Kimi｜委屈｜……顺便，今天晚上可别又像上回那样看两眼就急着出门了，屋里难得这么清静。`,
+        `@choice “听Kimi帮我理一理前后的头绪！”｜故意打趣她刚才泡茶忘放茶叶，顺口直球夸她可爱`,
       ].filter(Boolean),
     };
 
@@ -7606,12 +8185,15 @@
     const targetActors = [];
     const seenChars = new Set();
 
+    const customNamesActive = resolveEffectiveCustomNames().activeNames || {};
+    const charDisplayName = (cid) => customNamesActive[cid]?.name || CHARACTERS[cid]?.name || cid;
+
     for (const a of actors) {
       if (seenChars.has(a.charId)) continue;
       seenChars.add(a.charId);
       const lock = getDeferredLock(a.charId, a.actorKey);
       if (lock) {
-        lockedEntries.push(`${CHARACTERS[a.charId].name}(${a.charId})`);
+        lockedEntries.push(`${charDisplayName(a.charId)}(${a.charId})`);
       } else {
         targetActors.push(a);
       }
@@ -7627,23 +8209,32 @@
       .filter(([, list]) => list.length >= 2)
       .map(([rid, list]) => {
         const roomName = ROOM_DEFS[rid]?.name || rid;
-        const names = list.map((a) => `${CHARACTERS[a.charId].name}(${a.charId})`).join('、');
+        const names = list.map((a) => `${charDisplayName(a.charId)}(${a.charId})`).join('、');
         return `- ${rid}(${roomName})：${names} 同处一室 → 这些角色段落中必须写出彼此互相对话、搭腔或多人对手戏！`;
       });
 
     const actorLines = targetActors.slice(0, MAX_ROUND_ACTORS).map((a) => {
       const ch = CHARACTERS[a.charId];
+      const dispName = charDisplayName(a.charId);
+      const dispLabel = customNamesActive[a.charId]?.name ? `${dispName}；原名${ch.name}` : ch.name;
       const costume = resolveSceneCostume(a.charId, { roomId: a.roomId, encounterId: a.encounterId, costume: a.costume });
       const moods = getStageCostumeMoods(a.charId, costume, a).join('/');
       const roomName = ROOM_DEFS[a.roomId]?.name || a.roomId;
-      const peers = (roomGroups.get(a.roomId) || []).filter((p) => p.charId !== a.charId).map((p) => CHARACTERS[p.charId].name);
+      const peers = (roomGroups.get(a.roomId) || []).filter((p) => p.charId !== a.charId).map((p) => charDisplayName(p.charId));
       const peerNote = peers.length ? ` 同房室友=[${peers.join('、')}]` : '';
       const encObj = a.encounterId ? ENCOUNTER_MAP[a.encounterId] : null;
       const encDesc = String(encObj?.title || encObj?.shortLabel || '').trim();
       const encNote = encDesc ? ` 画面姿态=[${encDesc}]` : '';
       const moodExtra = a.charId === 'glm' && costume === '睡衣' && moods.includes('挑逗') ? '（挑逗为智谱睡衣专属差分）' : '';
-      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'}${encNote} costume=${costume}${peerNote} 可用情绪=[${moods}]${moodExtra}`;
+      return `- who=${a.charId}(${dispLabel}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'}${encNote} costume=${costume}${peerNote} 可用情绪=[${moods}]${moodExtra}`;
     });
+    const customNamePromptList = getAllCharIds()
+      .filter((cid) => customNamesActive[cid]?.name)
+      .map((cid) => {
+        const c = customNamesActive[cid];
+        const orig = CHARACTERS[cid]?.name || cid;
+        return `${cid}→「${c.name}」（原名${orig}${c.note ? `，由来：${c.note}` : ''}）`;
+      });
 
     const lines = [
       '<云端茶话会剧场尾块规范>',
@@ -7655,6 +8246,9 @@
       '篇幅与对话要求（必须严格满足）：本轮每位角色的 @scene 段落**加旁白至少写满 15 句**（建议 15～22 句，每句独立一行；若写 @choice 可放在第 15 句之后收束），写出动作细节、气氛铺垫与多轮对话，禁止两三句草草收场。',
       '头顶动态气泡：每个 @scene 头部附带 `bubble="1个贴合表情emoji + 6～12字角色短气泡"`（例如 `bubble="🍵 刚泡好琥珀红茶配小曲奇"` 或 `bubble="🍚 刚蒸好腊味焖饭快趁热吃"`；单行鲜活、不超 12 字），前端会实时展示在她头顶气泡中。',
     ];
+    if (customNamePromptList.length) {
+      lines.push(`自定义称呼（<user>亲手所取）：${customNamePromptList.join('；')}。小剧场内这些角色知道自己被取了新名字，自称、旁白与同伴互称优先使用新名字（@scene 的 who 属性仍写英文代号，台词说话人写新名字或英文代号均可）。`);
+    }
     if (coRoomNotes.length) {
       lines.push('同房多人互相对话要求（若两人或多人同时刷新在同一位置，必须在她们各自的小剧场中触发多人互相交谈/斗嘴/讨论；直接用对应角色中文名｜情绪词｜台词发言）：');
       lines.push(...coRoomNotes);
@@ -7828,7 +8422,7 @@
         const weighted = [];
         for (const rid of poolRooms) {
           let w = rid === 'living_room' ? 6 : (roomCounts[rid] === 0 ? 3 : 1);
-          if (rid === ch.homeRoom) w += 2;
+          if (rid === ch?.homeRoom) w += 2;
           if (rid === 'bathroom') w = Math.max(1, w - 2);
           for (let k = 0; k < w; k++) weighted.push(rid);
         }
@@ -9754,6 +10348,17 @@
                 <div class="lg-roster-chips" id="cfg-active-chars-list" role="group" aria-label="当前活跃 AI 娘列表"></div>
                 <span id="cfg-active-chars-status" style="font-size:11.5px;color:rgba(199,210,254,0.88);line-height:1.45;"></span>
               </div>
+              <div class="lg-cache-box" id="cfg-customNames-box" style="margin-bottom:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12.5px;font-weight:700;color:#fde68a;">AI 娘称呼 / 赐名（随当前存档同步正文、对话美化与小剧场）</span>
+                  <div class="lg-cache-actions">
+                    <button class="lg-mini-btn" id="btn-custom-names-reset" type="button" title="清空全部自定义名字，恢复默认称呼">恢复默认</button>
+                    <button class="lg-mini-btn primary" id="btn-custom-names-save" type="button" title="立即保存并同步到当前存档、美化名牌与小剧场">保存称呼</button>
+                  </div>
+                </div>
+                <div id="cfg-custom-names-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:6px;"></div>
+                <span id="cfg-custom-names-status" style="font-size:11.5px;color:rgba(253,230,138,0.88);line-height:1.45;"></span>
+              </div>
               <div class="lg-cache-box" id="cfg-ultraLight-box" style="margin-bottom:8px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                   <span style="font-size:12.5px;font-weight:700;color:#e0e7ff;">多开核心兼容 · 超轻量版模式（正文静默）</span>
@@ -9818,6 +10423,7 @@
               <div class="lg-field"><label>二楼楼梯口（stairs_2f）</label><input id="cfg-bg-stairs_2f" type="text" placeholder="留空使用默认背景"></div>
               <div class="lg-field"><label>二楼走廊（corridor_2f）</label><input id="cfg-bg-corridor_2f" type="text" placeholder="留空使用默认背景"></div>
               <div class="lg-field"><label>智谱卧室（glm_room）</label><input id="cfg-bg-glm_room" type="text" placeholder="留空使用默认背景"></div>
+              <div class="lg-field"><label>Kimi卧室（kimi_room）</label><input id="cfg-bg-kimi_room" type="text" placeholder="留空使用默认背景"></div>
               <div class="lg-field"><label>哈基米卧室（gemini_room）</label><input id="cfg-bg-gemini_room" type="text" placeholder="留空自动从素材源加载 哈基米卧室.png"></div>
               <div class="lg-field"><label>大肥鱼卧室（deepseek_room）</label><input id="cfg-bg-deepseek_room" type="text" placeholder="留空自动从素材源加载 肥鱼卧室.png"></div>
               <div class="lg-field"><label>防御龙卧室（gpt_room）</label><input id="cfg-bg-gpt_room" type="text" placeholder="留空自动从素材源加载 龙卧室.png"></div>
@@ -9834,6 +10440,7 @@
                     <option value="gpt_showcase">仅防御龙 · 8 套立绘摆位预览</option>
                     <option value="claude_showcase">仅克劳德 · 8 套立绘摆位预览</option>
                     <option value="glm_showcase">仅智谱(GLM) · 10 套立绘摆位预览</option>
+                    <option value="kimi_showcase">仅 Kimi · 12 套立绘摆位预览</option>
                     <option value="gemini_solo">仅哈基米 · 八选一随机刷新</option>
                     <option value="all_four">全部已入住 AI 娘（每轮上限 6 位 · 随机刷点）</option>
                   </select>
@@ -11070,17 +11677,18 @@
           }) ? cachedForBubble.bubble : '';
           const resolvedBubble = formatActorBubbleText(dynamicBubble, actor.bubble);
           const bubbleText = deferredLock ? '📌 留待休息' : isDone ? '✓ 再聊一次' : resolvedBubble;
+          const dispChName = getCharDisplayName(actor.charId);
           const statusAria = deferredLock ? '已留待休息，点击续看' : isDone ? '本轮已互动，点击再聊一次' : '点击互动';
-          btn.setAttribute('aria-label', `${ch.name}，${actor.spotLabel}，${statusAria}`);
+          btn.setAttribute('aria-label', `${dispChName}，${actor.spotLabel}，${statusAria}`);
 
           const initialImgSrc = assetCache.shouldCache(calmSrc) ? assetCache.peek(calmSrc, 'image') : calmSrc;
           btn.innerHTML = `
             <span class="lg-chibi-bubble">${escapeBubbleHtml(bubbleText)}</span>
             <div class="lg-chibi-avatar-wrap">
-              <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${escapeBubbleHtml(ch.name)}" decoding="async" draggable="false" />
+              <img class="lg-chibi-img" ${initialImgSrc ? `src="${initialImgSrc}"` : ''} alt="${escapeBubbleHtml(dispChName)}" decoding="async" draggable="false" />
             </div>
             <div class="lg-chibi-shadow"></div>
-            ${IS_DEV ? `<span class="lg-chibi-name">${escapeBubbleHtml(ch.name)} · ${escapeBubbleHtml(actor.spotLabel)}</span>` : ''}
+            ${IS_DEV ? `<span class="lg-chibi-name">${escapeBubbleHtml(dispChName)} · ${escapeBubbleHtml(actor.spotLabel)}</span>` : ''}
           `;
 
           const imgEl = btn.querySelector('.lg-chibi-img');
@@ -11331,7 +11939,7 @@
     // Galgame 演出控制逻辑（透明半身原位换表情 + 推拉镜头 + 动作 + 深夜 CG）
     // =========================================================================
     const AUTO_CAM_INTIMATE_MOODS = new Set(['动情', '挑逗', '忍耐', '高潮', '事后']);
-    const AUTO_CAM_CLOSE_MOODS = new Set(['害羞', '羞怯', '委屈', '担忧', '担心', '紧张', '吃醋', '撒娇', '慌张', '难过', '关切', '怀旧', '宠溺', '感怀']);
+    const AUTO_CAM_CLOSE_MOODS = new Set(['害羞', '羞怯', '暗面', '委屈', '担忧', '担心', '紧张', '吃醋', '撒娇', '慌张', '难过', '关切', '怀旧', '宠溺', '感怀']);
     const AUTO_CAM_NORMAL_MOODS = new Set(['平静', '开心', '兴奋', '得意', '疑惑', '无语', '放松', '安心', '困倦', '惊讶', '生气', '哈气', '嫌弃', '繁忙', '干饭', '叠甲', '封号', '思索']);
 
     function resolveAutoCameraForMood(mood) {
@@ -11433,7 +12041,10 @@
     }
 
     function getGalCharMeta(charId) {
-      return CHARACTERS[charId] || (gal.syntheticChar && gal.syntheticChar.id === charId ? gal.syntheticChar : null);
+      const base = CHARACTERS[charId] || (gal.syntheticChar && gal.syntheticChar.id === charId ? gal.syntheticChar : null);
+      if (!base) return null;
+      const disp = getCharDisplayName(charId);
+      return disp === base.name ? base : { ...base, name: disp };
     }
 
     function renderSpriteSlot(slotEl, charId, mood, isSpeaking, fxName = '') {
@@ -11855,7 +12466,7 @@
 
       if (step.type === 'choice') {
         if (!gal.activeSlots.center && !gal.activeSlots.left && !gal.activeSlots.right && gal.charId && !gal.cgActive) {
-          const chMain = CHARACTERS[gal.charId];
+          const chMain = getGalCharMeta(gal.charId);
           if (chMain) {
             elSpeaker.textContent = chMain.name;
             if (elMood) elMood.textContent = '平静';
@@ -12998,7 +13609,7 @@
           dot.className = 'lg-history-dot';
           dot.style.background = color;
           const lbl = doc.createElement('span');
-          const cName = CHARACTERS[sc.charId]?.name || sc.charName || sc.charId;
+          const cName = getCharDisplayName(sc.charId) || sc.charName || sc.charId;
           const rName = ROOM_DEFS[sc.roomId]?.name || sc.roomName || sc.roomId || '';
           lbl.textContent = dlcBlocked
             ? `${cName} · ${rName}（需开启 DLC）`
@@ -13334,7 +13945,8 @@
           chip.disabled = info.isShowcase;
           const chipAccent = cid === 'glm' ? '#ffffff' : ch.color;
           if (chipAccent) chip.style.setProperty('--chip-accent', chipAccent);
-          chip.innerHTML = `<span class="lg-roster-chip-dot" aria-hidden="true"></span><span>${escapeBubbleHtml(ch.name)}</span><span class="lg-roster-chip-state">${isOn ? '✓' : '隐藏'}</span>`;
+          const dispChipName = getCharDisplayName(cid);
+          chip.innerHTML = `<span class="lg-roster-chip-dot" aria-hidden="true"></span><span>${escapeBubbleHtml(dispChipName)}</span><span class="lg-roster-chip-state">${isOn ? '✓' : '隐藏'}</span>`;
           chip.addEventListener('click', () => {
             const cur = getEffectiveActiveCharInfo();
             if (cur.isShowcase) return;
@@ -13348,15 +13960,15 @@
             }
             renderActiveCharsSettingsUI();
             showToast(cur.activeSet.has(cid)
-              ? `已隐藏「${ch.name}」（不再刷新站位与小剧场）`
-              : `已启用「${ch.name}」刷新小剧场`);
+              ? `已隐藏「${dispChipName}」（不再刷新站位与小剧场）`
+              : `已启用「${dispChipName}」刷新小剧场`);
           });
           listEl.appendChild(chip);
         }
       }
       if (statusEl) {
-        const activeNames = info.activeIds.map((id) => CHARACTERS[id]?.name || id).join('、');
-        const hiddenNames = info.hiddenIds.map((id) => CHARACTERS[id]?.name || id).join('、');
+        const activeNames = info.activeIds.map((id) => getCharDisplayName(id)).join('、');
+        const hiddenNames = info.hiddenIds.map((id) => getCharDisplayName(id)).join('、');
         if (info.isShowcase) {
           statusEl.textContent = `当前处于开发展示模式（${config.rosterMode}），已固定出场：${activeNames}。`;
         } else if (info.isAll) {
@@ -13365,6 +13977,50 @@
           statusEl.textContent = `当前活跃 ${info.activeIds.length}/${info.allIds.length} 位：${activeNames}；已隐藏 ${info.hiddenIds.length} 位（${hiddenNames}，不刷新也不出镜）。`;
         }
       }
+    }
+
+    function renderCustomNamesSettingsUI() {
+      const listEl = $('cfg-custom-names-list');
+      const statusEl = $('cfg-custom-names-status');
+      const resolved = resolveEffectiveCustomNames();
+      const active = resolved.activeNames || {};
+      if (listEl) {
+        listEl.innerHTML = '';
+        for (const cid of getAllCharIds()) {
+          const ch = CHARACTERS[cid];
+          if (!ch) continue;
+          const entry = active[cid];
+          const card = doc.createElement('div');
+          card.style.cssText = 'display:flex;flex-direction:column;gap:5px;padding:8px 9px;border-radius:10px;background:rgba(15,23,42,0.52);border:1px solid rgba(148,163,184,0.22);';
+          card.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="font-size:12px;font-weight:700;color:${cid === 'glm' ? '#f4f4f8' : ch.color};">${escapeBubbleHtml(ch.name)}</span>
+              <span style="font-size:10.5px;color:rgba(148,163,184,0.85);">${escapeBubbleHtml(ch.realName || cid)}</span>
+            </div>
+            <input type="text" maxlength="12" data-custom-name-char="${cid}" placeholder="自定义名（留空用${escapeBubbleHtml(ch.name)}）" value="${escapeBubbleHtml(entry?.name || '')}" style="width:100%;padding:5px 8px;border-radius:7px;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.72);color:#f8fafc;font-size:12px;" />
+            <input type="text" maxlength="40" data-custom-note-char="${cid}" placeholder="取名由来/备注（可选）" value="${escapeBubbleHtml(entry?.note || '')}" style="width:100%;padding:4px 8px;border-radius:7px;border:1px solid rgba(148,163,184,0.2);background:rgba(15,23,42,0.58);color:#cbd5e1;font-size:11px;" />
+          `;
+          listEl.appendChild(card);
+        }
+      }
+      if (statusEl) {
+        const named = getAllCharIds()
+          .filter((cid) => active[cid]?.name)
+          .map((cid) => `${CHARACTERS[cid]?.name || cid}→${active[cid].name}`);
+        statusEl.textContent = named.length
+          ? `当前生效：${named.join('、')}（正文、美化名牌与小剧场同步；聊天里口头取名也会自动更新）`
+          : '当前全部使用默认称呼；填写新名字后点「保存称呼」，下一轮正文 AI 娘就会知道自己被取了名字。';
+      }
+    }
+
+    function collectCustomNamesDraftFromUI() {
+      const draft = {};
+      for (const cid of getAllCharIds()) {
+        const nameEl = modalSettings.querySelector(`input[data-custom-name-char="${cid}"]`);
+        const noteEl = modalSettings.querySelector(`input[data-custom-note-char="${cid}"]`);
+        if (nameEl) draft[cid] = { name: nameEl.value, note: noteEl?.value || '' };
+      }
+      return draft;
     }
 
     function fillSettingsForm() {
@@ -13377,6 +14033,7 @@
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       if ($('cfg-enableMetaEgg')) $('cfg-enableMetaEgg').checked = config.enableMetaEgg !== false;
       renderActiveCharsSettingsUI();
+      renderCustomNamesSettingsUI();
       updateUltraLightSettingsUI();
       const refreshFloors = sanitizeRefreshEveryFloors(config.refreshEveryFloors);
       if ($('cfg-refreshEveryFloors')) $('cfg-refreshEveryFloors').value = String(refreshFloors);
@@ -13600,6 +14257,27 @@
       const names = res.activeIds.map((id) => CHARACTERS[id]?.name || id).join('、');
       showToast(res.isAll ? `已同步终端名单：全员（${res.activeIds.length} 位）` : `已同步终端活跃名单：${names}`);
     });
+    $('btn-custom-names-save')?.addEventListener('click', () => {
+      const res = saveCustomNamesFromPanel(collectCustomNamesDraftFromUI());
+      if (!res.ok) {
+        showToast(res.error || '自定义称呼保存失败');
+        return;
+      }
+      renderCustomNamesSettingsUI();
+      renderActiveCharsSettingsUI();
+      showToast('自定义称呼已保存，已同步到小剧场、美化名牌与下一轮正文');
+    });
+    $('btn-custom-names-reset')?.addEventListener('click', () => {
+      const emptyDraft = Object.fromEntries(getAllCharIds().map((cid) => [cid, { name: '', note: '' }]));
+      const res = saveCustomNamesFromPanel(emptyDraft);
+      if (!res.ok) {
+        showToast(res.error || '恢复默认称呼失败');
+        return;
+      }
+      renderCustomNamesSettingsUI();
+      renderActiveCharsSettingsUI();
+      showToast('已恢复全部默认称呼');
+    });
     $('btn-close-settings').addEventListener('click', () => modalSettings.classList.remove('open'));
     modalSettings.addEventListener('click', (e) => { if (e.target === modalSettings) modalSettings.classList.remove('open'); });
 
@@ -13617,6 +14295,14 @@
       if (cleanRev === null || cleanDlcRev === null) {
         showToast('版本号格式无效（请填如 v1.0.2 或留空）');
         return;
+      }
+      const customNamesDraft = collectCustomNamesDraftFromUI();
+      if (Object.keys(customNamesDraft).length) {
+        const namesSaveRes = saveCustomNamesFromPanel(customNamesDraft);
+        if (!namesSaveRes.ok) {
+          showToast(namesSaveRes.error || '自定义称呼冲突，请检查后重试');
+          return;
+        }
       }
       config.assetMode = IS_DEV && $('cfg-assetMode').value === 'local' ? 'local' : 'remote';
       config.sfwBaseUrl = $('cfg-sfwBaseUrl').value.trim() || DEFAULT_SFW_BASE;
@@ -15043,6 +15729,7 @@
   function checkLatestGeneration({ deleted = false } = {}) {
     if (isHostStreaming()) return;
     hideTailBlocksInChatDom();
+    syncCustomNamesState({ persistChatTags: true });
     const st = ensureChatTheaterState();
     const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st) : false;
     const { aiCount, latestAiId } = getChatAiTurnStats();
@@ -15387,11 +16074,12 @@
       checkLatestGeneration({ deleted: true });
     });
     reg(tavernEvents.APP_READY, () => checkLatestGeneration());
-    reg(tavernEvents.MORE_MESSAGES_LOADED, () => hideTailBlocksInChatDom());
+    reg(tavernEvents.MORE_MESSAGES_LOADED, () => { hideTailBlocksInChatDom(); syncCustomNamesState({ persistChatTags: false }); });
     reg(tavernEvents.CHAT_CHANGED, () => {
       isGenerating = false;
       activeGenerationType = '';
       generatingStartedAt = 0;
+      syncCustomNamesState({ persistChatTags: true });
       ensureChatTheaterState();
       rerollRound(`chat-${getCurrentChatKey()}`, { preserveDeferred: true });
       checkLatestGeneration();
@@ -15417,6 +16105,10 @@
     updateFabBadge();
     uiApi?.refresh?.();
   };
+  customNamesChangedHook = () => {
+    syncTailPromptInjection();
+    uiApi?.refresh?.();
+  };
 
   HOST_WIN[INSTANCE_KEY] = {
     open: openLounge,
@@ -15424,6 +16116,8 @@
     reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
     setActiveCharIds,
     getActiveCharIds,
+    getCustomNames: () => resolveEffectiveCustomNames(),
+    setCustomNames: saveCustomNamesFromPanel,
     spawnMetaEgg: () => { currentRound.metaEgg = rollMetaEggState(`manual-egg-${Date.now()}`, { force: true }); uiApi?.goToRoom?.('living_room'); uiApi?.refresh?.(); return currentRound.metaEgg; },
     refreshRuntimeManifests,
     refreshContentPacks,

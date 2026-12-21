@@ -648,7 +648,7 @@ test('03. BGM 修复、IDB 冷启动直查、多楼层、exitId+layoutRevision �
   const stCfg = h.api.getState().config;
   stCfg.exitPoses['living_room@v1:corridor_front'] = { x: 88.5, y: 49.5 };
   stCfg.exitPoses['winter_garden@v1:ex_wg_to_glm'] = { x: 55.5, y: 55.5 };
-  h.win.localStorage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(stCfg));
+  h.win.localStorage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(stCfg));
 
   // Lock glm's scene as deferredRest in Fixture A
   h.api.ui.goToRoom('winter_garden');
@@ -872,7 +872,7 @@ test('06. 每轮出场上限提升至 6 位（7 位入住轮换抽选且尾块�
   assert.equal(validateContentPack(pack7).ok, true);
 
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -919,7 +919,7 @@ test('07. 往期回放同步切换对应房间背景与 BGM 并在退出时恢�
   const packA = await loadJson(path.join(FIXTURE_ROOT, 'content/packs/r1001-demo-a/pack.json'));
   const storage = createMemoryStorage();
   storage.setItem('aigirls_lounge_mobile_preview_v1', JSON.stringify({ enableAssetCache: false }));
-  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({ enableAssetCache: false }));
+  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({ enableAssetCache: false }));
   const h = await mountRuntimeHarness({
     preview: true,
     rosterMode: 'all_encounters_showcase',
@@ -1227,7 +1227,7 @@ test('11. 跳过楼继续点播上次剧场；到期没写新剧场也不被默�
   try {
     const { config } = h.api.getState();
     config.refreshEveryFloors = 2;
-    h.storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(config));
+    h.storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(config));
     const tail = (line) => `<details class="teahouse-tail">\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜开心｜${line}\n@end\n</details>`;
     const receive = (text) => {
       chatMessages.push({ role: 'user', text: '继续' });
@@ -1293,7 +1293,7 @@ test('12. 删除刷新楼回退到上次真实刷新，跳过楼的往期不会�
   try {
     const { config } = h.api.getState();
     config.refreshEveryFloors = 2;
-    h.storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(config));
+    h.storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(config));
     receive(tail('第一楼。'), true);
     receive(tail('第二楼只进往期。'), false);
     receive(tail('第三楼。'), true);
@@ -1491,10 +1491,13 @@ test('15. 内置二楼从一楼后廊逐门往返，导航归到对应楼层', a
     await go('ex_back_to_stairs2f', 'stairs_2f', '上二楼');
     assert.match(activeFloor(), /二楼/);
     await go('ex_stairs_to_hall2f', 'corridor_2f', '进入二楼走廊');
-    assert.equal(doc.getElementById('lg-hotspots').children.filter((b) => b.dataset.exitKey).length, 2, '未完成的门不生成热点');
+    assert.equal(doc.getElementById('lg-hotspots').children.filter((b) => b.dataset.exitKey).length, 3, '未完成的门不生成热点');
     await go('ex_hall2f_to_glm', 'glm_room', '智谱卧室');
     assert.equal(h.api.getDiagnostics().iframe.bgm.desiredTrackId, 'bedroom');
     await go('ex_glm_to_hall2f', 'corridor_2f', '返回二楼走廊');
+    await go('ex_hall2f_to_kimi', 'kimi_room', 'Kimi卧室');
+    assert.equal(h.api.getDiagnostics().iframe.bgm.desiredTrackId, 'bedroom');
+    await go('ex_kimi_to_hall2f', 'corridor_2f', '返回二楼走廊');
     await go('ex_hall2f_to_stairs', 'stairs_2f', '返回楼梯口');
     await go('ex_stairs_to_back', 'corridor_back', '下一楼');
     assert.match(activeFloor(), /一楼/);
@@ -1538,7 +1541,7 @@ test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选
   const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
   const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1567,15 +1570,15 @@ test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选
     h.api.open();
     const doc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
 
-    // 1) 默认全员活跃（5 位）
-    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm']);
-    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 5);
+    // 1) 默认全员活跃（6 位）
+    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm', 'kimi']);
+    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 6);
     assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃');
 
-    // 2) 通过顶栏「活跃」按钮进入设置，取消勾选 deepseek / gpt / claude，仅保留 gemini + glm
+    // 2) 通过顶栏「活跃」按钮进入设置，取消勾选 deepseek / gpt / claude / kimi，仅保留 gemini + glm
     doc.getElementById('btn-active-roster-pill').click();
     const chipList = doc.getElementById('cfg-active-chars-list');
-    assert.equal(chipList.children.length, 5);
+    assert.equal(chipList.children.length, 6);
     const clickChip = (cid) => {
       const chip = chipList.children.find((node) => node.dataset.charId === cid);
       assert(chip, `Missing chip for ${cid}`);
@@ -1584,12 +1587,13 @@ test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选
     clickChip('deepseek');
     clickChip('gpt');
     clickChip('claude');
+    clickChip('kimi');
 
     assert.deepEqual([...h.api.getActiveCharIds()], ['gemini', 'glm']);
     assert.deepEqual([...h.api.getState().config.activeCharIds], ['gemini', 'glm']);
     const placedIds = Object.keys(h.api.getState().currentRound.placements).sort();
     assert.deepEqual(placedIds, ['gemini', 'glm']);
-    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/5');
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/6');
     assert.equal(doc.getElementById('lg-round-badge').textContent, '待互动 2/2');
 
     // 尾块注入提示词只列出活跃角色，并明确告知未选角色隐藏
@@ -1634,14 +1638,112 @@ test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选
     doc.getElementById('btn-active-chars-sync-terminal').click();
     assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'glm']);
     assert.deepEqual(Object.keys(h.api.getState().currentRound.placements).sort(), ['deepseek', 'glm']);
-    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/5');
+    assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃 2/6');
 
     // 6) 点击「全员」恢复全员并清空筛选数组
     doc.getElementById('btn-active-chars-all').click();
-    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm']);
+    assert.deepEqual([...h.api.getActiveCharIds()], ['deepseek', 'gemini', 'gpt', 'claude', 'glm', 'kimi']);
     assert.deepEqual([...h.api.getState().config.activeCharIds], []);
-    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 5);
+    assert.equal(Object.keys(h.api.getState().currentRound.placements).length, 6);
     assert.equal(doc.getElementById('btn-active-roster-pill').textContent, '活跃');
+  } finally {
+    h.api.destroy();
+  }
+});
+
+test('18. 自定义称呼：面板改名与正文口头 <ainame> 双支持，同步尾块、台词解析、美化 CSS 与删楼回退', async () => {
+  const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
+  const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
+  const storage = createMemoryStorage();
+  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 1,
+  }));
+  const chatMessages = [];
+  const chatVars = {};
+  const h = await mountRuntimeHarness({
+    preview: false,
+    storage,
+    chatMessages,
+    chatVars,
+    fetchImpl: async (url) => {
+      if (url.includes('content/channel-v2.json')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(realChannel) };
+      }
+      if (url.includes(realChannel.packPath)) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(realPack) };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+  const prompt = () => h.promptInjections.get('cloud_teahouse_theater_tail') || '';
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h.api.open();
+
+    // 1) 冲突校验：禁止起名成其他 AI 娘内置别名或重名
+    assert.equal(h.api.setCustomNames({ gemini: { name: '大肥鱼', note: '' } }).ok, false);
+    assert.equal(h.api.setCustomNames({ deepseek: { name: '团子' }, gemini: { name: '团子' } }).ok, false);
+
+    // 2) 面板设置自定义名字：deepseek -> 小鲸
+    const saveRes = h.api.setCustomNames({ deepseek: { name: '小鲸', note: '深海小鲸鱼' } });
+    assert.equal(saveRes.ok, true);
+    assert.equal(h.api.getCustomNames().activeNames.deepseek?.name, '小鲸');
+    assert.match(String(chatVars.aigirls_names || ''), /"小鲸"/);
+
+    // 主文档注入对话美化 CSS 覆盖规则
+    const styleEl = h.doc.getElementById('aigirls-custom-names-style');
+    assert(styleEl, '应注入 aigirls-custom-names-style');
+    assert.match(styleEl.textContent, /content:"小鲸"!important/);
+
+    // 尾块提示透传新名字与由来
+    const p1 = prompt();
+    assert.match(p1, /who=deepseek\(小鲸；原名大肥鱼\)/);
+    assert.match(p1, /自定义称呼（<user>亲手所取）：deepseek→「小鲸」（原名大肥鱼，由来：深海小鲸鱼）/);
+
+    // 3) 正文回复携带口头取名 <ainame>（gemini -> 米宝）以及使用新名字写的小剧场台词
+    chatMessages.push({ role: 'user', text: '以后叫你米宝吧' });
+    h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    chatMessages.push({
+      role: 'ai',
+      text: [
+        '哈基米开心地蹦了起来。',
+        '<ainame who="gemini" name="米宝" note="粘人小猫"></ainame>',
+        '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+        '@scene who=deepseek room=living_room costume=常服 bubble="🍚 新名字很顺口"',
+        '小鲸｜开心｜既然你都叫我小鲸了，这碗热饭分你一半。',
+        '@end',
+        '@scene who=gemini room=living_room costume=常服 bubble="✨ 有专属名字啦"',
+        '米宝｜兴奋｜米宝这个名字我记住啦！',
+        '@end',
+        '</details>',
+      ].join('\n'),
+    });
+    h.emitTavernEvent('MESSAGE_RECEIVED');
+
+    const afterVerbal = h.api.getCustomNames().activeNames;
+    assert.equal(afterVerbal.deepseek?.name, '小鲸');
+    assert.equal(afterVerbal.gemini?.name, '米宝');
+    assert.equal(afterVerbal.gemini?.source, 'chat');
+    assert.match(String(chatVars.aigirls_names || ''), /"米宝"/);
+    assert.match(h.doc.getElementById('aigirls-custom-names-style').textContent, /content:"米宝"!important/);
+
+    // 新名字写的台词应被正确解析入场景缓存
+    const dsScene = h.api.getState().theaterState.scenes?.deepseek;
+    assert(dsScene && dsScene.steps.length >= 1, '小鲸台词应成功解析');
+    assert.equal(dsScene.steps[0].charId, 'deepseek');
+    const gmScene = h.api.getState().theaterState.scenes?.gemini;
+    assert(gmScene && gmScene.steps.length >= 1, '米宝台词应成功解析');
+    assert.equal(gmScene.steps[0].charId, 'gemini');
+
+    // 4) 删除包含 <ainame> 的楼层后，口头取名自动回退，面板取名保持不变
+    chatMessages.pop();
+    h.emitTavernEvent('MESSAGE_DELETED');
+    const afterDelete = h.api.getCustomNames().activeNames;
+    assert.equal(afterDelete.deepseek?.name, '小鲸', '面板设置的名字应保留');
+    assert.equal(afterDelete.gemini, undefined, '删楼后口头取名应自动回退默认');
   } finally {
     h.api.destroy();
   }

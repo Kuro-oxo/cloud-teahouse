@@ -1154,6 +1154,18 @@
       "mobileH": 810
     },
     {
+      "path": "rooms/Kimi卧室.webp",
+      "source": "Kimi卧室.png",
+      "format": "webp",
+      "size": 618682,
+      "w": 2048,
+      "h": 1152,
+      "mobilePath": "rooms/mobile/Kimi卧室.webp",
+      "mobileSize": 280526,
+      "mobileW": 1440,
+      "mobileH": 810
+    },
+    {
       "path": "sprites/半身立绘/ds/常服/繁忙.webp",
       "source": "半身立绘/ds/常服/繁忙.png",
       "format": "webp",

@@ -48,9 +48,18 @@
         </div>
         <p>用同一份演出脚本与本地 WebP 测试；不连接模型、不进入酒馆聊天。桌面预览在空间不足时等比缩小，不改变内框的 CSS 视口。</p>
       </header>
-      <main><div id="device"><iframe id="app" title="茶话会手机画面" src="?frame=1"></iframe></div></main>`;
+      <main><div id="device"><iframe id="app" title="茶话会手机画面"></iframe></div></main>`;
     const $ = (id) => document.getElementById(id);
     const size = $('size'), rotate = $('rotate'), dev = $('dev'), device = $('device'), app = $('app');
+    const rosterParam = query.get('roster') || '';
+    dev.checked = query.has('dev');
+    function buildFrameUrl() {
+      const p = new URLSearchParams({ frame: '1' });
+      if (dev.checked) p.set('dev', '1');
+      if (rosterParam) p.set('roster', rosterParam);
+      return '?' + p.toString();
+    }
+    app.src = buildFrameUrl();
     let landscape = false;
     function fit() {
       let [w, h] = size.value.split('x').map(Number);
@@ -69,7 +78,7 @@
       rotate.setAttribute('aria-pressed', String(landscape));
       fit();
     });
-    dev.addEventListener('change', () => { app.src = dev.checked ? '?frame=1&dev=1' : '?frame=1'; });
+    dev.addEventListener('change', () => { app.src = buildFrameUrl(); });
     addEventListener('resize', fit);
     fit();
   }
