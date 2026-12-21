@@ -146,7 +146,7 @@ const payload = {
   enabled: true,
   name: '【命定核心】云端茶话会Galgame',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会 v1.1.0 (API 2)',
+  info: '云端茶话会 v1.1.1 (API 2)',
   button: {
     enabled: true,
     buttons: [],

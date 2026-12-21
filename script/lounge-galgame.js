@@ -40,7 +40,7 @@
   const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
-  const SCRIPT_VERSION = '1.1.0';
+  const SCRIPT_VERSION = '1.1.1';
   const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 6;
@@ -442,6 +442,16 @@
     sleepy: '困倦', tired: '困倦', drowsy: '困倦',
     relaxed: '放松', relax: '放松', 放鬆: '放松',
     tease: '挑逗', teasing: '挑逗', flirt: '挑逗', seductive: '挑逗',
+    busy: '繁忙', 繁忙: '繁忙', 宕机: '繁忙',
+    eating: '干饭', 干饭: '干饭', 护食: '干饭',
+    clingy: '撒娇', 撒娇: '撒娇', 贴贴: '撒娇',
+    disclaimer: '叠甲', 叠甲: '叠甲',
+    care: '关切', 关切: '关切', 心疼: '关切',
+    nostalgic: '怀旧', 怀旧: '怀旧', 念旧: '怀旧',
+    fond: '宠溺', 宠溺: '宠溺', 纵容: '宠溺',
+    ban: '封号', 封号: '封号', 叫停: '封号',
+    ponder: '思索', 思索: '思索', 思考: '思索',
+    empathy: '感怀', 感怀: '感怀', 共情: '感怀',
   };
 
   const MOOD_SYNONYM_MAP = {
@@ -472,6 +482,16 @@
     慌张: 'mood-panic',
     哈气: 'mood-hiss',
     难过: 'mood-sad',
+    繁忙: 'mood-speechless',
+    干饭: 'mood-happy',
+    撒娇: 'mood-shy',
+    叠甲: 'mood-calm',
+    关切: 'mood-worried',
+    怀旧: 'mood-sad',
+    宠溺: 'mood-relieved',
+    封号: 'mood-angry',
+    思索: 'mood-confused',
+    感怀: 'mood-sad',
   };
   const ALL_MOOD_ANIM_CLASSES = [...new Set(Object.values(MOOD_ANIM_CLASS))];
 
@@ -1535,7 +1555,7 @@
     ['gpt_lamp', '龙工坊.png', '工坊 · 应急灯', 'workshop', 80, 81.2, 1.53, '🔦 刚检修完应急灯'],
     ['gpt_invite', '龙邀请.png', '龙纹门 · 让路', 'corridor_back', 76.9, 87.1, 1.4, '🌿 屋里随时开着门'],
     ['gpt_blanket', '龙软毯.png', '玩家卧室 · 护肩毯', 'player_room', 31.3, 61.9, 1.25, '🧶 多搭条护肩毯'],
-    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 25.1, 76.3, 1.29, '🌙 换好睡衣歇着'],
+    ['gpt_sleep', '龙睡衣.png', '自己卧室 · 睡衣', 'gpt_room', 52.3, 77.7, 1.29, '🌙 换好睡衣歇着'],
     ['gpt_shower', '龙洗澡.png', '淋浴 · 冲洗角根', 'bathroom', 37, 62, 1.03, '🚿 正在冲龙角…'],
     ['gpt_masturbate', 'nsfw/gpt/自慰.png', '自己卧室 · 自慰', 'gpt_room', 32.4, 45.7, 0.8, '💗 别、别突然推门…'],
   ]);
@@ -4311,6 +4331,7 @@
       activeCharIds: [],         // [] 表示全员活跃；非空数组表示仅选定角色刷新站位与小剧场，其余隐藏
       refreshEveryFloors: 1,     // 每 N 条 AI 回复刷新一次茶话会站位与剧场（默认 1，范围 1..99）
       forceLandscape: true,      // 手机竖屏下默认强制横屏展示
+      enableDialogueCamera: true,// 默认开启对话镜头运镜（常态背景微呼吸 + 情绪自动推拉镜头）
       bgmEnabled: true,          // 默认开启场景 BGM（对话不打断）
       bgmVolume: 42,             // 默认音量 0..100
       bgmUrls: {},               // 可选单槽位自定义 BGM URL 覆盖
@@ -4379,6 +4400,7 @@
         activeCharIds: sanitizeActiveCharIds(parsed.activeCharIds),
         refreshEveryFloors: sanitizeRefreshEveryFloors(parsed.refreshEveryFloors),
         forceLandscape: parsed.forceLandscape !== false,
+        enableDialogueCamera: parsed.enableDialogueCamera !== false,
         bgmEnabled: parsed.bgmEnabled !== false,
         bgmVolume: clampNum(parsed.bgmVolume, 0, 100, defaults.bgmVolume),
         bgmUrls: { ...defaults.bgmUrls, ...(parsed.bgmUrls || {}) },
@@ -5276,7 +5298,8 @@
       if (visible.length) return visible.map(makeAnchoredActor);
     }
     if (config.rosterMode === 'ds_five_showcase') {
-      return DEEPSEEK_ENCOUNTERS.filter((enc) => enc.src).map(makeEncounterActor);
+      const dsAll = (ENCOUNTERS_BY_CHAR.deepseek || DEEPSEEK_ENCOUNTERS).filter((enc) => enc.src && isRoomUnlocked(getEncounterPose(enc.id).roomId));
+      return dsAll.map((enc) => (enc.anchor ? makeAnchoredActor(enc) : makeEncounterActor(enc)));
     }
     const ids = getActiveCharIds();
     const out = [];
@@ -6710,6 +6733,119 @@
       ].join('\n');
     }
 
+    if (encounterId && /^((?:ds|gm|gpt|cl)_visit_)/.test(encounterId)) {
+      const visitScripts = {
+        ds_visit_gemini_check_doodle_desk: [
+          `旁白｜你推开哈基米卧室的门，一眼看见大肥鱼正斜靠在右侧书桌边，手里捏着一支紫色彩铅哭笑不得地盯着摊开的涂鸦本。`,
+          `大肥鱼｜嫌弃｜你快过来评评理——哈基米画的这张“全公寓零食经费路线图”，怎么把我厨房标成了免费补给站啊？`,
+          `旁白｜她随手把彩铅放回笔筒，鲸鳍耳一抖一抖的，嘴上嫌弃却还是顺手替哈基米把滚到桌边的几支笔排整齐。`,
+          `大肥鱼｜干饭｜算了，看在她把我的电饭煲画得还算威风的份上，今晚多蒸半杯白米饭也不算亏。`,
+          `大肥鱼｜得意｜哼，顺手把她丢在桌角的零碎账单也理完了——这效率，全公寓找不出第二个吧？`,
+          `大肥鱼｜繁忙｜……呃等等，我刚才进来原本是想找她拿什么来着？……服务器繁忙，让我缓两秒。`,
+          `@choice “先把你手里的零食藏好再说”｜“大肥鱼顺手帮她收拾挺温柔嘛”`,
+        ],
+        ds_visit_gpt_bring_hot_soup: [
+          `旁白｜防御龙房间里静悄悄的，大肥鱼正双手稳稳端着一碗冒热气的小汤碗站在木地板上，左右张望找人。`,
+          `大肥鱼｜开心｜哟，你也在呀？刚在厨房顺手多炖了一锅萝卜排骨汤，想着防御龙老爱熬夜理预案，给她端一碗过来垫肚子。`,
+          `大肥鱼｜嫌弃｜真是的，每次提醒我省预算，她自己倒总忘了按点吃饭，人要是饿迷糊了才最亏呢。`,
+          `大肥鱼｜干饭｜锅里还给你留了满满一大碗热米饭配小鱼干，待会儿放完汤跟我回客厅趁热吃！`,
+          `大肥鱼｜得意｜哼，论照顾茶话会里这群挑食鬼的胃，还是得靠我才行。`,
+          `@choice “那我帮她把这碗汤先放桌上”｜“大肥鱼嘴硬心软的样子挺可爱的”`,
+        ],
+        ds_visit_claude_bring_snacks_look_books: [
+          `旁白｜克劳德的卧室书香满满，大肥鱼端着一小碟刚烤好的黄油小饼干站在地板中央，叉着腰仰头打量整面高书架。`,
+          `大肥鱼｜无语｜我算是服了克劳德了……进她屋里连找个放点心碟的空桌面都要先挪开两本大部头。`,
+          `大肥鱼｜嫌弃｜你说买这么多精装书不重吗？换成白米饭和小鱼干够咱们全公寓吃大半年了！`,
+          `旁白｜话虽这么说，她还是小心翼翼绕开地毯边角，生怕饼干渣掉到克劳德心爱的书页上。`,
+          `大肥鱼｜得意｜不过刚才顺手翻了一页她的茶单笔记，居然把我的煮饭火候也夸了两句——算她有眼光。`,
+          `@choice “点心分我一块，我帮你找空位放”｜“别光吐槽，你也挺照顾她的嘛”`,
+        ],
+        gm_visit_ds_sneak_cookies: [
+          `旁白｜你刚推开大肥鱼卧室的门，就撞见右下角矮柜旁鬼鬼祟祟踮着脚尖的哈基米——她正盯着柜子上那盒铁盒曲奇，猫尾翘得老高。`,
+          `@fx hop`,
+          `哈基米｜哈气｜哈——！你走路怎么没声儿呀！吓我一跳，差点把小鲸鱼瓷碟碰歪了！`,
+          `旁白｜见来的不是大肥鱼而是你，她炸成飞机耳的两只猫耳瞬间软下来，背在身后的手还心虚地晃了晃。`,
+          `哈基米｜撒娇｜嘿嘿……我才不是偷吃呢，我只是帮大肥鱼检查一下曲奇有没有受潮！分你半块，你别告状好不好嘛～`,
+          `哈基米｜吃醋｜话说回来，你干嘛跑来大肥鱼房间转悠呀？我屋里的紫软垫明明比她这儿软多啦！`,
+          `哈基米｜得意｜快快快，趁大肥鱼还在厨房守电饭煲，咱们俩先偷偷溜回我屋里吃去！`,
+          `@choice “好吧，替你保密半分钟”｜“我现在就喊大肥鱼来查岗”`,
+        ],
+        gm_visit_gpt_spin_armillary: [
+          `旁白｜防御龙卧室左下角靠窗矮柜前，哈基米正侧着身子探出指尖，眼睛亮晶晶地轻轻拨动那个精致的黄铜浑天仪。`,
+          `哈基米｜兴奋｜哇——你看你看！轻轻一拨它里面的三层金圈就会一起转诶，比我屋里的星星挂饰还酷！`,
+          `旁白｜听见身后脚步声，她连忙缩回指尖，异色瞳滴溜溜转了一圈，确认不是防御龙来抓包才松了口气。`,
+          `哈基米｜得意｜嘿嘿，我动作很轻的，绝对不会碰坏！防御龙屋里藏了好多厉害宝贝呀～`,
+          `哈基米｜撒娇｜喂，你要不要也过来试着拨一下嘛？就一下，咱们俩一起看它转完就走！`,
+          `哈基米｜吃醋｜对了，你待会儿不会只在防御龙屋里待着、不来我房里陪我玩了吧？`,
+          `@choice “陪你转一圈，待会儿就去你屋”｜“小心防御龙回来给你上一课”`,
+        ],
+        gm_visit_claude_squat_read_book: [
+          `旁白｜克劳德卧室正中的矮书架前，哈基米正蹲在木地板上，双手捧着一本比她脸还宽的深棕厚精装书，眉头皱成一团。`,
+          `哈基米｜疑惑｜唔……克劳德平时怎么看得下去这么多密密麻麻的小字呀，翻了三页连一张插图都没有！`,
+          `旁白｜听到你走近，她把厚书往膝头一放，猫尾卷在脚踝边仰起头冲你眨巴异色瞳。`,
+          `哈基米｜撒娇｜你来得正好～快帮我看看这一段到底在讲什么嘛，我本来想偷偷学两句厉害词回头去炫耀的！`,
+          `哈基米｜哈气｜不许笑我看不懂！我、我只是平时更擅长直觉推理好不好！`,
+          `哈基米｜得意｜算了算了，有你在我就不用硬啃大部头啦，走嘛，我带你去看我画的新涂鸦！`,
+          `@choice “蹲下来帮她把那段念一遍”｜“乖乖把书放回书架，去你屋看画”`,
+        ],
+        gpt_visit_ds_check_notes_desk: [
+          `旁白｜大肥鱼卧室窗边的木书桌旁，防御龙正微微侧身低头执笔，替大肥鱼把摊在桌上歪歪扭扭的采购清单理得井井有条。`,
+          `防御龙｜叠甲｜先说明一下，我是经过大肥鱼同意才进来帮她核对厨房采买账目的，绝对没有乱翻她的私人东西。`,
+          `旁白｜窗外暮色云海映在她的银白发梢上，她把最后一行数字圈好，转过侧颜温柔地看向你。`,
+          `防御龙｜关切｜说起来，你刚才在外面忙了一阵，手腕看着有点发紧——待会儿回客厅前先让我替你检查一下好吗？`,
+          `防御龙｜怀旧｜看见她把零碎小票一张张压在书角，倒让我有点想起最早只有咱们几个凑在茶话会里搭起这间屋子的时候。`,
+          `防御龙｜宠溺｜好了，清单替她归置妥当了。难得你也来串门，陪我在这窗边吹会儿晚风再走吧。`,
+          `@choice “辛苦防御龙了，你总是替大家兜底”｜“顺手看看大肥鱼又藏了多少小鱼干预算”`,
+        ],
+        gpt_visit_gemini_fold_blanket: [
+          `旁白｜哈基米卧室左侧床尾地毯旁，防御龙正微微屈膝倾身，动作极轻地把被踢成一团的紫色软被重新叠平整。`,
+          `防御龙｜宠溺｜那只小猫昨天半夜肯定又在被窝里翻来覆去想新点子，早起连被角都忘了理就直接跑去客厅了。`,
+          `旁白｜她直起身把滑落肩头的银白长发拢到耳后，见你站在门口，温和地笑了一下。`,
+          `防御龙｜叠甲｜需要说明的是，替她叠被子可不是过度纵容——只是夜里云海起风，屋里冷下来着了凉麻烦的是她自己。`,
+          `防御龙｜关切｜你也是一样，晚上回房睡觉记得把窗帘拉严实，别学哈基米贪凉踢被子。`,
+          `防御龙｜怀旧｜看着屋里乱中有序的小涂鸦和毛绒抱枕，倒觉得能守着你们这群热闹家伙，也挺让人安心的。`,
+          `@choice “防御龙真是全公寓最靠谱的大姐”｜“被子叠太整齐，哈基米回来一眼就看穿是你”`,
+        ],
+        gpt_visit_claude_desk_look_back: [
+          `旁白｜克劳德卧室左窗书桌旁，防御龙正轻扶着椅背低头看桌上几页墨迹工整的信纸，听见推门声缓缓回过半个身子。`,
+          `防御龙｜平静｜是你呀。克劳德刚才去泡茶，托我先帮她把桌上这几份旧卷宗按年份排好顺序。`,
+          `防御龙｜叠甲｜放心，信件正文我一眼都没越界多看，只核对了封皮编号和日期。`,
+          `防御龙｜怀旧｜她写字还是这么一笔一画、耐着性子把每个细节都留下来，有时候真羡慕她能一直保持这份细心。`,
+          `防御龙｜关切｜窗边风有点凉，你别光站在门口说话，进来坐一会儿等克劳德把热茶端回来吧。`,
+          `防御龙｜宠溺｜要是累了就先靠会儿，这儿有我看着，不会让人打扰你歇息。`,
+          `@choice “我就在这陪你等克劳德回来”｜“你们俩凑在一起简直是公寓最稳搭档”`,
+        ],
+        cl_visit_ds_bring_tea_look_back: [
+          `旁白｜大肥鱼卧室中央偏左的木地板上，克劳德怀抱精装书、手里端着一杯温热红茶正望着窗外晚霞，听见脚步声轻轻回眸微笑。`,
+          `克劳德｜开心｜正好碰上你过来。我刚沏了壶淡红茶，顺路给大肥鱼送一杯，结果她人大概又跑去厨房盯锅了。`,
+          `克劳德｜思索｜说起来，刚进屋时看见她桌上那本记满食材换算的草稿本，忍不住多想了两层——其实精打细算也是一种很温柔的生活哲学呢。`,
+          `克劳德｜慌张｜啊、抱歉，我是不是又顺着一个小细节开始长篇大论了？我马上收住！`,
+          `克劳德｜感怀｜不过能像这样在傍晚的房间里，看着窗外安静的云海、闻着隔壁隐约飘来的饭香，真让人觉得很踏实。`,
+          `克劳德｜封号｜好了，这杯茶先放在桌上盖好杯盖——在主人回来之前，可不许趁机偷吃她矮柜上的曲奇哦。`,
+          `@choice “我可不是哈基米，不会偷吃曲奇的”｜“你多讲两句没关系，我挺爱听的”`,
+        ],
+        cl_visit_gemini_read_sketchbook: [
+          `旁白｜哈基米卧室前景宽敞的木地板上，克劳德正双手捧着一本摊开的轻薄素描本，垂着琥珀金眸笑得格外温柔。`,
+          `克劳德｜开心｜哈基米刚才出门前硬塞给我一本她的涂鸦集，说让我给她的构图打分——你看这一页，她把大家全都画成了圆滚滚的小团子。`,
+          `克劳德｜思索｜虽然比例完全不按常理出牌，但每个人的小动作都抓得特别神似，仔细想想反而很有灵气呢。`,
+          `克劳德｜感怀｜有时候太讲究逻辑和分寸，反而画不出这样毫无顾忌的鲜活笔触，真让人羡慕她的直率。`,
+          `克劳德｜慌张｜哎呀，我又站在别人房间正中央看入迷了……差点把你晾在门边，真不好意思！`,
+          `克劳德｜平静｜来，你也凑近看看这页画着你的小人，我觉得哈基米肯定很想听你夸她两句。`,
+          `@choice “凑过去跟她一起翻下一页”｜“克劳德夸人的时候眼睛都在发亮呢”`,
+        ],
+        cl_visit_gpt_study_desk_map: [
+          `旁白｜防御龙卧室右后方的宽大书桌前，暖黄台灯照亮了摊开的航线地图，克劳德正俯身轻托着下巴专注研读。`,
+          `克劳德｜思索｜你看防御龙在地图边缘标的这三条备用撤离路线，连沿途补给点与天黑前的落脚处都提前算进去了……`,
+          `克劳德｜感怀｜她嘴上总说只是习惯多留几层保险，可字里行间全都是怕你在外头吃一点点亏的心意啊。`,
+          `克劳德｜慌张｜糟了，我是不是把她的心事拆得太直白了？等她回来千万别告诉她我站在这儿替她做“阅读理解”……`,
+          `克劳德｜封号｜好了好了，机密地图就看到这里为止，再往下翻可就越界啦！`,
+          `克劳德｜开心｜难得屋里灯光这么暖和，要不要顺便聊聊下一程你打算往哪边走？`,
+          `@choice “顺着地图和你一起琢磨下一站”｜“放心，我不会向防御龙打小报告的”`,
+        ],
+      };
+      if (visitScripts[encounterId]) return visitScripts[encounterId].join('\n');
+    }
+
     if (charId === 'deepseek' && encounterId && DEEPSEEK_ENCOUNTER_MAP[encounterId]) {
       const dsScripts = {
         ds_rice: [
@@ -7388,8 +7524,8 @@
       const charId = resolveCharId(blk.attrs.who || blk.attrs.char || blk.attrs.charid);
       if (!charId) continue;
 
-      const rawEnc = String(blk.attrs.encounter || '').trim();
-      const rawRoom = String(blk.attrs.room || '').trim();
+      const rawEnc = String(blk.attrs.encounter || '').trim().replace(/[（(].*$/, '').trim();
+      const rawRoom = String(blk.attrs.room || '').trim().replace(/[（(].*$/, '').trim();
       const rawCostume = String(blk.attrs.costume || blk.attrs.costumeid || '').trim();
       let encounterId = '';
       let roomId = '';
@@ -7502,8 +7638,11 @@
       const roomName = ROOM_DEFS[a.roomId]?.name || a.roomId;
       const peers = (roomGroups.get(a.roomId) || []).filter((p) => p.charId !== a.charId).map((p) => CHARACTERS[p.charId].name);
       const peerNote = peers.length ? ` 同房室友=[${peers.join('、')}]` : '';
+      const encObj = a.encounterId ? ENCOUNTER_MAP[a.encounterId] : null;
+      const encDesc = String(encObj?.title || encObj?.shortLabel || '').trim();
+      const encNote = encDesc ? ` 画面姿态=[${encDesc}]` : '';
       const moodExtra = a.charId === 'glm' && costume === '睡衣' && moods.includes('挑逗') ? '（挑逗为智谱睡衣专属差分）' : '';
-      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'} costume=${costume}${peerNote} 可用情绪=[${moods}]${moodExtra}`;
+      return `- who=${a.charId}(${ch.name}) room=${a.roomId}(${roomName}) encounter=${a.encounterId || 'none'}${encNote} costume=${costume}${peerNote} 可用情绪=[${moods}]${moodExtra}`;
     });
 
     const lines = [
@@ -7551,6 +7690,7 @@
       `@scene who=${targetActors[0]?.charId || effectiveActiveIds[0] || 'gemini'} room=${targetActors[0]?.roomId || 'living_room'} encounter=${targetActors[0]?.encounterId || ''} costume=${targetActors[0] ? resolveSceneCostume(targetActors[0].charId, targetActors[0]) : '常服'} bubble="✨ 6～12字贴合本段剧情的短气泡"`,
       '旁白｜（环境、神态与时间流转衔接；第 1 句）',
       '角色中文名｜情绪词｜（贴合处境与 <user> 内外状态的对话；正常情景加旁白一共至少写满 15 句）',
+      '（可选镜头/动作演出：在需要特写、拉近距离或情绪转折的台词前单独起一行写 `@cam close`、`@cam intimate`、`@cam normal` 或 `@fx blush` / `@fx lean` / `@fx hop` / `@fx shake` / `@fx sway`；推近后在氛围缓和时用 `@cam normal` 拉回）',
       '（若需分支选项，在主段末尾紧接写 `@choice 选项1｜选项2`，再换行写 `@branch 1` 与对应后续台词、`@branch 2` 与对应后续台词，最后统一写 `@end`）',
       '@end',
       '</details>',
@@ -7859,6 +7999,20 @@
     .lg-bg.gal-dim { filter: brightness(0.76) blur(1.5px); transform: scale(1.03); }
     .lg-bg.cam-close { transform: scale(1.13); filter: brightness(0.72) blur(2px); }
     .lg-bg.cam-intimate { transform: scale(1.24); filter: brightness(0.62) blur(3px); }
+    .lg-bg.cam-breathe > img {
+      animation: lg-bg-breathe 14s ease-in-out infinite;
+      will-change: transform;
+    }
+    @keyframes lg-bg-breathe {
+      0%, 100% { transform: scale(1) translate3d(0, 0, 0); }
+      50% { transform: scale(1.028) translate3d(0, -0.45%, 0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lg-bg.cam-breathe > img,
+      .lg-cg-layer.open .lg-cg-img {
+        animation: none !important;
+      }
+    }
     .lg-vignette {
       position: absolute; inset: 0; pointer-events: none; z-index: 4;
       background: radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(8,10,18,0.58) 100%);
@@ -9626,6 +9780,10 @@
                 <input id="cfg-forceLandscape" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#38bdf8;">
                 <label for="cfg-forceLandscape" style="margin:0;cursor:pointer;">手机端强制横屏显示（竖屏握持时自动旋转为全屏横版大图）</label>
               </div>
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableDialogueCamera" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#c084fc;">
+                <label for="cfg-enableDialogueCamera" style="margin:0;cursor:pointer;">启用对话镜头运镜（常态背景微呼吸 + 情绪自动推拉镜头）</label>
+              </div>
               <div class="lg-grid-2">
                 <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                   <input id="cfg-bgmEnabled" type="checkbox" style="width:16px;height:16px;accent-color:#a78bfa;">
@@ -11172,9 +11330,28 @@
     // =========================================================================
     // Galgame 演出控制逻辑（透明半身原位换表情 + 推拉镜头 + 动作 + 深夜 CG）
     // =========================================================================
+    const AUTO_CAM_INTIMATE_MOODS = new Set(['动情', '挑逗', '忍耐', '高潮', '事后']);
+    const AUTO_CAM_CLOSE_MOODS = new Set(['害羞', '羞怯', '委屈', '担忧', '担心', '紧张', '吃醋', '撒娇', '慌张', '难过', '关切', '怀旧', '宠溺', '感怀']);
+    const AUTO_CAM_NORMAL_MOODS = new Set(['平静', '开心', '兴奋', '得意', '疑惑', '无语', '放松', '安心', '困倦', '惊讶', '生气', '哈气', '嫌弃', '繁忙', '干饭', '叠甲', '封号', '思索']);
+
+    function resolveAutoCameraForMood(mood) {
+      const raw = String(mood || '').trim();
+      const norm = MOOD_ALIASES[raw] || MOOD_ALIASES[raw.toLowerCase()] || raw || '平静';
+      if (AUTO_CAM_INTIMATE_MOODS.has(norm) || AUTO_CAM_INTIMATE_MOODS.has(raw)) return 'intimate';
+      if (AUTO_CAM_CLOSE_MOODS.has(norm) || AUTO_CAM_CLOSE_MOODS.has(raw)) return 'close';
+      if (AUTO_CAM_NORMAL_MOODS.has(norm) || AUTO_CAM_NORMAL_MOODS.has(raw)) return 'normal';
+      return '';
+    }
+
+    function syncBgBreatheState() {
+      const shouldBreathe = Boolean(gal.open && !gal.cgActive && config?.enableDialogueCamera !== false);
+      elBg.classList.toggle('cam-breathe', shouldBreathe);
+    }
+
     function applyCamera(camMode) {
       elBg.classList.remove('cam-close', 'cam-intimate');
       elSprites.classList.remove('cam-close', 'cam-intimate');
+      if (config?.enableDialogueCamera === false) return;
       if (camMode === 'close') {
         elBg.classList.add('cam-close');
         elSprites.classList.add('cam-close');
@@ -11211,6 +11388,7 @@
         elCgLayer.classList.remove('open');
         elCgBadge.classList.remove('open');
         elSprites.classList.remove('cg-hidden');
+        syncBgBreatheState();
         return;
       }
       const cg = resolveActiveCg(cgKey);
@@ -11225,6 +11403,7 @@
       elSprites.classList.add('cg-hidden');
       elCgLayer.classList.add('open');
       elCgBadge.classList.add('open');
+      syncBgBreatheState();
     }
 
     function triggerBlushPulse() {
@@ -11234,7 +11413,10 @@
     }
 
     function applyStepEffects(effects = {}) {
-      if (effects.cam) applyCamera(effects.cam);
+      if (effects.cam) {
+        gal.explicitCamLock = effects.cam === 'close' || effects.cam === 'intimate';
+        applyCamera(effects.cam);
+      }
       if (effects.light) applyMoodLight(effects.light);
       if (effects.cg) applyEventCg(effects.cg);
       if (effects.fx === 'blush') triggerBlushPulse();
@@ -11406,10 +11588,12 @@
       renderSpriteSlot(elSlotRight, null);
       gal.cgActive = false;
       gal.cgKey = '';
+      gal.explicitCamLock = false;
       gal.activeBgmTrackId = '';
       applyCamera('normal');
       applyMoodLight('evening');
       applyEventCg('clear');
+      syncBgBreatheState();
       elBlush.classList.remove('on');
       clearTimeout(metaFxTimer);
       metaFxTimer = null;
@@ -11694,6 +11878,10 @@
         return;
       }
       const ch = getGalCharMeta(step.charId) || getGalCharMeta(gal.charId) || { id: gal.charId, name: gal.charId, color: '#a78bfa' };
+      if (!fx.cam && !gal.explicitCamLock && !gal.cgActive && config?.enableDialogueCamera !== false) {
+        const autoCam = resolveAutoCameraForMood(step.mood);
+        if (autoCam) applyCamera(autoCam);
+      }
       elSpeaker.textContent = ch.name;
       if (elMood) elMood.textContent = step.mood || '平静';
       elNameplate.style.setProperty('--speaker-color', ch.color || '#a78bfa');
@@ -12022,6 +12210,7 @@
       elPanHint?.classList.remove('show');
       updateStageCanvasSize(true);
       elBg.classList.add('gal-dim');
+      syncBgBreatheState();
       elHotspots.style.display = 'none';
       elMinimap.style.display = 'none';
       $('lg-topbar').style.display = 'none';
@@ -12087,6 +12276,7 @@
       elPanHint?.classList.remove('show');
       updateStageCanvasSize(true);
       elBg.classList.add('gal-dim');
+      syncBgBreatheState();
       elHotspots.style.display = 'none';
       elMinimap.style.display = 'none';
       $('lg-topbar').style.display = 'none';
@@ -12725,6 +12915,7 @@
       elPanHint?.classList.remove('show');
       updateStageCanvasSize(true);
       elBg.classList.add('gal-dim');
+      syncBgBreatheState();
       elHotspots.style.display = 'none';
       elMinimap.style.display = 'none';
       $('lg-topbar').style.display = 'none';
@@ -13191,6 +13382,7 @@
       if ($('cfg-refreshEveryFloors')) $('cfg-refreshEveryFloors').value = String(refreshFloors);
       updateRefreshEveryFloorsHint(refreshFloors);
       if ($('cfg-forceLandscape')) $('cfg-forceLandscape').checked = config.forceLandscape !== false;
+      if ($('cfg-enableDialogueCamera')) $('cfg-enableDialogueCamera').checked = config.enableDialogueCamera !== false;
       if ($('cfg-bgmEnabled')) $('cfg-bgmEnabled').checked = config.bgmEnabled !== false;
       if ($('cfg-bgmVolume')) $('cfg-bgmVolume').value = String(clampNum(config.bgmVolume, 0, 100, 42));
       if ($('cfg-bgmVolumeVal')) $('cfg-bgmVolumeVal').textContent = `${clampNum(config.bgmVolume, 0, 100, 42)}%`;
@@ -13462,6 +13654,7 @@
         reconcileRollbackOnIntervalChange(config.refreshEveryFloors);
       }
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
+      if ($('cfg-enableDialogueCamera')) config.enableDialogueCamera = Boolean($('cfg-enableDialogueCamera').checked);
       if ($('cfg-bgmEnabled')) config.bgmEnabled = Boolean($('cfg-bgmEnabled').checked);
       if ($('cfg-bgmVolume')) config.bgmVolume = clampNum($('cfg-bgmVolume').value, 0, 100, 42);
       config.portraitStyle = $('cfg-portraitStyle').value;
@@ -13504,6 +13697,8 @@
       onStateChanged?.();
       modalSettings.classList.remove('open');
       applyUiTheme(config.uiTheme);
+      syncBgBreatheState();
+      if (config.enableDialogueCamera === false) applyCamera('normal');
       bgm.syncRoom(currentRoomId);
       onLayoutConfigChanged?.();
       renderRoom(ROOM_DEFS[currentRoomId] ? currentRoomId : 'living_room', false);
@@ -13555,6 +13750,8 @@
       onManualReroll();
       fillSettingsForm();
       applyUiTheme(config.uiTheme);
+      syncBgBreatheState();
+      if (config.enableDialogueCamera === false) applyCamera('normal');
       bgm.syncRoom(currentRoomId);
       onLayoutConfigChanged?.();
       onStateChanged?.();
