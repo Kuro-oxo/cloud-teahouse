@@ -4542,6 +4542,8 @@
     } catch {}
   }
 
+  let contentRegistryVersion = 0;
+
   function commitRegistryAndState({ sfwPack, dlcPack, sfwSource, dlcSource, sfwSourceUrl, dlcSourceUrl, sfwChannelUsed, dlcChannelUsed, sfwRequestedRevision, dlcRequestedRevision, sfwRevisions, dlcRevisions, manifestSfwRaw, manifestDlcRaw } = {}) {
     if (manifestSfwRaw !== undefined) runtimeManifestState.sfwRaw = manifestSfwRaw;
     if (manifestDlcRaw !== undefined) runtimeManifestState.dlcRaw = manifestDlcRaw;
@@ -4583,6 +4585,9 @@
 
     runtimeContentState.pendingSfwRevision = '';
     runtimeContentState.pendingDlcRevision = '';
+    if (sfwPack !== undefined || dlcPack !== undefined) {
+      contentRegistryVersion += 1;
+    }
     return activeRegistry;
   }
 
@@ -6069,6 +6074,30 @@
     return { aiCount: 0, latestAiId: -1 };
   }
 
+  function readAiMessage(msgId) {
+    if (msgId < 0) return null;
+    const chat = getSTContext()?.chat;
+    if (Array.isArray(chat)) {
+      const m = chat[msgId];
+      return m && !m.is_user && !m.is_system && typeof m.mes === 'string'
+        ? { id: msgId, text: m.mes, swipeId: m.swipe_id ?? 0 } : null;
+    }
+    const getChatMessages = getHelper('getChatMessages');
+    if (getChatMessages) {
+      try {
+        const m = getChatMessages(msgId, { include_swipes: true })?.[0];
+        const swipeId = m?.swipe_id ?? 0;
+        const text = m?.swipes?.[swipeId];
+        if (m?.role === 'assistant' && typeof text === 'string') return { id: msgId, text, swipeId };
+      } catch {}
+    }
+    return null;
+  }
+
+  function readLatestSwipeId(msgId) {
+    return readAiMessage(msgId)?.swipeId ?? 0;
+  }
+
   function getRefreshFloorStatus(st = ensureChatTheaterState(), fallbackLatestAi = null) {
     const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
     const { aiCount, latestAiId } = getChatAiTurnStats(fallbackLatestAi);
@@ -6076,8 +6105,11 @@
     const lastRefreshMsgId = Number.isFinite(st?.lastRefreshMsgId) ? st.lastRefreshMsgId : -1;
     const hasRefreshBaseline = lastRefreshAiCount > 0 && aiCount >= lastRefreshAiCount && (lastRefreshMsgId < 0 || latestAiId >= lastRefreshMsgId);
     const floorsSinceRefresh = hasRefreshBaseline ? aiCount - lastRefreshAiCount : 0;
-    const floorsUntilNext = interval <= 1 ? 0 : st?.rollbackNextAiCount
+    const unanchoredBrokenCarry = Boolean(lastRefreshAiCount <= 0 && st?.sceneCarryFloorNumber > 0 && Object.keys(st?.scenes || {}).length);
+    const rollbackPending = Number.isInteger(st?.rollbackNextAiCount) && st.rollbackNextAiCount > 0;
+    const floorsUntilNext = interval <= 1 ? 0 : rollbackPending
       ? Math.max(1, st.rollbackNextAiCount - aiCount)
+      : unanchoredBrokenCarry ? 1
       : hasRefreshBaseline ? Math.max(1, interval - floorsSinceRefresh) : 0;
     return {
       interval,
@@ -6187,6 +6219,7 @@
   function createEmptyTheaterState(chatKey) {
     return {
       chatKey: chatKey || getCurrentChatKey(),
+      stateVersion: 2,
       lastFloorKey: '',
       lastPlacementSeed: '',
       usedExpectedTarget: false,
@@ -6194,6 +6227,11 @@
       lastRefreshAiCount: 0,
       lastRefreshMsgId: -1,
       lastRefreshSwipeId: -1,
+      lastCarryFloorKey: '',
+      sceneSourceFloorNumber: 0,
+      sceneCarryFloorNumber: 0,
+      sceneCarryMsgId: -1,
+      sceneCarryAiCount: 0,
       refreshCheckpoints: [], // 旧刷新基准，与玩家可见的「往期」记录分开
       rollbackNextAiCount: 0, // 无可恢复快照时，仅保留刷新节奏，不复用已删除的剧场
       rollbackThroughAiCount: 0,
@@ -6217,9 +6255,13 @@
   }
 
   function archiveCurrentRefresh(st) {
-    const { lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, lastFloorKey, lastPlacementSeed, usedExpectedTarget, scenes, metaScene } = st;
+    const {
+      lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, sceneSourceFloorNumber, sceneCarryFloorNumber,
+      lastFloorKey, lastPlacementSeed, usedExpectedTarget, scenes, metaScene,
+    } = st;
     const checkpoint = {
-      lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, lastFloorKey, lastPlacementSeed, usedExpectedTarget,
+      lastRefreshAiCount, lastRefreshMsgId, lastRefreshSwipeId, sceneSourceFloorNumber, sceneCarryFloorNumber,
+      lastFloorKey, lastPlacementSeed, usedExpectedTarget,
       scenes: Object.fromEntries(Object.entries(scenes || {}).map(([charId, scene]) => [charId, { ...scene }])),
       metaScene: metaScene ? { ...metaScene } : null,
     };
@@ -6249,10 +6291,10 @@
     return out;
   }
 
-  function recordFloorHistoryEntry(st, { msgId = -1, floorNumber = 0, floorKey = '', swipeId = 0, rawText = '', parsed = null } = {}) {
+  function recordFloorHistoryEntry(st, { msgId = -1, floorNumber = 0, floorKey = '', swipeId = 0, rawText = '', parsed = null, replaceSameKey = false } = {}) {
     if (!st || !parsed || !parsed.found) return false;
     const existingHead = Array.isArray(st.floorHistory) ? st.floorHistory[0] : null;
-    if (existingHead && floorKey && existingHead.floorKey === String(floorKey)) return false;
+    if (!replaceSameKey && existingHead && floorKey && existingHead.floorKey === String(floorKey)) return false;
     const validScenes = (parsed.scenes || []).filter((sc) => sc && Array.isArray(sc.steps) && sc.steps.length);
     const validMeta = parsed.metaScene && Array.isArray(parsed.metaScene.steps) && parsed.metaScene.steps.length ? parsed.metaScene : null;
     if (!validScenes.length && !validMeta) return false;
@@ -6299,25 +6341,110 @@
     return true;
   }
 
+  function removeFloorHistoryByMsgId(st, msgId) {
+    if (!st || !Array.isArray(st.floorHistory) || !st.floorHistory.length || !Number.isFinite(msgId) || msgId < 0) return false;
+    const next = st.floorHistory.filter((entry) => entry && entry.msgId !== msgId);
+    if (next.length === st.floorHistory.length) return false;
+    st.floorHistory = next;
+    return true;
+  }
+
+  function reconcileFloorHistoryWithChat(st, { deleted = false, latestAiId = -1 } = {}) {
+    if (!st || !Array.isArray(st.floorHistory) || !st.floorHistory.length) return false;
+    const chat = getSTContext()?.chat;
+    const hasChatArray = Array.isArray(chat);
+    if (!hasChatArray && !deleted && latestAiId < 0) return false;
+    let changed = false;
+    const next = [];
+    const usedMsgIds = new Set();
+    for (const entry of st.floorHistory) {
+      if (!entry) {
+        changed = true;
+        continue;
+      }
+      if (!Number.isFinite(entry.msgId) || entry.msgId < 0) {
+        next.push(entry);
+        continue;
+      }
+      if (!hasChatArray) {
+        if (entry.msgId > latestAiId) {
+          changed = true;
+        } else {
+          next.push(entry);
+        }
+        continue;
+      }
+      const keyMatch = String(entry.floorKey || '').match(/^floor-\d+-(\d+)-(.+)$/);
+      const curMsg = entry.msgId <= latestAiId ? readAiMessage(entry.msgId) : null;
+      if (curMsg && !usedMsgIds.has(curMsg.id) && (!keyMatch || (curMsg.swipeId === Number(keyMatch[1]) && String(hashSeed(curMsg.text)) === keyMatch[2]))) {
+        usedMsgIds.add(curMsg.id);
+        if (entry.floorNumber !== curMsg.id + 1) {
+          next.push({ ...entry, floorNumber: curMsg.id + 1 });
+          changed = true;
+        } else {
+          next.push(entry);
+        }
+        continue;
+      }
+      let relocated = null;
+      if (keyMatch) {
+        const expectedSwipe = Number(keyMatch[1]);
+        const expectedHash = keyMatch[2];
+        for (let i = 0; i <= latestAiId && i < chat.length; i++) {
+          if (usedMsgIds.has(i)) continue;
+          const cand = readAiMessage(i);
+          if (cand && cand.swipeId === expectedSwipe && String(hashSeed(cand.text)) === expectedHash) {
+            relocated = cand;
+            break;
+          }
+        }
+      }
+      if (relocated) {
+        usedMsgIds.add(relocated.id);
+        next.push({
+          ...entry,
+          msgId: relocated.id,
+          floorNumber: relocated.id + 1,
+          floorKey: `floor-${relocated.id}-${relocated.swipeId}-${hashSeed(relocated.text)}`,
+        });
+      }
+      changed = true;
+    }
+    if (!changed) return false;
+    next.sort((a, b) => {
+      if (a.msgId >= 0 && b.msgId >= 0 && a.msgId !== b.msgId) return b.msgId - a.msgId;
+      return (b.savedAt || 0) - (a.savedAt || 0);
+    });
+    st.floorHistory = next.slice(0, 5);
+    return true;
+  }
+
   function loadTheaterState(chatKey = getCurrentChatKey()) {
     const key = `${THEATER_STATE_PREFIX}${chatKey}`;
     try {
       const raw = HOST_WIN.localStorage.getItem(key);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const activeInterval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
         return {
           ...createEmptyTheaterState(chatKey),
           ...parsed,
           chatKey,
+          stateVersion: Number.isInteger(parsed?.stateVersion) ? parsed.stateVersion : 1,
           lastPlacementSeed: typeof parsed?.lastPlacementSeed === 'string' ? parsed.lastPlacementSeed : '',
           usedExpectedTarget: Boolean(parsed?.usedExpectedTarget),
           pendingTailTarget: parsed?.pendingTailTarget && typeof parsed.pendingTailTarget === 'object' && parsed.pendingTailTarget.placements ? parsed.pendingTailTarget : null,
           lastRefreshAiCount: Number.isFinite(parsed?.lastRefreshAiCount) ? Math.max(0, Math.round(parsed.lastRefreshAiCount)) : 0,
           lastRefreshMsgId: Number.isFinite(parsed?.lastRefreshMsgId) ? Math.round(parsed.lastRefreshMsgId) : -1,
           lastRefreshSwipeId: Number.isFinite(parsed?.lastRefreshSwipeId) ? Math.round(parsed.lastRefreshSwipeId) : -1,
+          lastCarryFloorKey: typeof parsed?.lastCarryFloorKey === 'string' ? parsed.lastCarryFloorKey : '',
+          sceneSourceFloorNumber: Number.isInteger(parsed?.sceneSourceFloorNumber) ? Math.max(0, parsed.sceneSourceFloorNumber) : 0,
+          sceneCarryFloorNumber: Number.isInteger(parsed?.sceneCarryFloorNumber) ? Math.max(0, parsed.sceneCarryFloorNumber) : 0,
+          sceneCarryMsgId: Number.isInteger(parsed?.sceneCarryMsgId) ? Math.max(-1, parsed.sceneCarryMsgId) : -1,
+          sceneCarryAiCount: Number.isInteger(parsed?.sceneCarryAiCount) ? Math.max(0, parsed.sceneCarryAiCount) : 0,
           refreshCheckpoints: sanitizeRefreshCheckpoints(parsed?.refreshCheckpoints),
-          rollbackNextAiCount: Number.isInteger(parsed?.rollbackNextAiCount) ? Math.max(0, parsed.rollbackNextAiCount) : 0,
-          rollbackThroughAiCount: Number.isInteger(parsed?.rollbackThroughAiCount) ? Math.max(0, parsed.rollbackThroughAiCount) : 0,
+          rollbackNextAiCount: activeInterval <= 1 ? 0 : (Number.isInteger(parsed?.rollbackNextAiCount) ? Math.max(0, parsed.rollbackNextAiCount) : 0),
+          rollbackThroughAiCount: activeInterval <= 1 ? 0 : (Number.isInteger(parsed?.rollbackThroughAiCount) ? Math.max(0, parsed.rollbackThroughAiCount) : 0),
           historyBackfilled: Boolean(parsed?.historyBackfilled),
           floorHistory: sanitizeFloorHistoryList(parsed?.floorHistory),
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
@@ -10110,7 +10237,7 @@
   // =========================================================================
   // 7. 核心 UI 挂载器（公寓探索 + Galgame 演出）
   // =========================================================================
-  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged, onLayoutConfigChanged }) {
+  function mountLoungeUI(doc, { onClose, getRoundInfo, onManualReroll, onStateChanged, onLayoutConfigChanged, onRefreshReconcile }) {
     doc.documentElement.lang = 'zh-CN';
     doc.head.innerHTML = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端茶话会 · 公寓互动</title><style>${IFRAME_CSS}\n      .lg-app [hidden] { display: none !important; }\n      .lg-bg { pointer-events: none; }\n      .lg-bg > img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }\n    </style><style id="lg-custom-user-css"></style>`;
 
@@ -10247,7 +10374,7 @@
               </div>
               <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>全年龄主素材库基址（cloud-teahouse）</label>
-                <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/">
+                <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/preview-kimi/">
               </div>
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                 <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#ec4899;">
@@ -10255,7 +10382,7 @@
               </div>
               <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>NSFW 扩展素材库基址（cloud-teahouse-dlc）</label>
-                <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/">
+                <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/preview-kimi/">
               </div>
               <div class="lg-manifest-box">
                 <span id="cfg-manifest-info">清单状态：主库 114 项｜DLC 未开启</span>
@@ -11581,6 +11708,18 @@
         const hasCache = Object.keys(st.scenes || {}).some((cid) => activeInfo.activeSet.has(cid));
         const deferredCount = Object.values(st.deferredRest || {}).filter((item) => item && activeInfo.activeSet.has(item.charId)).length;
         const floorStatus = !IS_PREVIEW ? getRefreshFloorStatus(st) : null;
+        const legacyRefMsg = !IS_PREVIEW && hasCache && !(Number.isInteger(st.sceneSourceFloorNumber) && st.sceneSourceFloorNumber > 0) && st.lastRefreshMsgId >= 0
+          ? readAiMessage(st.lastRefreshMsgId)
+          : null;
+        const legacyRefParsed = legacyRefMsg ? parseTailTheaterBlock(legacyRefMsg.text) : null;
+        const legacyRefMissingTail = Boolean(legacyRefParsed && !legacyRefParsed.scenes.length && !legacyRefParsed.metaScene);
+        const sourceFloorNum = Number.isInteger(st.sceneSourceFloorNumber) && st.sceneSourceFloorNumber > 0
+          ? st.sceneSourceFloorNumber
+          : (!legacyRefMissingTail && Number.isInteger(st.lastRefreshMsgId) && st.lastRefreshMsgId >= 0 ? st.lastRefreshMsgId + 1 : 0);
+        const carryFloorNum = Number.isInteger(st.sceneCarryFloorNumber) && st.sceneCarryFloorNumber > 0
+          ? st.sceneCarryFloorNumber
+          : (legacyRefMissingTail && Number.isInteger(st.lastRefreshMsgId) && st.lastRefreshMsgId >= 0 ? st.lastRefreshMsgId + 1 : 0);
+        const isBrokenCarry = !IS_PREVIEW && hasCache && carryFloorNum > 0 && carryFloorNum !== sourceFloorNum;
         const refreshNote = floorStatus && floorStatus.interval > 1
           ? (floorStatus.floorsUntilNext > 0
             ? (floorStatus.floorsUntilNext <= 1 ? `每${floorStatus.interval}楼刷新 · 下楼即刷` : `每${floorStatus.interval}楼刷新 · 剩${floorStatus.floorsUntilNext}楼`)
@@ -11589,13 +11728,25 @@
         const allLockedNote = deferredCount >= actors.length && actors.length > 0 ? ' · 全员锁定中（点开读完或取消锁定后换位）' : '';
         if (hasCache || deferredCount > 0) {
           elTensionPill.className = 'lg-tension-pill show has-cache';
-          elTensionPill.textContent = `✦ 主回复小剧场已缓存${deferredCount > 0 ? ` · 📌 留待休息 ${deferredCount} 段` : ''}${allLockedNote}${refreshNote ? ` · ↻ ${refreshNote}` : ''}`;
+          const cacheLabel = isBrokenCarry
+            ? (sourceFloorNum > 0
+              ? `⚠ 第${carryFloorNum}楼未见有效剧场（沿用第${sourceFloorNum}楼缓存）`
+              : `⚠ 第${carryFloorNum}楼未见有效剧场（沿用更早缓存）`)
+            : hasCache
+              ? (sourceFloorNum > 0 && !IS_PREVIEW ? `✦ 第${sourceFloorNum}楼小剧场已缓存` : '✦ 主回复小剧场已缓存')
+              : '✦ 主回复小剧场已缓存';
+          elTensionPill.textContent = `${cacheLabel}${deferredCount > 0 ? ` · 📌 留待休息 ${deferredCount} 段` : ''}${allLockedNote}${refreshNote ? ` · ↻ ${refreshNote}` : ''}`;
+          elTensionPill.title = isBrokenCarry
+            ? `第${carryFloorNum}楼回复未附带有效小剧场尾块，当前暂沿用${sourceFloorNum > 0 ? `第${sourceFloorNum}楼` : '更早'}缓存，未重置刷新计数；下一条有效回复将立即接管。`
+            : '';
         } else if (refreshNote) {
           elTensionPill.className = 'lg-tension-pill show has-cache';
           elTensionPill.textContent = `↻ ${refreshNote}`;
+          elTensionPill.title = '';
         } else {
           elTensionPill.className = 'lg-tension-pill';
           elTensionPill.textContent = '';
+          elTensionPill.title = '';
         }
 
         // 渲染场景热点：出口箭头 + 本房间的小人
@@ -14336,7 +14487,8 @@
       if ($('cfg-refreshEveryFloors')) {
         config.refreshEveryFloors = sanitizeRefreshEveryFloors($('cfg-refreshEveryFloors').value);
       }
-      if (config.refreshEveryFloors !== prevRefreshEveryFloors) {
+      const refreshIntervalChanged = config.refreshEveryFloors !== prevRefreshEveryFloors;
+      if (refreshIntervalChanged || config.refreshEveryFloors <= 1) {
         reconcileRollbackOnIntervalChange(config.refreshEveryFloors);
       }
       if ($('cfg-forceLandscape')) config.forceLandscape = Boolean($('cfg-forceLandscape').checked);
@@ -14368,7 +14520,10 @@
         Promise.all([
           refreshRuntimeManifests(false),
           refreshContentPacks({ force: sourceChanged, targetSfwRevision: config.contentRevision, targetDlcRevision: config.dlcContentRevision }),
-        ]).then(() => {
+        ]).then(([, contentRes]) => {
+          if (contentRes?.applied) {
+            onRefreshReconcile?.({ contentUpdated: true });
+          }
           updateManifestStatusUI();
           onStateChanged?.();
           if (!gal.open) {
@@ -14381,6 +14536,9 @@
         updateManifestStatusUI();
       }
       onStateChanged?.();
+      if (refreshIntervalChanged || config.refreshEveryFloors <= 1) {
+        onRefreshReconcile?.();
+      }
       modalSettings.classList.remove('open');
       applyUiTheme(config.uiTheme);
       syncBgBreatheState();
@@ -14432,6 +14590,7 @@
       HOST_WIN.localStorage.removeItem(STORAGE_KEY);
       config = loadConfig();
       reconcileRollbackOnIntervalChange(config.refreshEveryFloors);
+      onRefreshReconcile?.();
       invalidateInflightContentRefreshes();
       onManualReroll();
       fillSettingsForm();
@@ -14980,10 +15139,11 @@
   function getTailGenerationTurn(opts = {}) {
     const { aiCount, latestAiId } = getChatAiTurnStats();
     const genType = String(opts?.generationType || '').toLowerCase();
-    // 锁定版宿主在 GENERATION_AFTER_COMMANDS 后才删除被重新生成的回复。
-    // 也兼容先删掉回复、聊天末尾已经是用户发言的宿主。
-    const isSwipe = genType === 'swipe' || (genType === 'regenerate' && latestAiId >= 0 && readRecentMessages(1)[0]?.id === latestAiId);
-    return { genType, isSwipe, latestAiId, targetAiCount: isSwipe ? aiCount : aiCount + 1 };
+    // 锁定版宿主在 GENERATION_AFTER_COMMANDS 后才删除被重新生成的回复；
+    // 「续写(continue)」与 swipe 一样作用于当前最后一条 AI 回复，不新增 AI 楼层计数。
+    const isSameTurn = genType === 'swipe' || genType === 'continue'
+      || (genType === 'regenerate' && latestAiId >= 0 && readRecentMessages(1)[0]?.id === latestAiId);
+    return { genType, isSwipe: isSameTurn, latestAiId, targetAiCount: isSameTurn ? aiCount : aiCount + 1 };
   }
 
   function getOrBuildNextTailTarget(opts = {}) {
@@ -15022,9 +15182,16 @@
 
   function reconcileRollbackOnIntervalChange(nextInterval) {
     const st = ensureChatTheaterState();
-    if (!st.rollbackNextAiCount) return;
     const interval = sanitizeRefreshEveryFloors(nextInterval);
-    if (st.lastRefreshAiCount > 0 || interval <= 1) {
+    if (interval <= 1) {
+      if (!st.rollbackNextAiCount && !st.rollbackThroughAiCount) return;
+      st.rollbackNextAiCount = 0;
+      st.rollbackThroughAiCount = 0;
+      saveTheaterState();
+      return;
+    }
+    if (!st.rollbackNextAiCount) return;
+    if (st.lastRefreshAiCount > 0) {
       st.rollbackNextAiCount = 0;
     } else {
       const { aiCount } = getChatAiTurnStats();
@@ -15035,11 +15202,14 @@
 
   function shouldRefreshTheater(st, targetAiCount, { sameFloor = false, replacement = false } = {}) {
     const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
-    if (replacement && sameFloor) return true;
-    if (targetAiCount <= st.rollbackThroughAiCount) return false;
+    if (replacement && (sameFloor || interval <= 1)) return true;
     if (interval <= 1) return true;
+    if (targetAiCount <= st.rollbackThroughAiCount) return false;
     if (st.rollbackNextAiCount) return targetAiCount >= st.rollbackNextAiCount;
     if (!st.lastFloorKey || st.lastRefreshAiCount <= 0) return true;
+    if (st.sceneCarryFloorNumber > 0 && st.sceneCarryAiCount > 0 && targetAiCount > st.sceneCarryAiCount && st.lastRefreshAiCount >= st.sceneCarryAiCount) {
+      return true;
+    }
     return targetAiCount - st.lastRefreshAiCount >= interval;
   }
 
@@ -15558,6 +15728,9 @@
           fitFrame();
           applyFabPosition(config.fabPos);
         },
+        onRefreshReconcile: (reconcileOpts) => {
+          checkLatestGeneration(reconcileOpts);
+        },
       });
     }
     visible = true;
@@ -15578,7 +15751,8 @@
     frame.style.setProperty('pointer-events', 'auto', 'important');
     frame.removeAttribute('aria-hidden');
     if (flushPendingContentUpdate()) {
-      rerollRound(currentRound.seed, { preserveDeferred: true });
+      checkLatestGeneration({ contentUpdated: true });
+      reconcileRoundForActiveChars();
       updateFabBadge();
       syncTailPromptInjection();
     }
@@ -15590,6 +15764,7 @@
     uiApi?.refresh();
     refreshContentPacks({ force: false }).then((res) => {
       if (res?.applied) {
+        checkLatestGeneration({ contentUpdated: true });
         reconcileRoundForActiveChars();
         updateFabBadge();
         syncTailPromptInjection();
@@ -15611,28 +15786,193 @@
   HOST_WIN.addEventListener('orientationchange', handleHostViewportChange);
   HOST_WIN.visualViewport?.addEventListener?.('resize', handleHostViewportChange);
 
-  function readAiMessage(msgId) {
-    if (msgId < 0) return null;
-    const chat = getSTContext()?.chat;
-    if (Array.isArray(chat)) {
-      const m = chat[msgId];
-      return m && !m.is_user && !m.is_system && typeof m.mes === 'string'
-        ? { id: msgId, text: m.mes, swipeId: m.swipe_id ?? 0 } : null;
-    }
-    const getChatMessages = getHelper('getChatMessages');
-    if (getChatMessages) {
-      try {
-        const m = getChatMessages(msgId, { include_swipes: true })?.[0];
-        const swipeId = m?.swipe_id ?? 0;
-        const text = m?.swipes?.[swipeId];
-        if (m?.role === 'assistant' && typeof text === 'string') return { id: msgId, text, swipeId };
-      } catch {}
-    }
-    return null;
+  function clearCarryState(st) {
+    st.lastCarryFloorKey = '';
+    st.sceneCarryFloorNumber = 0;
+    st.sceneCarryMsgId = -1;
+    st.sceneCarryAiCount = 0;
   }
 
-  function readLatestSwipeId(msgId) {
-    return readAiMessage(msgId)?.swipeId ?? 0;
+  function hasValidParsedTail(msgObj) {
+    if (!msgObj || typeof msgObj.text !== 'string') return false;
+    const p = parseTailTheaterBlock(msgObj.text);
+    return Boolean(p.scenes.length > 0 || p.metaScene);
+  }
+
+  function normalizeSceneList(rawScenes) {
+    if (Array.isArray(rawScenes)) return rawScenes.filter((s) => s && s.charId && Array.isArray(s.steps) && s.steps.length);
+    return Object.values(rawScenes || {}).filter((s) => s && s.charId && Array.isArray(s.steps) && s.steps.length);
+  }
+
+  function scenesEqualExact(cachedScenesObj, cachedMeta, candScenesRaw, candMeta) {
+    const cachedList = normalizeSceneList(cachedScenesObj);
+    const candList = normalizeSceneList(candScenesRaw);
+    if (cachedList.length !== candList.length) return false;
+    const candByChar = new Map(candList.map((sc) => [sc.charId, sc]));
+    for (const sc of cachedList) {
+      const cand = candByChar.get(sc.charId);
+      if (!cand) return false;
+      if (sc.roomId && cand.roomId && String(sc.roomId) !== String(cand.roomId)) return false;
+      if ((sc.encounterId || '') !== (cand.encounterId || '')) return false;
+      if (sc.costume && cand.costume && String(sc.costume) !== String(cand.costume)) return false;
+      if (sc.steps.length !== cand.steps.length) return false;
+      for (let i = 0; i < sc.steps.length; i++) {
+        const a = sc.steps[i];
+        const b = cand.steps[i];
+        if (!a || !b) return false;
+        if (String(a.charId || '') !== String(b.charId || '')) return false;
+        if (String(a.mood || '') !== String(b.mood || '')) return false;
+        if (String(a.text || '').trim() !== String(b.text || '').trim()) return false;
+      }
+    }
+    if (cachedMeta) {
+      if (!candMeta || !Array.isArray(candMeta.steps) || cachedMeta.steps.length !== candMeta.steps.length) return false;
+      for (let i = 0; i < cachedMeta.steps.length; i++) {
+        const a = cachedMeta.steps[i];
+        const b = candMeta.steps[i];
+        if (!a || !b || String(a.mood || '') !== String(b.mood || '') || String(a.text || '').trim() !== String(b.text || '').trim()) {
+          return false;
+        }
+      }
+    } else if (candMeta && Array.isArray(candMeta.steps) && candMeta.steps.length) {
+      return false;
+    }
+    return cachedList.length > 0 || Boolean(cachedMeta);
+  }
+
+  function findChatAiTurnIndex(targetMsgId) {
+    if (targetMsgId < 0) return 0;
+    const chat = getSTContext()?.chat;
+    if (Array.isArray(chat)) {
+      let count = 0;
+      for (let i = 0; i <= targetMsgId && i < chat.length; i++) {
+        const m = chat[i];
+        if (!m || m.is_system || typeof m.mes !== 'string') continue;
+        if (!m.is_user) count += 1;
+      }
+      return count;
+    }
+    return 0;
+  }
+
+  function syncStaleScenesFloorKey(st, fk) {
+    for (const sc of Object.values(st?.scenes || {})) {
+      if (sc && typeof sc === 'object') sc.floorKey = fk;
+    }
+    if (st?.metaScene && typeof st.metaScene === 'object') {
+      st.metaScene.floorKey = fk;
+    }
+  }
+
+  function reconcileLegacyCarriedBaseline(st) {
+    if (!st || (Number.isInteger(st.stateVersion) && st.stateVersion >= 2)) return false;
+    const markMigrated = () => { st.stateVersion = 2; };
+    if (config?.enableTailPrompt === false || st.sceneSourceFloorNumber > 0 || st.lastRefreshMsgId < 0) {
+      markMigrated();
+      saveTheaterState();
+      return false;
+    }
+    const hasCachedContent = Boolean(Object.keys(st.scenes || {}).length || st.metaScene);
+    const refMsg = readAiMessage(st.lastRefreshMsgId);
+    if (!refMsg) {
+      markMigrated();
+      saveTheaterState();
+      return false;
+    }
+    const refParsed = parseTailTheaterBlock(refMsg.text);
+    if (refParsed.scenes.length > 0 || refParsed.metaScene) {
+      st.sceneSourceFloorNumber = refMsg.id + 1;
+      clearCarryState(st);
+      markMigrated();
+      saveTheaterState();
+      return true;
+    }
+    if (!hasCachedContent) {
+      st.lastCarryFloorKey = `floor-${refMsg.id}-${refMsg.swipeId}-${hashSeed(refMsg.text)}`;
+      st.sceneCarryFloorNumber = refMsg.id + 1;
+      st.sceneCarryMsgId = refMsg.id;
+      st.sceneCarryAiCount = Number.isFinite(st.lastRefreshAiCount) && st.lastRefreshAiCount > 0
+        ? st.lastRefreshAiCount
+        : Math.max(1, findChatAiTurnIndex(refMsg.id));
+      st.lastFloorKey = '';
+      st.lastRefreshAiCount = 0;
+      st.lastRefreshMsgId = -1;
+      st.lastRefreshSwipeId = -1;
+      st.sceneSourceFloorNumber = 0;
+      st.rollbackNextAiCount = 0;
+      if (st.rollbackThroughAiCount >= st.sceneCarryAiCount) {
+        st.rollbackThroughAiCount = Math.max(0, st.sceneCarryAiCount - 1);
+      }
+      markMigrated();
+      saveTheaterState();
+      return true;
+    }
+
+    const checkpoints = sanitizeRefreshCheckpoints(st.refreshCheckpoints);
+    const matchingCheckpoints = checkpoints.filter((cp) => {
+      if (cp.lastRefreshMsgId >= refMsg.id) return false;
+      const cm = readAiMessage(cp.lastRefreshMsgId);
+      if (!cm || cp.lastFloorKey !== `floor-${cm.id}-${cm.swipeId}-${hashSeed(cm.text)}`) return false;
+      if (!hasValidParsedTail(cm)) return false;
+      return scenesEqualExact(st.scenes, st.metaScene, cp.scenes, cp.metaScene);
+    });
+
+    st.lastCarryFloorKey = `floor-${refMsg.id}-${refMsg.swipeId}-${hashSeed(refMsg.text)}`;
+    st.sceneCarryFloorNumber = refMsg.id + 1;
+    st.sceneCarryMsgId = refMsg.id;
+    st.sceneCarryAiCount = Number.isFinite(st.lastRefreshAiCount) && st.lastRefreshAiCount > 0
+      ? st.lastRefreshAiCount
+      : Math.max(1, findChatAiTurnIndex(refMsg.id));
+    const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+
+    if (matchingCheckpoints.length === 1) {
+      const matchedCp = matchingCheckpoints[0];
+      const cpIdx = checkpoints.indexOf(matchedCp);
+      st.lastFloorKey = matchedCp.lastFloorKey;
+      st.lastPlacementSeed = matchedCp.lastPlacementSeed || '';
+      st.usedExpectedTarget = Boolean(matchedCp.usedExpectedTarget);
+      st.lastRefreshAiCount = matchedCp.lastRefreshAiCount;
+      st.lastRefreshMsgId = matchedCp.lastRefreshMsgId;
+      st.lastRefreshSwipeId = matchedCp.lastRefreshSwipeId;
+      st.sceneSourceFloorNumber = matchedCp.lastRefreshMsgId + 1;
+      st.refreshCheckpoints = cpIdx >= 0 ? checkpoints.slice(cpIdx + 1) : [];
+      if (st.sceneCarryAiCount >= matchedCp.lastRefreshAiCount + interval) {
+        st.rollbackNextAiCount = 0;
+        if (st.rollbackThroughAiCount >= st.sceneCarryAiCount) {
+          st.rollbackThroughAiCount = Math.max(0, matchedCp.lastRefreshAiCount + interval - 1);
+        }
+      }
+      syncStaleScenesFloorKey(st, st.lastFloorKey);
+      markMigrated();
+      saveTheaterState();
+      return true;
+    }
+
+    // 无可信检查点时：仅当整段前文中存在唯一全量匹配的源消息才标出具体源楼层，且绝不伪造/改写刷新基线。
+    const exactChatMatches = [];
+    for (let id = refMsg.id - 1; id >= 0; id--) {
+      const m = readAiMessage(id);
+      if (!m) continue;
+      const p = parseTailTheaterBlock(m.text);
+      if (!p.scenes.length && !p.metaScene) continue;
+      if (scenesEqualExact(st.scenes, st.metaScene, p.scenes, p.metaScene)) {
+        exactChatMatches.push(m);
+        if (exactChatMatches.length > 1) break;
+      }
+    }
+
+    st.sceneSourceFloorNumber = exactChatMatches.length === 1 ? exactChatMatches[0].id + 1 : 0;
+    st.lastFloorKey = '';
+    st.lastRefreshAiCount = 0;
+    st.lastRefreshMsgId = -1;
+    st.lastRefreshSwipeId = -1;
+    st.rollbackNextAiCount = 0;
+    if (st.rollbackThroughAiCount >= st.sceneCarryAiCount) {
+      st.rollbackThroughAiCount = Math.max(0, st.sceneCarryAiCount - 1);
+    }
+    markMigrated();
+    saveTheaterState();
+    return true;
   }
 
   let isGenerating = false;
@@ -15655,8 +15995,8 @@
     return false;
   }
 
-  function syncFloorHistoryFromChat(st) {
-    if (!st || st.historyBackfilled) return false;
+  function syncFloorHistoryFromChat(st, { force = false } = {}) {
+    if (!st || (!force && st.historyBackfilled)) return false;
     st.historyBackfilled = true;
     const recent = readRecentMessages(25);
     let added = false;
@@ -15666,7 +16006,7 @@
       if (!p.found) continue;
       const sw = readLatestSwipeId(m.id);
       const fk = `floor-${m.id}-${sw}-${hashSeed(m.text)}`;
-      if (recordFloorHistoryEntry(st, { msgId: m.id, floorNumber: m.id + 1, floorKey: fk, swipeId: sw, rawText: m.text, parsed: p })) {
+      if (recordFloorHistoryEntry(st, { msgId: m.id, floorNumber: m.id + 1, floorKey: fk, swipeId: sw, rawText: m.text, parsed: p, replaceSameKey: force })) {
         added = true;
       }
     }
@@ -15678,41 +16018,95 @@
     const oldMsgId = st.lastRefreshMsgId;
     const behindBaseline = oldCount > 0 && (aiCount < oldCount || latestAiId < oldMsgId);
     const retreatingAgain = st.rollbackThroughAiCount > aiCount;
-    if (!behindBaseline && !retreatingAgain && !(verifyCurrent && oldCount > 0)) return false;
+    const carryInvalidated = Boolean(
+      (st.sceneCarryFloorNumber > 0 || st.lastCarryFloorKey || st.sceneCarryMsgId >= 0)
+      && (st.sceneCarryMsgId > latestAiId || st.sceneCarryAiCount > aiCount
+        || (verifyCurrent && st.sceneCarryMsgId >= 0 && (() => {
+          const cm = readAiMessage(st.sceneCarryMsgId);
+          return !cm || (st.lastCarryFloorKey && st.lastCarryFloorKey !== `floor-${cm.id}-${cm.swipeId}-${hashSeed(cm.text)}`);
+        })())),
+    );
+    if (!behindBaseline && !retreatingAgain && !carryInvalidated && !(verifyCurrent && oldCount > 0)) return false;
 
     const survives = (snap) => {
       const id = snap.lastRefreshMsgId;
       if (id > latestAiId || snap.lastRefreshAiCount > aiCount) return false;
       const m = readAiMessage(id);
-      return Boolean(m && snap.lastFloorKey === `floor-${id}-${m.swipeId}-${hashSeed(m.text)}`);
+      if (!m || snap.lastFloorKey !== `floor-${id}-${m.swipeId}-${hashSeed(m.text)}`) return false;
+      return config?.enableTailPrompt === false || hasValidParsedTail(m);
     };
     if (oldCount > 0 && !behindBaseline && survives(st)) {
+      const curInterval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+      let updated = false;
       if (retreatingAgain) {
-        st.rollbackThroughAiCount = aiCount;
-        saveTheaterState();
+        st.rollbackThroughAiCount = curInterval > 1 ? aiCount : 0;
+        if (curInterval <= 1) st.rollbackNextAiCount = 0;
+        updated = true;
+      }
+      if (carryInvalidated) {
+        clearCarryState(st);
+        if (curInterval > 1) {
+          st.rollbackThroughAiCount = Math.max(st.rollbackThroughAiCount || 0, aiCount);
+        }
+        updated = true;
+      }
+      if (updated) saveTheaterState();
+      if (carryInvalidated) {
+        uiApi?.closeStaleTheater?.();
+        if (curInterval > 1) return true;
       }
       return false;
+    }
+    if (oldCount === 0 && !retreatingAgain && carryInvalidated && !(st.refreshCheckpoints && st.refreshCheckpoints.length)) {
+      clearCarryState(st);
+      st.pendingTailTarget = null;
+      saveTheaterState();
+      return true;
     }
 
     const checkpoints = st.refreshCheckpoints;
     const survivingIdx = checkpoints.findIndex(survives);
     const previous = survivingIdx >= 0 ? checkpoints[survivingIdx] : null;
     const interval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
-    const removedCounts = [oldCount, st.rollbackNextAiCount, ...checkpoints.slice(0, survivingIdx < 0 ? checkpoints.length : survivingIdx)
-      .map((entry) => entry.lastRefreshAiCount)].filter((count) => count > aiCount);
-    let next = removedCounts.length ? Math.min(...removedCounts) : (previous?.lastRefreshAiCount || aiCount) + interval;
-    if (!previous && removedCounts.length) {
-      // 更早的刷新点未记录（例如刚换新版脚本）：以已知被删刷新楼逆推补发节奏，不猜测哪个尾块曾被播放。
-      next -= Math.floor((next - aiCount - 1) / interval) * interval;
-    }
+    const next = previous ? Math.max(aiCount + 1, previous.lastRefreshAiCount + interval) : 0;
+    const wasRetreating = Boolean(retreatingAgain || st.rollbackThroughAiCount > 0 || st.rollbackNextAiCount > 0);
+    const hasEmptyFallback = Boolean(!previous && oldCount === 0 && !wasRetreating);
+
     Object.assign(st, previous || {
       lastFloorKey: '', lastPlacementSeed: '', usedExpectedTarget: false,
       lastRefreshAiCount: 0, lastRefreshMsgId: -1, lastRefreshSwipeId: -1,
+      sceneSourceFloorNumber: 0, sceneCarryFloorNumber: 0,
       scenes: {}, metaScene: null,
     });
+    st.sceneSourceFloorNumber = previous
+      ? (Number.isInteger(previous.sceneSourceFloorNumber) && previous.sceneSourceFloorNumber > 0
+        ? previous.sceneSourceFloorNumber
+        : (previous.lastRefreshMsgId >= 0 ? previous.lastRefreshMsgId + 1 : 0))
+      : 0;
+    clearCarryState(st);
+
+    const anchorTurn = previous ? previous.lastRefreshAiCount : 0;
+    const dueAlreadyReached = Boolean(previous && interval > 1 && aiCount > 0 && anchorTurn > 0 && anchorTurn + interval <= aiCount);
+    if (!previous) {
+      // 找不到仍在聊天中的成功刷新快照（如长聊天删到最近 6 条检查点之外，或无快照旧存档）：
+      // 宁可重置基线并在下一条直接请求补发，也绝不把正文里能解析出的尾块（含跳过楼误写）当成曾成功刷新。
+      st.rollbackThroughAiCount = (interval > 1 && aiCount > 0 && !hasEmptyFallback) ? aiCount : 0;
+      st.rollbackNextAiCount = (interval > 1 && aiCount > 0 && !hasEmptyFallback) ? aiCount + 1 : 0;
+    } else if (dueAlreadyReached) {
+      const latestMsgAfterRollback = readAiMessage(latestAiId);
+      if (latestMsgAfterRollback && config?.enableTailPrompt !== false && !hasValidParsedTail(latestMsgAfterRollback)) {
+        st.lastCarryFloorKey = `floor-${latestMsgAfterRollback.id}-${latestMsgAfterRollback.swipeId}-${hashSeed(latestMsgAfterRollback.text)}`;
+        st.sceneCarryFloorNumber = latestMsgAfterRollback.id + 1;
+        st.sceneCarryMsgId = latestMsgAfterRollback.id;
+        st.sceneCarryAiCount = aiCount;
+      }
+      st.rollbackThroughAiCount = Math.max(0, anchorTurn + interval - 1);
+      st.rollbackNextAiCount = aiCount + 1;
+    } else {
+      st.rollbackThroughAiCount = interval > 1 ? aiCount : 0;
+      st.rollbackNextAiCount = (aiCount > 0 && interval > 1) ? next : 0;
+    }
     st.refreshCheckpoints = previous ? checkpoints.slice(survivingIdx + 1) : [];
-    st.rollbackThroughAiCount = aiCount;
-    st.rollbackNextAiCount = aiCount > 0 ? next : 0;
     st.pendingTailTarget = null;
     st.tense = false;
     st.tensionReason = '';
@@ -15726,13 +16120,27 @@
     return true;
   }
 
-  function checkLatestGeneration({ deleted = false } = {}) {
+  let lastCheckedContentVersion = -1;
+
+  function checkLatestGeneration({ deleted = false, swiped = false, contentUpdated = false } = {}) {
     if (isHostStreaming()) return;
     hideTailBlocksInChatDom();
     syncCustomNamesState({ persistChatTags: true });
     const st = ensureChatTheaterState();
-    const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st) : false;
+    const effectiveContentUpdated = Boolean(contentUpdated || (lastCheckedContentVersion >= 0 && lastCheckedContentVersion !== contentRegistryVersion));
+    lastCheckedContentVersion = contentRegistryVersion;
+    const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st, { force: effectiveContentUpdated }) : false;
     const { aiCount, latestAiId } = getChatAiTurnStats();
+    if (!IS_PREVIEW && reconcileFloorHistoryWithChat(st, { deleted, latestAiId })) {
+      saveTheaterState();
+    }
+    const activeInterval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
+    if (activeInterval <= 1 && (st.rollbackNextAiCount > 0 || st.rollbackThroughAiCount > 0)) {
+      st.rollbackNextAiCount = 0;
+      st.rollbackThroughAiCount = 0;
+      saveTheaterState();
+    }
+    if (!IS_PREVIEW) reconcileLegacyCarriedBaseline(st);
     if (rollbackTheaterRefresh(st, { aiCount, latestAiId }, deleted)) {
       uiApi?.closeStaleTheater();
       syncTailPromptInjection();
@@ -15743,7 +16151,7 @@
     const latestAi = readAiMessage(latestAiId);
 
     if (!latestAi) {
-      if (st.lastFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0 || st.metaScene || st.pendingTailTarget || st.rollbackNextAiCount) {
+      if (st.lastFloorKey || st.lastCarryFloorKey || st.lastRefreshAiCount > 0 || Object.keys(st.scenes || {}).length > 0 || st.metaScene || st.pendingTailTarget || st.rollbackNextAiCount || st.rollbackThroughAiCount || st.sceneCarryFloorNumber) {
         st.scenes = {};
         st.metaScene = null;
         st.lastFloorKey = '';
@@ -15753,6 +16161,8 @@
         st.lastRefreshAiCount = 0;
         st.lastRefreshMsgId = -1;
         st.lastRefreshSwipeId = -1;
+        st.sceneSourceFloorNumber = 0;
+        clearCarryState(st);
         st.refreshCheckpoints = [];
         st.rollbackThroughAiCount = 0;
         st.rollbackNextAiCount = 0;
@@ -15777,14 +16187,18 @@
     const swipeId = latestAi.swipeId;
     const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
     const parsed = parseTailTheaterBlock(latestAi.text);
-    const recordedThisFloor = recordFloorHistoryEntry(st, {
-      msgId: latestAi.id,
-      floorNumber: latestAi.id + 1,
-      floorKey,
-      swipeId,
-      rawText: latestAi.text,
-      parsed,
-    });
+    const hasParsedScenesOrMeta = parsed.scenes.length > 0 || Boolean(parsed.metaScene);
+    const recordedThisFloor = hasParsedScenesOrMeta
+      ? recordFloorHistoryEntry(st, {
+        msgId: latestAi.id,
+        floorNumber: latestAi.id + 1,
+        floorKey,
+        swipeId,
+        rawText: latestAi.text,
+        parsed,
+        replaceSameKey: effectiveContentUpdated,
+      })
+      : removeFloorHistoryByMsgId(st, latestAi.id);
     if (backfilled || recordedThisFloor) saveTheaterState();
     const isTense = false;
     const tensionReason = '';
@@ -15797,22 +16211,39 @@
       || (pending?.generationType === 'regenerate' && pending.targetAiCount === aiCount));
     const isSameSwipeEdit = isSameMsg && lastSwipeId >= 0 && swipeId === lastSwipeId && !hasPendingSameMsgRegen;
     const isSwipeSwitch = isSameMsg && !isSameSwipeEdit;
+    const isReplacement = Boolean(isSwipeSwitch || hasPendingSameMsgRegen || swiped);
+    const carrySwipeMatch = String(st.lastCarryFloorKey || '').match(/^floor-(\d+)-(\d+)-/);
+    const carryMsgId = Number.isInteger(st.sceneCarryMsgId) && st.sceneCarryMsgId >= 0
+      ? st.sceneCarryMsgId
+      : (carrySwipeMatch ? Number(carrySwipeMatch[1]) : -1);
+    const carrySwipeId = carrySwipeMatch ? Number(carrySwipeMatch[2]) : -1;
+    const isSameCarryMsg = carryMsgId >= 0 && latestAi.id === carryMsgId;
+    const isSameCarrySwipeEdit = Boolean(
+      isSameCarryMsg && carrySwipeId >= 0 && swipeId === carrySwipeId
+      && !hasPendingSameMsgRegen && !swiped && !hasParsedScenesOrMeta,
+    );
+    const carryResolvedNewContent = Boolean(effectiveContentUpdated && hasParsedScenesOrMeta && st.lastCarryFloorKey && floorKey === st.lastCarryFloorKey);
+    const matchesHandledCarry = Boolean(st.lastCarryFloorKey && floorKey === st.lastCarryFloorKey && !carryResolvedNewContent);
     let didRefresh = false;
 
-    if (floorKey !== st.lastFloorKey || hasPendingSameMsgRegen) {
+    if ((floorKey !== st.lastFloorKey && !matchesHandledCarry) || hasPendingSameMsgRegen) {
       if (isSameSwipeEdit) {
         // 同一条 AI 消息、同一个 swipe 的二次改写（如 MVU/自动化脚本写回变量块或流式收尾补全）：
         // 绝不能偷消费下一轮的 pendingTailTarget，也不要重摇站位；仅刷新 floorKey 并同步尾块缓存与站位。
         st.lastFloorKey = floorKey;
+        clearCarryState(st);
         st.tense = isTense;
         st.tensionReason = tensionReason;
+        let addedScene = false;
         if (parsed.scenes.length) {
           const nextScenes = {};
           for (const sc of parsed.scenes) {
+            if (!st.scenes?.[sc.charId]) addedScene = true;
             nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
           }
           st.scenes = nextScenes;
           if (!st.usedExpectedTarget) {
+            if (addedScene) reconcileRoundForActiveChars();
             applyScenesToPlacements(currentRound.placements, parsed.scenes);
           }
         } else if (st.scenes && typeof st.scenes === 'object') {
@@ -15825,20 +16256,36 @@
         } else if (st.metaScene && typeof st.metaScene === 'object') {
           st.metaScene.floorKey = floorKey;
         }
+        if (parsed.scenes.length || parsed.metaScene) {
+          st.sceneSourceFloorNumber = latestAi.id + 1;
+        }
         if (!String(currentRound.seed || '').startsWith('manual-')) {
           currentRound.seed = floorKey;
         }
         currentRound.tense = isTense;
         currentRound.tensionReason = tensionReason;
         saveTheaterState();
+      } else if (isSameCarrySwipeEdit) {
+        // 同一条漏写/待补发 AI 消息、同一个 swipe 的二次改写（如 MVU/脚本追加变量块或改正文，未动剧场尾块）：
+        // 仅同步 lastCarryFloorKey，保留原有沿用缓存、刷新基线、待补发状态与当前站位，绝不清空舞台台词。
+        const carrySourceActive = Boolean(Object.keys(st.scenes || {}).length || st.metaScene);
+        st.lastCarryFloorKey = floorKey;
+        st.tense = isTense;
+        st.tensionReason = tensionReason;
+        if (!carrySourceActive && !st.lastFloorKey && !String(currentRound.seed || '').startsWith('manual-')) {
+          currentRound.seed = floorKey;
+        }
+        currentRound.tense = isTense;
+        currentRound.tensionReason = tensionReason;
+        saveTheaterState();
       } else {
-        const shouldRefresh = shouldRefreshTheater(st, aiCount, { sameFloor: isSameMsg, replacement: isSwipeSwitch });
+        const shouldRefresh = shouldRefreshTheater(st, aiCount, { sameFloor: isSameMsg, replacement: isReplacement });
 
         if (shouldRefresh) {
           // 仅当 pendingTailTarget 确实属于本轮（或当前楼层 swipe/重生成）时才消费，防止错用下一轮目标
           const rawTarget = st.pendingTailTarget && st.pendingTailTarget.seed ? st.pendingTailTarget : null;
           const targetMatchesThisTurn = Boolean(rawTarget && (
-            isSwipeSwitch
+            isReplacement
               ? ((rawTarget.isSwipe && rawTarget.targetMsgId === latestAi.id)
                 || (rawTarget.generationType === 'regenerate' && rawTarget.targetAiCount === aiCount))
               : (!rawTarget.isSwipe && (!Number.isFinite(rawTarget.targetAiCount) || rawTarget.targetAiCount === aiCount))
@@ -15848,41 +16295,95 @@
           const usedExpected = Boolean(expectedTarget && parsed.scenes.length === 0);
           const rollSeed = expectedTarget ? expectedTarget.seed : floorKey;
           const previousFloorKey = st.lastFloorKey;
-          if (aiCount > lastCount && latestAi.id > lastMsgId) archiveCurrentRefresh(st);
-          // 到期楼漏写或未产出有效尾块时，推进刷新计数，但不把上一轮有效剧场换成预设。
-          // 只对新增回复续用；回退、删楼和换 swipe 不能继承被替换回复的内容。
-          const carryLastTheater = Boolean(previousFloorKey && aiCount > lastCount && latestAi.id > lastMsgId
-            && !parsed.scenes.length && !parsed.metaScene && (Object.keys(st.scenes || {}).length || st.metaScene));
-          didRefresh = !carryLastTheater;
-          const nextScenes = {};
-          for (const sc of carryLastTheater ? Object.values(st.scenes || {}) : parsed.scenes) {
-            nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
-          }
-          const nextMeta = carryLastTheater ? st.metaScene : parsed.metaScene;
-          st.scenes = nextScenes;
-          st.metaScene = nextMeta ? { ...nextMeta, chatKey: st.chatKey, floorKey } : null;
-          st.lastFloorKey = floorKey;
-          if (!carryLastTheater) {
+          const previousSourceFloor = Number.isInteger(st.sceneSourceFloorNumber) && st.sceneSourceFloorNumber > 0
+            ? st.sceneSourceFloorNumber
+            : (lastMsgId >= 0 ? lastMsgId + 1 : 0);
+          // 若开启尾块但当前回复未产出有效尾块（无论此前是否已有缓存），都不消耗/重置刷新计数，下轮继续请求直到产出有效剧场。
+          // 关闭尾块（纯本地预设模式）时按普通间隔推进节拍，不重复重置每轮已互动标记。
+          const tailPromptDisabled = config?.enableTailPrompt === false;
+          const carrySourceActive = Boolean(Object.keys(st.scenes || {}).length || st.metaScene);
+          const prevCarryMsgId = Number.isInteger(st.sceneCarryMsgId) ? st.sceneCarryMsgId : -1;
+          const hasValidParsedTheater = parsed.scenes.length > 0 || Boolean(parsed.metaScene);
+          const carryFromEarlierFloor = lastMsgId >= 0
+            ? (aiCount > lastCount && latestAi.id > lastMsgId)
+            : (st.sceneSourceFloorNumber <= 0 || latestAi.id + 1 > st.sceneSourceFloorNumber);
+          const carryLastTheater = Boolean(!tailPromptDisabled && carrySourceActive && !hasValidParsedTheater && carryFromEarlierFloor);
+          const holdMissingTheater = Boolean(!tailPromptDisabled && !hasValidParsedTheater);
+          didRefresh = hasValidParsedTheater;
+          if (holdMissingTheater) {
+            st.lastCarryFloorKey = floorKey;
+            st.sceneCarryFloorNumber = latestAi.id + 1;
+            st.sceneCarryMsgId = latestAi.id;
+            st.sceneCarryAiCount = aiCount;
+            if (carryLastTheater) {
+              st.sceneSourceFloorNumber = previousSourceFloor;
+            } else {
+              const keepSeed = prevCarryMsgId === latestAi.id && st.lastPlacementSeed;
+              st.scenes = {};
+              st.metaScene = null;
+              st.lastFloorKey = '';
+              st.sceneSourceFloorNumber = 0;
+              st.lastRefreshAiCount = 0;
+              st.lastRefreshMsgId = -1;
+              st.lastRefreshSwipeId = -1;
+              st.lastPlacementSeed = keepSeed || rollSeed;
+              st.usedExpectedTarget = usedExpected;
+            }
+            st.pendingTailTarget = targetMatchesThisTurn ? null : st.pendingTailTarget;
+            st.rollbackThroughAiCount = 0;
+            st.rollbackNextAiCount = 0;
+            st.tense = isTense;
+            st.tensionReason = tensionReason;
+            saveTheaterState();
+            if (carryLastTheater) {
+              const carryRoundSeed = previousFloorKey || st.lastPlacementSeed || floorKey;
+              if (currentRound.seed !== carryRoundSeed && !String(currentRound.seed || '').startsWith('manual-')) {
+                rerollRound(carryRoundSeed, {
+                  rollSeed: st.lastPlacementSeed || carryRoundSeed,
+                  skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+                  preserveDeferred: true,
+                  scenes: Object.values(st.scenes || {}),
+                  tense: isTense,
+                  tensionReason,
+                });
+              } else {
+                currentRound.tense = isTense;
+                currentRound.tensionReason = tensionReason;
+              }
+            } else if (currentRound.seed !== floorKey && !String(currentRound.seed || '').startsWith('manual-')) {
+              rerollRound(floorKey, {
+                rollSeed: st.lastPlacementSeed || rollSeed,
+                skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+                preserveDeferred: true,
+                scenes: [],
+                tense: isTense,
+                tensionReason,
+              });
+            }
+          } else {
+            if (lastCount > 0 && lastMsgId >= 0 && aiCount > lastCount && latestAi.id > lastMsgId) archiveCurrentRefresh(st);
+            const nextScenes = {};
+            for (const sc of parsed.scenes) {
+              nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+            }
+            const nextMeta = parsed.metaScene;
+            st.scenes = nextScenes;
+            st.metaScene = nextMeta ? { ...nextMeta, chatKey: st.chatKey, floorKey } : null;
+            st.lastFloorKey = floorKey;
+            clearCarryState(st);
+            st.sceneSourceFloorNumber = hasValidParsedTheater ? latestAi.id + 1 : 0;
             st.lastPlacementSeed = rollSeed;
             st.usedExpectedTarget = usedExpected;
-          } else if (!st.lastPlacementSeed) {
-            st.lastPlacementSeed = previousFloorKey;
-          }
-          st.pendingTailTarget = targetMatchesThisTurn ? null : st.pendingTailTarget;
-          st.lastRefreshAiCount = aiCount;
-          st.lastRefreshMsgId = latestAi.id;
-          st.lastRefreshSwipeId = swipeId;
-          st.rollbackThroughAiCount = 0;
-          st.rollbackNextAiCount = 0;
-          st.tense = isTense;
-          st.tensionReason = tensionReason;
-          saveTheaterState();
+            st.pendingTailTarget = targetMatchesThisTurn ? null : st.pendingTailTarget;
+            st.lastRefreshAiCount = aiCount;
+            st.lastRefreshMsgId = latestAi.id;
+            st.lastRefreshSwipeId = swipeId;
+            st.rollbackThroughAiCount = 0;
+            st.rollbackNextAiCount = 0;
+            st.tense = isTense;
+            st.tensionReason = tensionReason;
+            saveTheaterState();
 
-          if (carryLastTheater && currentRound.seed === previousFloorKey) {
-            currentRound.seed = floorKey;
-            currentRound.tense = isTense;
-            currentRound.tensionReason = tensionReason;
-          } else {
             rerollRound(floorKey, {
               rollSeed: st.lastPlacementSeed,
               skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
@@ -15911,45 +16412,60 @@
     } else {
       currentRound.tense = isTense;
       currentRound.tensionReason = tensionReason;
-      let changed = false;
-      if (lastCount <= 0 || lastMsgId < 0) {
-        st.lastRefreshAiCount = aiCount;
-        st.lastRefreshMsgId = latestAi.id;
-        changed = true;
-      }
-      const needsLegacySelfHeal = lastSwipeId < 0 && parsed.scenes.length > 0;
-      if (lastSwipeId < 0) {
-        st.lastRefreshSwipeId = swipeId;
-        changed = true;
-      }
-      if (parsed.scenes.length) {
-        for (const sc of parsed.scenes) {
-          const curSc = st.scenes?.[sc.charId];
-          if (!curSc || needsLegacySelfHeal || curSc.floorKey !== floorKey) {
-            st.scenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+      let addedSceneInElse = false;
+      if (!matchesHandledCarry) {
+        let changed = false;
+        if (lastCount <= 0 || lastMsgId < 0) {
+          st.lastRefreshAiCount = aiCount;
+          st.lastRefreshMsgId = latestAi.id;
+          changed = true;
+        }
+        const needsLegacySelfHeal = lastSwipeId < 0 && parsed.scenes.length > 0;
+        if (lastSwipeId < 0) {
+          st.lastRefreshSwipeId = swipeId;
+          changed = true;
+        }
+        if (parsed.scenes.length) {
+          for (const sc of parsed.scenes) {
+            const curSc = st.scenes?.[sc.charId];
+            if (!curSc) addedSceneInElse = true;
+            if (!curSc || needsLegacySelfHeal || curSc.floorKey !== floorKey) {
+              st.scenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey };
+              changed = true;
+            }
+          }
+          if (needsLegacySelfHeal && st.usedExpectedTarget) {
+            st.usedExpectedTarget = false;
             changed = true;
           }
         }
-        if (needsLegacySelfHeal && st.usedExpectedTarget) {
-          st.usedExpectedTarget = false;
+        if (parsed.metaScene && (!st.metaScene || st.metaScene.floorKey !== floorKey)) {
+          st.metaScene = { ...parsed.metaScene, chatKey: st.chatKey, floorKey };
           changed = true;
         }
+        if ((parsed.scenes.length || parsed.metaScene) && (!st.sceneSourceFloorNumber || st.sceneCarryFloorNumber)) {
+          st.sceneSourceFloorNumber = latestAi.id + 1;
+          clearCarryState(st);
+          changed = true;
+        } else if (!parsed.scenes.length && !parsed.metaScene && !Object.keys(st.scenes || {}).length && !st.metaScene && (st.sceneSourceFloorNumber || st.sceneCarryFloorNumber || st.lastCarryFloorKey)) {
+          st.sceneSourceFloorNumber = 0;
+          clearCarryState(st);
+          changed = true;
+        }
+        if (changed) saveTheaterState();
       }
-      if (parsed.metaScene && (!st.metaScene || st.metaScene.floorKey !== floorKey)) {
-        st.metaScene = { ...parsed.metaScene, chatKey: st.chatKey, floorKey };
-        changed = true;
-      }
-      if (changed) saveTheaterState();
-      if (currentRound.seed !== floorKey && !String(currentRound.seed || '').startsWith('manual-')) {
-        rerollRound(floorKey, {
-          rollSeed: st.lastPlacementSeed || floorKey,
+      const targetRoundSeed = matchesHandledCarry ? (st.lastFloorKey || floorKey) : floorKey;
+      if (currentRound.seed !== targetRoundSeed && !String(currentRound.seed || '').startsWith('manual-')) {
+        rerollRound(targetRoundSeed, {
+          rollSeed: st.lastPlacementSeed || targetRoundSeed,
           skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
           preserveDeferred: true,
           scenes: Object.values(st.scenes || {}),
           tense: isTense,
           tensionReason,
         });
-      } else if (!st.usedExpectedTarget && parsed.scenes.length && !String(currentRound.seed || '').startsWith('manual-')) {
+      } else if (!matchesHandledCarry && !st.usedExpectedTarget && parsed.scenes.length && !String(currentRound.seed || '').startsWith('manual-')) {
+        if (addedSceneInElse) reconcileRoundForActiveChars();
         applyScenesToPlacements(currentRound.placements, Object.values(st.scenes || {}));
       }
     }
@@ -16063,7 +16579,7 @@
     reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
     reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
     reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
-    reg(tavernEvents.MESSAGE_SWIPED, () => { clearStaleGeneratingFlag(); checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_SWIPED, () => { clearStaleGeneratingFlag(); checkLatestGeneration({ swiped: true }); });
     reg(tavernEvents.MESSAGE_DELETED, () => {
       // 宿主「重新生成」在发完提示后会临时删掉同一条回复，不走玩家删楼的回退。
       if (isGenerating && activeGenerationType === 'regenerate') {
@@ -16088,7 +16604,10 @@
 
   checkLatestGeneration();
   updateFabBadge();
-  Promise.all([refreshRuntimeManifests(Boolean(IS_PREVIEW)), refreshContentPacks({ force: Boolean(IS_PREVIEW) })]).then(() => {
+  Promise.all([refreshRuntimeManifests(Boolean(IS_PREVIEW)), refreshContentPacks({ force: Boolean(IS_PREVIEW) })]).then(([, contentRes]) => {
+    if (!IS_PREVIEW && contentRes?.applied) {
+      checkLatestGeneration({ contentUpdated: true });
+    }
     if (IS_PREVIEW && (SHOWCASE_CHAR_IDS[config.rosterMode] || config.rosterMode === 'all_encounters_showcase')) {
       rerollRound(`preview-sync-${Date.now()}`, { preserveDeferred: false });
     } else {

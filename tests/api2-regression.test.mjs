@@ -1093,7 +1093,7 @@ test('09. 刷新间隔跳过楼层时强化禁写剧场尾块与倒计时提示�
   // 第 1 AI 楼完成输出（含剧场尾块），记录 lastRefreshAiCount=1, lastRefreshMsgId=1
   chatMessages.push({
     role: 'ai',
-    text: '正文一\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene living_room\n@cast claude\n@beat claude neutral "……" "hello"\n@end\n</details>',
+    text: '正文一\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜平静｜hello\n@end\n</details>',
   });
   h.emitTavernEvent('MESSAGE_RECEIVED');
   h.emitTavernEvent('GENERATION_ENDED');
@@ -1148,7 +1148,7 @@ test('09. 刷新间隔跳过楼层时强化禁写剧场尾块与倒计时提示�
   // 第 4 AI 楼完成后，若对第 4 AI 楼执行 regenerate（弹出第 4 楼，aiCount=3 < lastCount=4）：仍应恢复剧场规范
   chatMessages.push({
     role: 'ai',
-    text: '正文四\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene living_room\n@cast claude\n@beat claude neutral "……" "again"\n@end\n</details>',
+    text: '正文四\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜平静｜again\n@end\n</details>',
   });
   h.emitTavernEvent('MESSAGE_RECEIVED');
   h.emitTavernEvent('GENERATION_ENDED');
@@ -1163,7 +1163,7 @@ test('09. 刷新间隔跳过楼层时强化禁写剧场尾块与倒计时提示�
   h.api.getState().config.refreshEveryFloors = 2;
   chatMessages.push({
     role: 'ai',
-    text: '正文四\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene living_room\n@cast claude\n@beat claude neutral "……" "again"\n@end\n</details>',
+    text: '正文四\n<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜平静｜again\n@end\n</details>',
   });
   h.emitTavernEvent('MESSAGE_RECEIVED');
   h.emitTavernEvent('GENERATION_ENDED');
@@ -1254,11 +1254,10 @@ test('11. 跳过楼继续点播上次剧场；到期没写新剧场也不被默�
     playClaude('茶泡好了。');
     const placements = h.api.getState().currentRound.placements;
     receive('正文三，模型漏写尾块');
-    assert.equal(h.api.getState().theaterState.lastRefreshAiCount, 3);
+    assert.equal(h.api.getState().theaterState.lastRefreshAiCount, 1, '到期漏写尾块时不应消耗刷新计数');
+    assert.equal(h.api.getState().theaterState.sceneCarryAiCount, 3);
     assert.equal(h.api.getState().currentRound.placements, placements);
-    receive(`正文四，跳过但意外输出尾块\n${tail('这句只进往期。')}`);
     playClaude('茶泡好了。');
-    assert.equal(h.api.getState().theaterState.floorHistory[0].scenes[0].steps[0].text, '这句只进往期。');
 
     const { storage } = h;
     h.api.destroy();
@@ -1266,8 +1265,16 @@ test('11. 跳过楼继续点播上次剧场；到期没写新剧场也不被默�
     assert.equal(h.api.getState().config.refreshEveryFloors, 2);
     h.api.open();
     playClaude('茶泡好了。');
-    receive(`正文五，生成了新剧场\n${tail('新一壶茶也泡好了。')}`);
+    assert.match(
+      h.doc.getElementById('aigirls-lounge-frame').contentDocument.getElementById('lg-tension-pill').textContent,
+      /⚠ 第6楼未见有效剧场（沿用第2楼缓存）/,
+    );
+    receive(`正文四，及时补出有效剧场\n${tail('新一壶茶也泡好了。')}`);
+    assert.equal(h.api.getState().theaterState.lastRefreshAiCount, 4);
     playClaude('新一壶茶也泡好了。');
+    receive(`正文五，跳过但意外输出尾块\n${tail('这句只进往期。')}`);
+    playClaude('新一壶茶也泡好了。');
+    assert.equal(h.api.getState().theaterState.floorHistory[0].scenes[0].steps[0].text, '这句只进往期。');
   } finally {
     h.api.destroy();
   }
@@ -1341,7 +1348,8 @@ test('12. 删除刷新楼回退到上次真实刷新，跳过楼的往期不会�
     removeEnd(2);
     assert.equal(state().lastRefreshAiCount, 1);
     receive('第三楼漏写尾块。', true, false);
-    assert.equal(state().lastRefreshAiCount, 3);
+    assert.equal(state().lastRefreshAiCount, 1);
+    assert.equal(state().sceneCarryAiCount, 3);
     h.api.open();
     const frameDoc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
     const clickClaude = () => frameDoc.getElementById('lg-hotspots').children.find((btn) => btn.dataset.charId === 'claude').click();
@@ -1349,6 +1357,7 @@ test('12. 删除刷新楼回退到上次真实刷新，跳过楼的往期不会�
     assert.equal(h.api.getDiagnostics().iframe.galOpen, true);
     removeEnd();
     assert.equal(state().lastRefreshAiCount, 1, '即使被删刷新楼没写尾块，也要回退真实刷新记录');
+    assert.equal(state().sceneCarryAiCount, 0);
     assert.equal(h.api.getDiagnostics().iframe.galOpen, false);
     assert.equal(hasPrompt(), true);
 
@@ -1367,10 +1376,17 @@ test('12. 删除刷新楼回退到上次真实刷新，跳过楼的往期不会�
 test('13. 更换脚本后没有旧刷新快照时，仍能补发被删的刷新楼', async () => {
   const chatMessages = [];
   const h = await mountRuntimeHarness({ preview: false, chatMessages });
+  const tail = (line) => `<details class="teahouse-tail">\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜平静｜${line}\n@end\n</details>`;
   try {
     h.api.getState().config.refreshEveryFloors = 2;
     for (let i = 1; i <= 3; i += 1) {
-      chatMessages.push({ role: 'user', text: `发送 ${i}` }, { role: 'ai', text: `回复 ${i}` });
+      chatMessages.push({
+        role: 'user',
+        text: `发送 ${i}`,
+      }, {
+        role: 'ai',
+        text: i === 2 ? `回复 ${i}` : `回复 ${i}\n${tail(`第 ${i} 楼。`)}`,
+      });
       h.emitTavernEvent('MESSAGE_RECEIVED');
     }
     const state = h.api.getState().theaterState;
@@ -1384,7 +1400,7 @@ test('13. 更换脚本后没有旧刷新快照时，仍能补发被删的刷新�
     h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
     const prompt = () => h.promptInjections.get('cloud_teahouse_theater_tail') || '';
     assert(prompt().includes('<云端茶话会剧场尾块规范>'));
-    chatMessages.push({ role: 'ai', text: '补回第 3 楼' });
+    chatMessages.push({ role: 'ai', text: `补回第 3 楼\n${tail('补回第 3 楼。')}` });
     h.emitTavernEvent('MESSAGE_RECEIVED');
     assert.equal(state.lastRefreshAiCount, 3);
     assert(prompt().includes('禁止在末尾输出'));
@@ -1443,17 +1459,25 @@ test('14. 删楼回退后修改刷新间隔立即生效，异常重生成不吞�
     h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
     chatMessages.push({ role: 'ai', text: '第 4 楼漏写尾块' });
     h.emitTavernEvent('MESSAGE_RECEIVED');
-    assert.equal(state().lastRefreshAiCount, 4);
+    assert.equal(state().lastRefreshAiCount, 1, '到期漏写尾块时不消耗刷新计数');
+    assert.equal(state().sceneCarryAiCount, 4);
     assert.equal(state().scenes.claude.steps[0].text, '第 1 楼。');
     assert.equal(fab.classList.contains('docked'), true, '续用旧剧场不应唤醒停靠中的悬浮球');
+    assert(prompt().includes('<云端茶话会剧场尾块规范>'), '漏写尾块后下一条应继续请求剧场规范');
+
+    chatMessages.push({ role: 'user', text: '补第 5 轮' });
+    h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    chatMessages.push({ role: 'ai', text: tail('第 5 楼。') });
+    h.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(state().lastRefreshAiCount, 5);
 
     // 3) regenerate 触发宿主临时删楼后若异常中断（未派发 ENDED/STOPPED），下一次手动删楼不得被吞掉
     h.emitTavernEvent('GENERATION_STARTED', 'regenerate', {}, false);
     h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'regenerate', {}, false);
-    chatMessages.pop(); // 宿主临时删除第 4 楼
+    chatMessages.pop(); // 宿主临时删除第 5 楼
     h.emitTavernEvent('MESSAGE_DELETED', chatMessages.length);
-    assert.equal(state().lastRefreshAiCount, 4, '重生成期间宿主临时删楼不触发回退');
-    // 模拟异常中断后玩家手动再删掉第 3 楼（剩余 aiCount=2）
+    assert.equal(state().lastRefreshAiCount, 5, '重生成期间宿主临时删楼不触发回退');
+    // 模拟异常中断后玩家手动再删掉第 4 楼（剩余 aiCount=3）
     chatMessages.splice(-2);
     h.emitTavernEvent('MESSAGE_DELETED', chatMessages.length);
     assert.equal(state().lastRefreshAiCount, 1, '异常中断后的手动删楼应正常回退到第 1 楼');
@@ -1746,5 +1770,949 @@ test('18. 自定义称呼：面板改名与正文口头 <ainame> 双支持，同
     assert.equal(afterDelete.gemini, undefined, '删楼后口头取名应自动回退默认');
   } finally {
     h.api.destroy();
+  }
+});
+
+test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重生成与掉格式顶栏提示均正常工作', async () => {
+  const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
+  const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
+  const fetchPackImpl = async (url) => {
+    if (url.includes('content/channel-v2.json')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(realChannel) };
+    }
+    if (url.includes(realChannel.packPath)) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(realPack) };
+    }
+    return { ok: false, status: 404, text: async () => '' };
+  };
+  const makeAiTail = (lineText) => [
+    '正文回复。',
+    '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+    '@scene who=deepseek room=living_room costume=常服 bubble="🫖 测试"',
+    `大肥鱼｜平静｜${lineText}`,
+    '@end',
+    '</details>',
+  ].join('\n');
+
+  // 1) 隔层=3 -> 第4楼(第2轮AI)曾刷新 -> 删楼回退到第3楼(4n不守规矩写了尾块进入往期，前台暂留第1轮)
+  //    再把间隔改回 1：清空 rollbackNextAiCount 与 rollbackThroughAiCount，并立刻将前台刷新到第3楼
+  const storage1 = createMemoryStorage();
+  storage1.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 3,
+  }));
+  const chat1 = [];
+  const h1 = await mountRuntimeHarness({ preview: false, storage: storage1, chatMessages: chat1, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h1.api.open();
+    const doc1 = h1.doc.getElementById('aigirls-lounge-frame').contentDocument;
+    const pushAiTurn = (userText, aiText, genType = 'normal') => {
+      chat1.push({ role: 'user', text: userText });
+      h1.emitTavernEvent('GENERATION_AFTER_COMMANDS', genType, {}, false);
+      chat1.push({ role: 'ai', text: aiText });
+      h1.emitTavernEvent('MESSAGE_RECEIVED');
+    };
+
+    pushAiTurn('第一轮', makeAiTail('第一轮站位台词')); // msgId=1 (第2楼), aiCount=1
+    assert.equal(h1.api.getState().theaterState.lastRefreshAiCount, 1);
+    assert.match(doc1.getElementById('lg-tension-pill').textContent, /✦ 第2楼小剧场已缓存/);
+
+    pushAiTurn('第二轮', '仅正文无尾块'); // msgId=3 (第4楼), aiCount=2
+    pushAiTurn('第三轮', makeAiTail('第三轮不守规矩输出的尾块')); // msgId=5 (第6楼), aiCount=3
+    assert.equal(h1.api.getState().theaterState.lastRefreshAiCount, 1, '第3轮处于隔层等待，前台仍停在第1轮');
+    assert(h1.api.getState().theaterState.floorHistory.some((e) => e.msgId === 5), '第3轮尾块写入往期');
+
+    pushAiTurn('第四轮', makeAiTail('第四轮正式刷新台词')); // msgId=7 (第8楼), aiCount=4 (触发隔层刷新)
+    assert.equal(h1.api.getState().theaterState.lastRefreshAiCount, 4);
+    assert.equal(h1.api.getState().theaterState.scenes.deepseek.steps[0].text, '第四轮正式刷新台词');
+
+    // 删除第四轮 (msgId=6,7)，回退至 aiCount=3
+    chat1.pop();
+    chat1.pop();
+    h1.emitTavernEvent('MESSAGE_DELETED');
+    const afterDelState = h1.api.getState().theaterState;
+    assert.equal(afterDelState.lastRefreshAiCount, 1, '删楼回退至第1轮基线');
+    assert.equal(afterDelState.rollbackThroughAiCount, 3);
+    assert.equal(afterDelState.rollbackNextAiCount, 4);
+    assert(afterDelState.floorHistory.every((e) => e.msgId <= 5), '删楼后已删除楼层应从往期清理');
+
+    // 通过设置把隔层改回 1：必须同时清除 rollbackNextAiCount 与 rollbackThroughAiCount，且立刻接管第3轮
+    doc1.getElementById('btn-settings').click();
+    doc1.getElementById('cfg-refreshEveryFloors').value = '1';
+    doc1.getElementById('btn-save-settings').click();
+    const afterSet1State = h1.api.getState().theaterState;
+    assert.equal(afterSet1State.rollbackNextAiCount, 0);
+    assert.equal(afterSet1State.rollbackThroughAiCount, 0, '改回1必须清理 rollbackThroughAiCount');
+    assert.equal(afterSet1State.lastRefreshAiCount, 3);
+    assert.equal(afterSet1State.scenes.deepseek.steps[0].text, '第三轮不守规矩输出的尾块');
+    assert.doesNotMatch(doc1.getElementById('lg-tension-pill').textContent, /每\d+楼刷新/);
+
+    // 第3轮之后紧接着掉格式（只输出正文）：carryLastTheater 必须在顶栏明示沿用缓存而非静默伪装最新
+    pushAiTurn('掉格式轮', '本轮模型彻底漏写了尾块'); // msgId=7 (第8楼), aiCount=4
+    assert.equal(h1.api.getState().theaterState.scenes.deepseek.steps[0].text, '第三轮不守规矩输出的尾块');
+    assert.match(doc1.getElementById('lg-tension-pill').textContent, /⚠ 第8楼未见有效剧场（沿用第6楼缓存）/);
+
+    // 下一轮恢复有效尾块，顶栏恢复正常楼层提示
+    pushAiTurn('恢复轮', makeAiTail('恢复后的正常台词')); // msgId=9 (第10楼), aiCount=5
+    assert.equal(h1.api.getState().theaterState.scenes.deepseek.steps[0].text, '恢复后的正常台词');
+    assert.match(doc1.getElementById('lg-tension-pill').textContent, /✦ 第10楼小剧场已缓存/);
+    assert.doesNotMatch(doc1.getElementById('lg-tension-pill').textContent, /⚠/);
+  } finally {
+    h1.api.destroy();
+  }
+
+  // 2) 模拟已被 v1.1.1 写死在 localStorage 的卡死存档（interval=1 但 rollbackThroughAiCount=9, lastRefreshMsgId 落后，往期还留有已删 msgId=99）
+  //    升级重载（APP_READY）应自动自愈，swipe 与 regenerate 也都能解锁刷新
+  const storage2 = createMemoryStorage();
+  storage2.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 1,
+  }));
+  storage2.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+    chatKey: 'test-chat-1',
+    lastFloorKey: 'floor-1-0-stale',
+    lastRefreshAiCount: 1,
+    lastRefreshMsgId: 1,
+    lastRefreshSwipeId: 0,
+    rollbackNextAiCount: 0,
+    rollbackThroughAiCount: 9,
+    scenes: {
+      deepseek: {
+        charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '旧', title: '',
+        steps: [{ charId: 'deepseek', mood: '平静', text: '卡死的旧台词' }], branches: [], source: 'tail', floorKey: 'floor-1-0-stale',
+      },
+    },
+    floorHistory: [{
+      msgId: 99, floorNumber: 100, floorKey: 'floor-99-0-deleted', swipeId: 0,
+      scenes: [{ charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '已删', steps: [{ charId: 'deepseek', mood: '平静', text: '已删楼' }] }],
+    }],
+  }));
+  const chat2 = [
+    { role: 'user', text: '开局1' },
+    { role: 'ai', text: makeAiTail('第一轮旧正文') },
+    { role: 'user', text: '最新一轮' },
+    { role: 'ai', text: makeAiTail('最新第4楼台词'), swipe_id: 0 },
+  ];
+  const h2 = await mountRuntimeHarness({ preview: false, storage: storage2, chatMessages: chat2, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h2.emitTavernEvent('APP_READY');
+    const st2 = h2.api.getState().theaterState;
+    assert.equal(st2.rollbackThroughAiCount, 0, 'interval=1 载入旧卡死存档时应自动清零 rollbackThroughAiCount');
+    assert.equal(st2.scenes.deepseek.steps[0].text, '最新第4楼台词');
+    assert(st2.floorHistory.every((e) => e.msgId <= 3), '已删楼层应从往期中清理');
+
+    // 即使在内存中被外部残留了较高的 rollbackThroughAiCount，interval=1 下 swipe 与 regenerate 仍必须突破刷新
+    st2.rollbackThroughAiCount = 99;
+    st2.lastRefreshAiCount = 1;
+    st2.lastRefreshMsgId = 1; // 刻意使 !isSameMsg
+    st2.lastFloorKey = 'floor-1-0-stale';
+    chat2[3] = { role: 'ai', text: makeAiTail('Swipe 后新台词'), swipe_id: 1 };
+    h2.emitTavernEvent('MESSAGE_SWIPED');
+    assert.equal(h2.api.getState().theaterState.scenes.deepseek.steps[0].text, 'Swipe 后新台词');
+
+    st2.rollbackThroughAiCount = 99;
+    st2.lastRefreshAiCount = 1;
+    st2.lastRefreshMsgId = 1;
+    st2.lastFloorKey = 'floor-1-0-stale';
+    h2.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'regenerate', {}, false);
+    assert.match(h2.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+    chat2[3] = { role: 'ai', text: makeAiTail('重生成后新台词'), swipe_id: 1 };
+    h2.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h2.api.getState().theaterState.scenes.deepseek.steps[0].text, '重生成后新台词');
+    const nextPending = h2.api.getState().theaterState.pendingTailTarget;
+    assert(nextPending && nextPending.targetAiCount === 3 && nextPending.generationType !== 'regenerate', '重生成完成后应消费旧目标并刷新下一轮目标');
+  } finally {
+    h2.api.destroy();
+  }
+
+  // 3) 隔楼模式 (interval=2)：第3条到期漏写尾块时不重置计数，第4条继续请求且一有有效尾块立即接管前台
+  const storage3 = createMemoryStorage();
+  storage3.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 2,
+  }));
+  const chat3 = [];
+  const h3 = await mountRuntimeHarness({ preview: false, storage: storage3, chatMessages: chat3, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h3.api.open();
+    const doc3 = h3.doc.getElementById('aigirls-lounge-frame').contentDocument;
+    const sendTurn = (userText, aiText, expectPromptBefore = true) => {
+      chat3.push({ role: 'user', text: userText });
+      h3.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      const hasSpec = (h3.promptInjections.get('cloud_teahouse_theater_tail') || '').includes('<云端茶话会剧场尾块规范>');
+      assert.equal(hasSpec, expectPromptBefore, userText);
+      chat3.push({ role: 'ai', text: aiText });
+      h3.emitTavernEvent('MESSAGE_RECEIVED');
+    };
+    sendTurn('第1轮', makeAiTail('第2楼原始台词'), true);
+    sendTurn('第2轮', '第4楼间隔跳过', false);
+    sendTurn('第3轮', '第6楼到期却漏写尾块', true);
+    assert.equal(h3.api.getState().theaterState.lastRefreshAiCount, 1);
+    assert.equal(h3.api.getState().theaterState.sceneCarryFloorNumber, 6);
+    assert.match(doc3.getElementById('lg-tension-pill').textContent, /⚠ 第6楼未见有效剧场（沿用第2楼缓存）/);
+    assert.match(doc3.getElementById('lg-tension-pill').textContent, /下楼即刷/);
+
+    // 第4条（第8楼）必须继续收到尾块规范，一旦输出有效尾块立刻接管前台、不再被迫进往期
+    sendTurn('第4轮', makeAiTail('第8楼及时接管台词'), true);
+    assert.equal(h3.api.getState().theaterState.lastRefreshAiCount, 4);
+    assert.equal(h3.api.getState().theaterState.scenes.deepseek.steps[0].text, '第8楼及时接管台词');
+    assert.match(doc3.getElementById('lg-tension-pill').textContent, /✦ 第8楼小剧场已缓存/);
+    assert.doesNotMatch(doc3.getElementById('lg-tension-pill').textContent, /⚠/);
+  } finally {
+    h3.api.destroy();
+  }
+
+  // 4) 模拟旧版 v1.1.1 隔楼沿用缓存升级：第6楼(msgId=5)曾沿用第2楼(msgId=1)台词但没记录 sourceFloor
+  //    升级后绝不得误标成「✦ 第6楼小剧场已缓存」，且反查出第2楼后第4条即可继续请求并刷新
+  const storage4 = createMemoryStorage();
+  storage4.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 2,
+  }));
+  storage4.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+    chatKey: 'test-chat-1',
+    lastFloorKey: 'floor-5-0-legacy',
+    lastRefreshAiCount: 3,
+    lastRefreshMsgId: 5,
+    lastRefreshSwipeId: 0,
+    scenes: {
+      deepseek: {
+        charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '旧', title: '',
+        steps: [{ charId: 'deepseek', mood: '平静', text: '第2楼原始台词' }], branches: [], source: 'tail', floorKey: 'floor-5-0-legacy',
+      },
+    },
+  }));
+  const chat4 = [
+    { role: 'user', text: '第1轮' },
+    { role: 'ai', text: makeAiTail('第2楼原始台词') },
+    { role: 'user', text: '第2轮' },
+    { role: 'ai', text: '第4楼间隔跳过' },
+    { role: 'user', text: '第3轮' },
+    { role: 'ai', text: '第6楼在旧版漏写尾块' },
+  ];
+  const h4 = await mountRuntimeHarness({ preview: false, storage: storage4, chatMessages: chat4, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h4.emitTavernEvent('APP_READY');
+    h4.api.open();
+    const doc4 = h4.doc.getElementById('aigirls-lounge-frame').contentDocument;
+    const pill4 = doc4.getElementById('lg-tension-pill').textContent;
+    assert.doesNotMatch(pill4, /第6楼小剧场已缓存/);
+    assert.match(pill4, /⚠ 第6楼未见有效剧场（沿用第2楼缓存）/);
+    assert.equal(h4.api.getState().theaterState.sceneSourceFloorNumber, 2);
+    assert.equal(h4.api.getState().theaterState.sceneCarryFloorNumber, 6);
+    assert.equal(h4.api.getState().theaterState.lastRefreshAiCount, 0, '仅从聊天回溯来源时不凭空篡改刷新基线');
+    assert.match(pill4, /下楼即刷/);
+
+    chat4.push({ role: 'user', text: '第4轮' });
+    h4.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.match(h4.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+    chat4.push({ role: 'ai', text: makeAiTail('升级后第8楼立即接管') });
+    h4.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h4.api.getState().theaterState.scenes.deepseek.steps[0].text, '升级后第8楼立即接管');
+    assert.match(doc4.getElementById('lg-tension-pill').textContent, /✦ 第8楼小剧场已缓存/);
+  } finally {
+    h4.api.destroy();
+  }
+
+  // 5) 即使源楼层已被历史截断找不到，只要当前记录楼层没有尾块，仍不得误报成该楼已缓存
+  const storage5 = createMemoryStorage();
+  storage5.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 2,
+  }));
+  storage5.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+    chatKey: 'test-chat-1',
+    lastFloorKey: 'floor-1-0-orphan',
+    lastRefreshAiCount: 1,
+    lastRefreshMsgId: 1,
+    lastRefreshSwipeId: 0,
+    scenes: {
+      deepseek: {
+        charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '旧', title: '',
+        steps: [{ charId: 'deepseek', mood: '平静', text: '早年沿用下来的台词' }], branches: [], source: 'tail', floorKey: 'floor-1-0-orphan',
+      },
+    },
+  }));
+  const chat5 = [
+    { role: 'user', text: '被裁剩的提问' },
+    { role: 'ai', text: '本条正文也无尾块' },
+  ];
+  const h5 = await mountRuntimeHarness({ preview: false, storage: storage5, chatMessages: chat5, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h5.emitTavernEvent('APP_READY');
+    h5.api.open();
+    const pill5 = h5.doc.getElementById('aigirls-lounge-frame').contentDocument.getElementById('lg-tension-pill').textContent;
+    assert.match(pill5, /⚠ 第2楼未见有效剧场（沿用更早缓存）/);
+    chat5.push({ role: 'user', text: '下一条' });
+    h5.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.match(h5.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+  } finally {
+    h5.api.destroy();
+  }
+
+  // 6) 全新聊天空缓存：interval=2 下第 1 条就漏尾块时，不消耗刷新机会也不显示「沿用旧缓存」；
+  //    第 2 条只要写出有效尾块立刻上舞台并从第 2 条开始计间隔（第 3 条进往期，第 4 条正常刷新）
+  const storage6 = createMemoryStorage();
+  storage6.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableTailPrompt: true,
+    refreshEveryFloors: 2,
+  }));
+  const chat6 = [];
+  const h6 = await mountRuntimeHarness({ preview: false, storage: storage6, chatMessages: chat6, fetchImpl: fetchPackImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    h6.api.open();
+    const doc6 = h6.doc.getElementById('aigirls-lounge-frame').contentDocument;
+    const pillText = () => doc6.getElementById('lg-tension-pill').textContent;
+    const hasSpecPrompt = () => (h6.promptInjections.get('cloud_teahouse_theater_tail') || '').includes('<云端茶话会剧场尾块规范>');
+
+    chat6.push({ role: 'user', text: '开局第1轮' });
+    h6.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.equal(hasSpecPrompt(), true);
+    chat6.push({ role: 'ai', text: '开局第1条就漏写尾块的正文' });
+    h6.emitTavernEvent('MESSAGE_RECEIVED');
+
+    assert.equal(h6.api.getState().theaterState.lastRefreshAiCount, 0, '空缓存漏尾块不得提前开始计间隔');
+    assert.equal(h6.api.getState().theaterState.lastFloorKey, '');
+    assert.doesNotMatch(pillText(), /沿用|已缓存/);
+    assert.match(pillText(), /每2楼自动刷新/);
+
+    // 再发第 2 条输出写坏的空场景 details 并删除该条，不能把空缓存锁死到第 3 条
+    chat6.push({ role: 'user', text: '试探第2轮' });
+    h6.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.equal(hasSpecPrompt(), true);
+    chat6.push({ role: 'ai', text: '第2条写出坏尾块\n<details class="teahouse-tail"><summary>茶话会剧场</summary>\n@scene room=living_room\n写坏缺who\n@end\n</details>' });
+    h6.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h6.api.getState().theaterState.lastRefreshAiCount, 0);
+    chat6.splice(-2);
+    h6.emitTavernEvent('MESSAGE_DELETED', chat6.length);
+
+    // 真实第 2 条写出有效尾块：必须立刻接管前台并从第 2 条开始算 interval=2
+    chat6.push({ role: 'user', text: '第2轮' });
+    h6.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.equal(hasSpecPrompt(), true, '第2条前必须继续请求尾块');
+    chat6.push({ role: 'ai', text: makeAiTail('第2条首次产出有效剧场') });
+    h6.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h6.api.getState().theaterState.lastRefreshAiCount, 2);
+    assert.equal(h6.api.getState().theaterState.scenes.deepseek.steps[0].text, '第2条首次产出有效剧场');
+    assert.match(pillText(), /✦ 第4楼小剧场已缓存/);
+    assert.match(pillText(), /剩2楼/);
+
+    // 第 3 条处于新周期中间楼，即使模型偷写尾块也只进往期
+    chat6.push({ role: 'user', text: '第3轮' });
+    h6.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.equal(hasSpecPrompt(), false);
+    chat6.push({ role: 'ai', text: makeAiTail('第3条偷写只进往期') });
+    h6.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h6.api.getState().theaterState.scenes.deepseek.steps[0].text, '第2条首次产出有效剧场');
+    assert.equal(h6.api.getState().theaterState.floorHistory[0].scenes[0].steps[0].text, '第3条偷写只进往期');
+
+    // 第 4 条到期（4 - 2 = 2 >= 2），正常刷新
+    chat6.push({ role: 'user', text: '第4轮' });
+    h6.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert.equal(hasSpecPrompt(), true);
+    chat6.push({ role: 'ai', text: makeAiTail('第4条按间隔正常刷新') });
+    h6.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h6.api.getState().theaterState.lastRefreshAiCount, 4);
+    assert.equal(h6.api.getState().theaterState.scenes.deepseek.steps[0].text, '第4条按间隔正常刷新');
+  } finally {
+    h6.api.destroy();
+  }
+});
+
+test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严密旧版迁移与往期/续写/关尾块/改间隔同步', async () => {
+  const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
+  const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
+  const fastFetchPack = async (url) => {
+    if (url.includes('content/channel-v2.json')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(realChannel) };
+    }
+    if (url.includes(realChannel.packPath)) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(realPack) };
+    }
+    return { ok: false, status: 404, text: async () => '' };
+  };
+  const makeTail = (line, { who = 'deepseek', room = 'living_room', encounter = '', steps = null } = {}) => {
+    const speaker = who === 'kimi' ? 'Kimi' : '大肥鱼';
+    const bodyLines = Array.isArray(steps) && steps.length
+      ? steps.map((txt) => `${speaker}｜平静｜${txt}`)
+      : [`${speaker}｜平静｜${line}`];
+    const encAttr = encounter ? ` encounter=${encounter}` : '';
+    return [
+      '正文内容。',
+      '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+      `@scene who=${who} room=${room}${encAttr} costume=常服 bubble="🫖 测试"`,
+      ...bodyLines,
+      '@end',
+      '</details>',
+    ].join('\n');
+  };
+
+  // 1) 新版 interval=3：第1条成功 -> 第4、5条漏写 -> 第6条成功 -> 删掉第5、6条回退到第4条：
+  //    第5条必须继续请求并立刻接管前台，不得只进往期
+  {
+    const storage = createMemoryStorage();
+    storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 3,
+    }));
+    const chat = [];
+    const h = await mountRuntimeHarness({ preview: false, storage, chatMessages: chat, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      h.api.open();
+      const doc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
+      const send = (aiText, expectPrompt = true) => {
+        chat.push({ role: 'user', text: '继续' });
+        h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+        const hasSpec = (h.promptInjections.get('cloud_teahouse_theater_tail') || '').includes('<云端茶话会剧场尾块规范>');
+        assert.equal(hasSpec, expectPrompt, aiText);
+        chat.push({ role: 'ai', text: aiText });
+        h.emitTavernEvent('MESSAGE_RECEIVED');
+      };
+
+      send(makeTail('第1条成功台词'), true);
+      send('第2条间隔跳过', false);
+      send('第3条间隔跳过', false);
+      send('第4条到期但漏尾块', true);
+      send('第5条补发也漏尾块', true);
+      send(makeTail('第6条终于成功'), true);
+      assert.equal(h.api.getState().theaterState.lastRefreshAiCount, 6);
+
+      // 删除第5、6轮（4条消息），剩余 aiCount=4（第4条本就漏尾块）
+      chat.splice(-4);
+      h.emitTavernEvent('MESSAGE_DELETED', chat.length);
+      const stAfterDel = h.api.getState().theaterState;
+      assert.equal(stAfterDel.lastRefreshAiCount, 1);
+      assert.equal(stAfterDel.rollbackNextAiCount, 5);
+      assert.equal(stAfterDel.sceneSourceFloorNumber, 2);
+      assert.equal(stAfterDel.sceneCarryFloorNumber, 8);
+      const pill = doc.getElementById('lg-tension-pill').textContent;
+      assert.match(pill, /⚠ 第8楼未见有效剧场（沿用第2楼缓存）/);
+      assert.match(pill, /下楼即刷/);
+
+      // 再聊第5条：必须注入尾块规范且写对后直接更新前台，而不是只进往期
+      send(makeTail('删楼重聊第5条接管前台'), true);
+      assert.equal(h.api.getState().theaterState.lastRefreshAiCount, 5);
+      assert.equal(h.api.getState().theaterState.scenes.deepseek.steps[0].text, '删楼重聊第5条接管前台');
+    } finally {
+      h.api.destroy();
+    }
+  }
+
+  // 2) 模拟 v1.1.1 旧存档：旧版曾在第4条漏写时错存入 refreshCheckpoints、或已回退错锁第4条；
+  //    升级后回退/重启时不得选第4条作成功基线或标错来源
+  {
+    const chat = [
+      { role: 'user', text: 'u1' },
+      { role: 'ai', text: makeTail('第1条真实有效') },
+      { role: 'user', text: 'u2' },
+      { role: 'ai', text: '第2条跳过' },
+      { role: 'user', text: 'u3' },
+      { role: 'ai', text: '第3条跳过' },
+      { role: 'user', text: 'u4' },
+      { role: 'ai', text: '第4条旧版漏写' },
+      { role: 'user', text: 'u5' },
+      { role: 'ai', text: '第5条旧版也漏写' },
+      { role: 'user', text: 'u6' },
+      { role: 'ai', text: makeTail('第6条在旧版成功') },
+    ];
+    // 先借助真实运行时算出 Turn 1 / Turn 4 / Turn 6 的真实 floorKey hash
+    const hashHelper = await mountRuntimeHarness({ preview: false, chatMessages: chat.slice(0, 2), fetchImpl: fastFetchPack });
+    const k1 = hashHelper.api.getState().theaterState.lastFloorKey;
+    hashHelper.api.destroy();
+
+    const makeFakeLegacyKey = (id, text) => {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return `floor-${id}-0-${h >>> 0}`;
+    };
+    const k4 = makeFakeLegacyKey(7, chat[7].text);
+    const k6 = makeFakeLegacyKey(11, chat[11].text);
+
+    // 子情况 A：升级于第6条 -> 删第5、6条回退到第4条 -> 必须跳过第4条假快照并选中第1条
+    const storageA = createMemoryStorage();
+    storageA.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 3,
+    }));
+    const turn1Scene = {
+      deepseek: {
+        charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '🫖 测试', title: '',
+        steps: [{ charId: 'deepseek', mood: '平静', text: '第1条真实有效' }], branches: [], source: 'tail', floorKey: k1,
+      },
+    };
+    storageA.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+      chatKey: 'test-chat-1',
+      lastFloorKey: k6,
+      lastRefreshAiCount: 6,
+      lastRefreshMsgId: 11,
+      lastRefreshSwipeId: 0,
+      scenes: {
+        deepseek: {
+          charId: 'deepseek', roomId: 'living_room', costume: '常服', bubble: '🫖 测试', title: '',
+          steps: [{ charId: 'deepseek', mood: '平静', text: '第6条在旧版成功' }], branches: [], source: 'tail', floorKey: k6,
+        },
+      },
+      refreshCheckpoints: [
+        {
+          lastRefreshAiCount: 4,
+          lastRefreshMsgId: 7,
+          lastRefreshSwipeId: 0,
+          lastFloorKey: k4,
+          scenes: { deepseek: { ...turn1Scene.deepseek, floorKey: k4 } },
+        },
+        {
+          lastRefreshAiCount: 1,
+          lastRefreshMsgId: 1,
+          lastRefreshSwipeId: 0,
+          lastFloorKey: k1,
+          scenes: turn1Scene,
+        },
+      ],
+    }));
+    const chatA = chat.map((m) => ({ ...m }));
+    const hA = await mountRuntimeHarness({ preview: false, storage: storageA, chatMessages: chatA, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      hA.emitTavernEvent('APP_READY');
+      chatA.splice(-4);
+      hA.emitTavernEvent('MESSAGE_DELETED', chatA.length);
+      const stA = hA.api.getState().theaterState;
+      assert.equal(stA.lastRefreshAiCount, 1, '绝不能选中第4条旧版漏写假快照');
+      assert.equal(stA.sceneSourceFloorNumber, 2);
+      assert.equal(stA.sceneCarryFloorNumber, 8);
+      assert.equal(stA.rollbackNextAiCount, 5);
+      chatA.push({ role: 'user', text: 'u5b' });
+      hA.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      assert.match(hA.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+      chatA.push({ role: 'ai', text: makeTail('旧档回退后第5条接管') });
+      hA.emitTavernEvent('MESSAGE_RECEIVED');
+      assert.equal(hA.api.getState().theaterState.lastRefreshAiCount, 5);
+      assert.equal(hA.api.getState().theaterState.scenes.deepseek.steps[0].text, '旧档回退后第5条接管');
+    } finally {
+      hA.api.destroy();
+    }
+
+    // 子情况 B：在 v1.1.1 里就已经删除第5、6条回退并残留 rollbackNextAiCount=7, rollbackThroughAiCount=4，之后才升级
+    const storageB = createMemoryStorage();
+    storageB.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 3,
+    }));
+    storageB.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+      chatKey: 'test-chat-1',
+      lastFloorKey: k4,
+      lastRefreshAiCount: 4,
+      lastRefreshMsgId: 7,
+      lastRefreshSwipeId: 0,
+      rollbackThroughAiCount: 4,
+      rollbackNextAiCount: 7,
+      scenes: { deepseek: { ...turn1Scene.deepseek, floorKey: k4 } },
+      refreshCheckpoints: [{
+        lastRefreshAiCount: 1,
+        lastRefreshMsgId: 1,
+        lastRefreshSwipeId: 0,
+        lastFloorKey: k1,
+        scenes: turn1Scene,
+      }],
+    }));
+    const chatB = chat.slice(0, 8).map((m) => ({ ...m }));
+    const hB = await mountRuntimeHarness({ preview: false, storage: storageB, chatMessages: chatB, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      hB.emitTavernEvent('APP_READY');
+      const stB = hB.api.getState().theaterState;
+      assert.equal(stB.lastRefreshAiCount, 1);
+      assert.equal(stB.sceneSourceFloorNumber, 2);
+      assert.equal(stB.sceneCarryFloorNumber, 8);
+      assert.equal(stB.rollbackNextAiCount, 0);
+      assert.equal(stB.rollbackThroughAiCount, 3);
+      chatB.push({ role: 'user', text: 'u5' });
+      hB.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      assert.match(hB.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+      chatB.push({ role: 'ai', text: makeTail('已回退旧档升级后第5条接管') });
+      hB.emitTavernEvent('MESSAGE_RECEIVED');
+      assert.equal(hB.api.getState().theaterState.scenes.deepseek.steps[0].text, '已回退旧档升级后第5条接管');
+    } finally {
+      hB.api.destroy();
+    }
+  }
+
+  // 3) 冷启动时内容包迟到：最新回复只写“仅内容包新增角色 nova”的有效剧场；
+  //    包到达后无需删消息，必须立刻重检并接管前台（再测试已有 builtin+nova 混写时包到位后补全 nova）
+  {
+    const delayedPack = structuredClone(realPack);
+    delayedPack.characters = [
+      ...(Array.isArray(delayedPack.characters) ? delayedPack.characters : []),
+      {
+        id: 'nova',
+        name: '诺娃',
+        realName: 'Nova',
+        alias: ['新星'],
+        color: '#f472b6',
+        homeRoomId: 'living_room',
+        calmPortraitAssetId: 'cl_normal_calm',
+        chibiAssetId: 'glm_sofa_read_sprite',
+        persona: '冷启动延迟内容包测试角色。',
+        greeting: '终于加载完成了。',
+      },
+    ];
+    delayedPack.encounters = [
+      ...(Array.isArray(delayedPack.encounters) ? delayedPack.encounters : []),
+      {
+        id: 'nova_sofa',
+        charId: 'nova',
+        roomId: 'living_room',
+        costumeId: 'normal',
+        spriteAssetId: 'glm_sofa_read_sprite',
+        shortLabel: '客厅待机',
+        title: '客厅小憩',
+        bubble: '✨ 刚报到',
+        x: 50,
+        y: 70,
+        scale: 0.9,
+      },
+    ];
+    delayedPack.portraits = [
+      ...(Array.isArray(delayedPack.portraits) ? delayedPack.portraits : []),
+      { charId: 'nova', costumeId: 'normal', mood: '平静', assetId: 'cl_normal_calm' },
+    ];
+
+    let releaseChannel;
+    const channelGate = new Promise((resolve) => { releaseChannel = resolve; });
+    const delayedFetch = async (url) => {
+      if (url.includes('content/channel-v2.json')) {
+        await channelGate;
+        return { ok: true, status: 200, text: async () => JSON.stringify(realChannel) };
+      }
+      if (url.includes(realChannel.packPath)) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(delayedPack) };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    };
+    const storageC = createMemoryStorage();
+    storageC.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 2,
+      activeCharIds: ['deepseek', 'nova'],
+    }));
+    const chatC = [
+      { role: 'user', text: '看看诺娃在客厅做什么' },
+      {
+        role: 'ai',
+        text: [
+          '正文内容。',
+          '<details class="teahouse-tail" data-teahouse="1"><summary>茶话会剧场</summary>',
+          '@scene who=nova room=living_room encounter=nova_sofa costume=常服 bubble="✨ 新坐标"',
+          '诺娃｜平静｜窗边的星图又标好了两处新坐标。',
+          '@end',
+          '</details>',
+        ].join('\n'),
+      },
+    ];
+    const hC = await mountRuntimeHarness({ preview: false, storage: storageC, chatMessages: chatC, fetchImpl: delayedFetch });
+    try {
+      hC.emitTavernEvent('APP_READY');
+      assert.equal(hC.api.getState().theaterState.lastRefreshAiCount, 0, '内容包尚未就绪时 nova 尚未注册，不得消费刷新基线');
+      releaseChannel();
+      await new Promise((r) => setTimeout(r, 80));
+      assert(hC.api.getActiveCharIds().includes('nova'), '内容包到达后 nova 应加入活跃列表');
+      assert.equal(hC.api.getState().theaterState.lastRefreshAiCount, 1, '内容包到达后必须自动重检并接管当前楼');
+      assert.equal(hC.api.getState().theaterState.scenes.nova?.steps?.[0]?.text, '窗边的星图又标好了两处新坐标。');
+      assert.equal(hC.api.getState().currentRound.placements.nova?.roomId, 'living_room');
+      hC.emitTavernEvent('MESSAGE_UPDATED');
+      assert.equal(hC.api.getState().theaterState.scenes.nova?.steps?.[0]?.text, '窗边的星图又标好了两处新坐标。');
+    } finally {
+      hC.api.destroy();
+    }
+  }
+
+  // 4) 旧缓存迁移严密性：首句相同、房间和后续台词不同的两段剧场，不得认错楼层并错改刷新节奏
+  {
+    const runStrictMigration = async ({ includeFloor2 }) => {
+      const storage = createMemoryStorage();
+      storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+        sfwBaseUrl: 'http://127.0.0.1:4199/',
+        dlcBaseUrl: 'http://empty-dlc.local/',
+        enableTailPrompt: true,
+        refreshEveryFloors: 3,
+      }));
+      const chat = [
+        { role: 'user', text: 'u1' },
+        {
+          role: 'ai',
+          text: includeFloor2
+            ? makeTail('', { room: 'living_room', encounter: 'ds_balcony', steps: ['茶还温着。', '第2楼独有的后续台词'] })
+            : '第2楼历史已经被改写/丢失',
+        },
+        { role: 'user', text: 'u2' },
+        { role: 'ai', text: '第4楼跳过' },
+        { role: 'user', text: 'u3' },
+        { role: 'ai', text: '第6楼跳过' },
+        { role: 'user', text: 'u4' },
+        {
+          role: 'ai',
+          text: makeTail('', { room: 'workshop', encounter: 'ds_tea', steps: ['茶还温着。', '完全不同的工坊后续台词'] }),
+        },
+        { role: 'user', text: 'u5' },
+        { role: 'ai', text: '第10楼在旧版漏写尾块' },
+      ];
+      storage.setItem('aigirls_lounge_theater_v1:test-chat-1', JSON.stringify({
+        chatKey: 'test-chat-1',
+        lastFloorKey: 'floor-9-0-legacy',
+        lastRefreshAiCount: 5,
+        lastRefreshMsgId: 9,
+        lastRefreshSwipeId: 0,
+        scenes: {
+          deepseek: {
+            charId: 'deepseek', roomId: 'living_room', encounterId: 'ds_balcony', costume: '常服', bubble: '🫖 测试', title: '',
+            steps: [
+              { charId: 'deepseek', mood: '平静', text: '茶还温着。' },
+              { charId: 'deepseek', mood: '平静', text: '第2楼独有的后续台词' },
+            ],
+            branches: [], source: 'tail', floorKey: 'floor-9-0-legacy',
+          },
+        },
+      }));
+      const h = await mountRuntimeHarness({ preview: false, storage, chatMessages: chat, fetchImpl: fastFetchPack });
+      try {
+        await new Promise((r) => setTimeout(r, 30));
+        h.emitTavernEvent('APP_READY');
+        h.api.open();
+        const doc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
+        const pill = doc.getElementById('lg-tension-pill').textContent;
+        const st = h.api.getState().theaterState;
+        if (includeFloor2) {
+          assert.equal(st.sceneSourceFloorNumber, 2, '全量精确匹配应唯一定位到第2楼，而非首句相同的第8楼');
+          assert.match(pill, /⚠ 第10楼未见有效剧场（沿用第2楼缓存）/);
+        } else {
+          assert.equal(st.sceneSourceFloorNumber, 0, '第2楼找不到时绝不能认错成第8楼');
+          assert.match(pill, /⚠ 第10楼未见有效剧场（沿用更早缓存）/);
+        }
+        assert.match(pill, /下楼即刷/);
+        chat.push({ role: 'user', text: 'u6' });
+        h.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+        assert.match(h.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+        chat.push({ role: 'ai', text: makeTail('第6轮及时刷新上舞台') });
+        h.emitTavernEvent('MESSAGE_RECEIVED');
+        assert.equal(h.api.getState().theaterState.scenes.deepseek.steps[0].text, '第6轮及时刷新上舞台');
+      } finally {
+        h.api.destroy();
+      }
+    };
+    await runStrictMigration({ includeFloor2: true });
+    await runStrictMigration({ includeFloor2: false });
+  }
+
+  // 5) 次要审计项：无尾块 Swipe 清理往期、删中间楼校准往期楼号、续写按本楼算、关闭尾块不提前重置互动、2->5 顶栏同步
+  {
+    const storageM = createMemoryStorage();
+    storageM.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 2,
+    }));
+    const chatM = [];
+    const hM = await mountRuntimeHarness({ preview: false, storage: storageM, chatMessages: chatM, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      hM.api.open();
+      const docM = hM.doc.getElementById('aigirls-lounge-frame').contentDocument;
+      chatM.push({ role: 'user', text: 'm1' }, { role: 'ai', text: makeTail('首轮台词'), swipe_id: 0 });
+      hM.emitTavernEvent('MESSAGE_RECEIVED');
+      chatM.push({ role: 'user', text: 'm2' }, { role: 'ai', text: '第二轮无尾块', swipe_id: 0 });
+      hM.emitTavernEvent('MESSAGE_RECEIVED');
+      // 续写第2轮必须仍按跳过算（禁止尾块），不能按第3轮算
+      hM.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'continue', {}, false);
+      assert.match(hM.promptInjections.get('cloud_teahouse_theater_tail') || '', /禁止在末尾输出/);
+
+      // 第3轮有有效尾块 -> 再切换到无尾块 swipe，往期必须清理旧 swipe；之后恢复有尾块第3轮再删中间第2轮，往期楼号应校准
+      chatM.push({ role: 'user', text: 'm3' }, { role: 'ai', text: makeTail('第三轮swipe0'), swipe_id: 0 });
+      hM.emitTavernEvent('MESSAGE_RECEIVED');
+      assert(hM.api.getState().theaterState.floorHistory.some((e) => e.msgId === 5 && e.scenes[0].steps[0].text === '第三轮swipe0'));
+      chatM[5] = { role: 'ai', text: '第三轮swipe1（无尾块）', swipe_id: 1 };
+      hM.emitTavernEvent('MESSAGE_SWIPED');
+      assert.equal(hM.api.getState().theaterState.floorHistory.some((e) => e.msgId === 5), false, '切换到无尾块 swipe 后不得在往期保留旧 swipe');
+
+      // 切回有效版本并补齐后续漏写，验证 2->5 改间隔时顶栏与提示一致（剩3楼，不再说下楼即刷）
+      chatM[5] = { role: 'ai', text: makeTail('第三轮正片'), swipe_id: 0 };
+      hM.emitTavernEvent('MESSAGE_SWIPED');
+      // 删掉中间第2轮 (msgId=2,3)，原本 msgId=5 的第3轮前移到 msgId=3（第4楼）
+      chatM.splice(2, 2);
+      hM.emitTavernEvent('MESSAGE_DELETED');
+      const shiftedHist = hM.api.getState().theaterState.floorHistory.find((e) => e.scenes[0]?.steps?.[0]?.text === '第三轮正片');
+      assert(shiftedHist && shiftedHist.msgId === 3 && shiftedHist.floorNumber === 4, '删中间楼后往期楼号必须跟随校准');
+
+      chatM.push({ role: 'user', text: 'm4' }, { role: 'ai', text: '第四轮漏尾块' });
+      hM.emitTavernEvent('MESSAGE_RECEIVED');
+      assert.match(docM.getElementById('lg-tension-pill').textContent, /下楼即刷/);
+      docM.getElementById('btn-settings').click();
+      docM.getElementById('cfg-refreshEveryFloors').value = '5';
+      docM.getElementById('btn-save-settings').click();
+      const pillAfter5 = docM.getElementById('lg-tension-pill').textContent;
+      assert.doesNotMatch(pillAfter5, /下楼即刷/);
+      assert.match(pillAfter5, /剩3楼/);
+
+      // 关闭尾块、间隔=3 时，第2条不得重置本轮已互动标记
+      docM.getElementById('btn-settings').click();
+      docM.getElementById('cfg-enableTailPrompt').checked = false;
+      docM.getElementById('cfg-refreshEveryFloors').value = '3';
+      docM.getElementById('btn-save-settings').click();
+      const chatOff = [];
+      storageM.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(hM.api.getState().config));
+      hM.api.destroy();
+      const hOff = await mountRuntimeHarness({ preview: false, storage: storageM, chatMessages: chatOff, fetchImpl: fastFetchPack });
+      try {
+        chatOff.push({ role: 'user', text: 'o1' }, { role: 'ai', text: '关闭尾块第一条' });
+        hOff.emitTavernEvent('MESSAGE_RECEIVED');
+        hOff.api.getState().currentRound.triggered.add('claude:test');
+        chatOff.push({ role: 'user', text: 'o2' }, { role: 'ai', text: '关闭尾块第二条' });
+        hOff.emitTavernEvent('MESSAGE_RECEIVED');
+        assert.equal(hOff.api.getState().currentRound.triggered.has('claude:test'), true, '关闭尾块间隔=3时第2条不得重置本轮已互动标记');
+      } finally {
+        hOff.api.destroy();
+      }
+    } finally {
+      try { hM.api.destroy(); } catch {}
+    }
+  }
+
+  // 6) 到期楼漏写走沿用后，同一 Swipe 只追加普通变量块/改正文时，不得清空正在沿用的旧剧场；下次仍可补发接管
+  {
+    const storageCarryEdit = createMemoryStorage();
+    storageCarryEdit.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 2,
+    }));
+    const chatCarryEdit = [];
+    const hCE = await mountRuntimeHarness({ preview: false, storage: storageCarryEdit, chatMessages: chatCarryEdit, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      hCE.api.open();
+      const docCE = hCE.doc.getElementById('aigirls-lounge-frame').contentDocument;
+      chatCarryEdit.push({ role: 'user', text: 'c1' }, { role: 'ai', text: makeTail('第1条缓存台词'), swipe_id: 0 });
+      hCE.emitTavernEvent('MESSAGE_RECEIVED');
+      chatCarryEdit.push({ role: 'user', text: 'c2' }, { role: 'ai', text: '第2条跳过', swipe_id: 0 });
+      hCE.emitTavernEvent('MESSAGE_RECEIVED');
+      chatCarryEdit.push({ role: 'user', text: 'c3' }, { role: 'ai', text: '第3条到期漏写尾块', swipe_id: 0 });
+      hCE.emitTavernEvent('MESSAGE_RECEIVED');
+
+      assert.equal(hCE.api.getState().theaterState.lastRefreshAiCount, 1);
+      assert.equal(hCE.api.getState().theaterState.scenes.deepseek?.steps?.[0]?.text, '第1条缓存台词');
+
+      // 在第3条同一个 Swipe (swipe_id=0) 只追加普通变量块，未改动任何剧场内容
+      chatCarryEdit[5] = { role: 'ai', text: '第3条到期漏写尾块\n<UpdateVariable>\n{"命运点数": 10}\n</UpdateVariable>', swipe_id: 0 };
+      hCE.emitTavernEvent('MESSAGE_UPDATED');
+      const stAfterVarEdit = hCE.api.getState().theaterState;
+      assert.equal(stAfterVarEdit.lastRefreshAiCount, 1);
+      assert.equal(stAfterVarEdit.sceneSourceFloorNumber, 2);
+      assert.equal(stAfterVarEdit.sceneCarryFloorNumber, 6);
+      assert.equal(stAfterVarEdit.scenes.deepseek?.steps?.[0]?.text, '第1条缓存台词', '同 Swipe 仅改变量块不得清空沿用的旧台词');
+      assert.match(docCE.getElementById('lg-tension-pill').textContent, /⚠ 第6楼未见有效剧场（沿用第2楼缓存）/);
+
+      // 即使切到另一个无尾块 Swipe 仍应继续沿用第1条而非清缓存
+      chatCarryEdit[5] = { role: 'ai', text: '第3条swipe1也漏尾块', swipe_id: 1 };
+      hCE.emitTavernEvent('MESSAGE_SWIPED');
+      assert.equal(hCE.api.getState().theaterState.scenes.deepseek?.steps?.[0]?.text, '第1条缓存台词', '漏写楼重roll仍漏写时也应继续沿用早期成功台词');
+
+      // 下一条照常请求并接管前台
+      chatCarryEdit.push({ role: 'user', text: 'c4' });
+      hCE.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      assert.match(hCE.promptInjections.get('cloud_teahouse_theater_tail') || '', /<云端茶话会剧场尾块规范>/);
+      chatCarryEdit.push({ role: 'ai', text: makeTail('第4条补发顺利接管'), swipe_id: 0 });
+      hCE.emitTavernEvent('MESSAGE_RECEIVED');
+      assert.equal(hCE.api.getState().theaterState.lastRefreshAiCount, 4);
+      assert.equal(hCE.api.getState().theaterState.scenes.deepseek?.steps?.[0]?.text, '第4条补发顺利接管');
+    } finally {
+      hCE.api.destroy();
+    }
+  }
+
+  // 7) 长聊天删到最近 6 个刷新快照之外（不手动改缓存）：
+  //    interval=3，第1条成功，第3条跳过却写出有效尾块，第4条到期漏写；跑到第26条后再删回第4条，
+  //    不得把第3条当成真实刷新基线来跳过第5条，第5条必须继续请求且写对后立刻上舞台。
+  {
+    const storageLong = createMemoryStorage();
+    storageLong.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      sfwBaseUrl: 'http://127.0.0.1:4199/',
+      dlcBaseUrl: 'http://empty-dlc.local/',
+      enableTailPrompt: true,
+      refreshEveryFloors: 3,
+    }));
+    const chatLong = [];
+    const hLong = await mountRuntimeHarness({ preview: false, storage: storageLong, chatMessages: chatLong, fetchImpl: fastFetchPack });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const sendLong = (text, expectSpec) => {
+        chatLong.push({ role: 'user', text: '下一回合' });
+        hLong.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+        const hasSpec = (hLong.promptInjections.get('cloud_teahouse_theater_tail') || '').includes('<云端茶话会剧场尾块规范>');
+        assert.equal(hasSpec, expectSpec, text);
+        chatLong.push({ role: 'ai', text });
+        hLong.emitTavernEvent('MESSAGE_RECEIVED');
+      };
+
+      sendLong(makeTail('第1条真正刷新'), true);
+      sendLong('第2条正常跳过', false);
+      sendLong(makeTail('第3条跳过却偷写有效尾块'), false);
+      sendLong('第4条到期漏写尾块', true);
+      for (let turn = 5; turn <= 26; turn += 1) {
+        const expectDue = (turn - 5) % 3 === 0;
+        sendLong(expectDue ? makeTail(`第${turn}条正常刷新`) : `第${turn}条跳过`, expectDue);
+      }
+      assert.equal(
+        hLong.api.getState().theaterState.refreshCheckpoints.some((cp) => cp.lastRefreshAiCount <= 4),
+        false,
+        '跑到第26条时第1条成功快照应已自然滑出最近6个检查点窗口',
+      );
+
+      // 删除第5~26轮（每轮2条消息），保留前4轮（8条消息，最新 AI 是漏写尾块的第4条）
+      chatLong.splice(8);
+      hLong.emitTavernEvent('MESSAGE_DELETED', chatLong.length);
+      hLong.emitTavernEvent('MESSAGE_UPDATED');
+
+      chatLong.push({ role: 'user', text: '重聊第5轮' });
+      hLong.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+      assert.match(
+        hLong.promptInjections.get('cloud_teahouse_theater_tail') || '',
+        /<云端茶话会剧场尾块规范>/,
+        '找不到成功快照时不得把第3条跳过尾块当刷新基线，第5条必须请求尾块',
+      );
+      chatLong.push({ role: 'ai', text: makeTail('第5条补发直接接管前台') });
+      hLong.emitTavernEvent('MESSAGE_RECEIVED');
+      assert.equal(hLong.api.getState().theaterState.lastRefreshAiCount, 5);
+      assert.equal(hLong.api.getState().theaterState.scenes.deepseek?.steps?.[0]?.text, '第5条补发直接接管前台');
+    } finally {
+      hLong.api.destroy();
+    }
   }
 });
