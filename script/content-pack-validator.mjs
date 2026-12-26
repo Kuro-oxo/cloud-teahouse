@@ -11,6 +11,7 @@ export const FORBIDDEN_PROTO_KEYS = new Set([
 ]);
 
 export const VALID_ASSET_KINDS = new Set(['background', 'sprite', 'portrait', 'cg', 'bgm']);
+export const VALID_DROP_CATEGORIES = new Set(['gift', 'panty', 'easter', 'item']);
 export const VALID_EFFECT_CAMS = new Set(['normal', 'close', 'intimate']);
 export const VALID_EFFECT_FXS = new Set(['hop', 'shake', 'blush', 'sway', 'lean']);
 export const VALID_EFFECT_LIGHTS = new Set(['evening', 'dim', 'midnight', 'warm_night']);
@@ -28,6 +29,7 @@ export const PACK_LIMITS = {
   maxEncounters: 200,
   maxPortraits: 600,
   maxScenes: 200,
+  maxItemDrops: 64,
   maxStepsPerScene: 80,
   maxBranchesPerScene: 12,
   maxTextLen: 500,
@@ -1227,6 +1229,187 @@ export function validateContentPack(raw, {
     });
   }
 
+  // 10. ItemDrops（房间特殊彩蛋物品刷新：礼盒、遗落私物等，可选，支持纯 JSON + 透明图热更新）
+  const rawItemDrops = raw.itemDrops === undefined ? [] : raw.itemDrops;
+  if (!Array.isArray(rawItemDrops) || rawItemDrops.length > PACK_LIMITS.maxItemDrops) {
+    return fail('BAD_ITEM_DROPS', 'itemDrops 必须为数组且不超过数量上限', 'itemDrops');
+  }
+  const seenDrops = new Set();
+  const itemDrops = [];
+  for (let i = 0; i < rawItemDrops.length; i++) {
+    const dp = rawItemDrops[i];
+    const fp = `itemDrops[${i}]`;
+    if (!isPlainObject(dp) || !isSafePackId(dp.id) || seenDrops.has(dp.id)) {
+      return fail('BAD_DROP_ID', `彩蛋物品 ID 无效或重复：${String(dp?.id || '')}`, `${fp}.id`);
+    }
+    if (typeof dp.title !== 'string' || !dp.title.trim() || dp.title.trim().length > 48) {
+      return fail('BAD_DROP_TITLE', `彩蛋物品(${dp.id}) title 须为 1~48 字`, `${fp}.title`);
+    }
+    const category = dp.category === undefined ? 'item' : String(dp.category || '').trim().toLowerCase();
+    if (!VALID_DROP_CATEGORIES.has(category)) {
+      return fail('BAD_DROP_CATEGORY', `彩蛋物品(${dp.id}) category 无效：${category}`, `${fp}.category`);
+    }
+    if (typeof dp.roomId !== 'string' || !allRoomIds.has(dp.roomId)) {
+      return fail('BAD_DROP_ROOM', `彩蛋物品(${dp.id}) roomId 不存在：${String(dp.roomId || '')}`, `${fp}.roomId`);
+    }
+    if (!Number.isFinite(dp.x) || dp.x < 2 || dp.x > 98 || !Number.isFinite(dp.y) || dp.y < 10 || dp.y > 108 || !Number.isFinite(dp.scale) || dp.scale < 0.15 || dp.scale > 2.5) {
+      return fail('BAD_DROP_POSE', `彩蛋物品(${dp.id}) 坐标或缩放越界`, fp);
+    }
+    let anchor = null;
+    if (dp.anchor !== undefined) {
+      if (!Array.isArray(dp.anchor) || dp.anchor.length !== 2 || !Number.isFinite(dp.anchor[0]) || !Number.isFinite(dp.anchor[1])) {
+        return fail('BAD_DROP_ANCHOR', `彩蛋物品(${dp.id}) anchor 必须为 [x, y]`, `${fp}.anchor`);
+      }
+      anchor = [dp.anchor[0], dp.anchor[1]];
+    }
+    let spriteAssetId = '';
+    if (dp.spriteAssetId !== undefined && dp.spriteAssetId !== '') {
+      const sp = assetMap.get(dp.spriteAssetId);
+      if (!sp || sp.kind !== 'sprite') {
+        return fail('BAD_DROP_SPRITE', `彩蛋物品(${dp.id}) spriteAssetId 须引用 kind="sprite" 资产`, `${fp}.spriteAssetId`);
+      }
+      spriteAssetId = dp.spriteAssetId;
+    }
+    let charId = '';
+    if (dp.charId !== undefined && dp.charId !== '') {
+      if (typeof dp.charId !== 'string' || !allCharIds.has(dp.charId)) {
+        return fail('BAD_DROP_CHAR', `彩蛋物品(${dp.id}) charId 不存在：${String(dp.charId || '')}`, `${fp}.charId`);
+      }
+      charId = dp.charId;
+    }
+    const nsfw = dp.nsfw === true || repoKey === 'dlc' || category === 'panty';
+    if (isSfw && (dp.nsfw === true || category === 'panty')) {
+      return fail('SFW_DLC_LEAK', `主库彩蛋物品(${dp.id}) 禁止声明 NSFW/内裤条目，请放入 DLC 包`, fp);
+    }
+    const unique = dp.unique === undefined ? (category === 'panty') : Boolean(dp.unique);
+    const probability = dp.probability === undefined ? 0.02 : Number(dp.probability);
+    if (!Number.isFinite(probability) || probability < 0.001 || probability > 1) {
+      return fail('BAD_DROP_PROB', `彩蛋物品(${dp.id}) probability 须在 0.001~1 之间`, `${fp}.probability`);
+    }
+    const weight = dp.weight === undefined ? 1 : Number(dp.weight);
+    if (!Number.isFinite(weight) || weight < 0.01 || weight > 100) {
+      return fail('BAD_DROP_WEIGHT', `彩蛋物品(${dp.id}) weight 须在 0.01~100 之间`, `${fp}.weight`);
+    }
+    if (!Array.isArray(dp.narration) || dp.narration.length < 1 || dp.narration.length > 8) {
+      return fail('BAD_DROP_NARRATION', `彩蛋物品(${dp.id}) narration 须为 1~8 句旁白数组`, `${fp}.narration`);
+    }
+    const narration = [];
+    for (let k = 0; k < dp.narration.length; k++) {
+      const line = dp.narration[k];
+      if (typeof line !== 'string' || !line.trim() || line.trim().length > 260) {
+        return fail('BAD_DROP_NARRATION', `彩蛋物品(${dp.id}) narration[${k}] 须为 1~260 字`, `${fp}.narration[${k}]`);
+      }
+      narration.push(line.trim());
+    }
+    const cleanReplyList = (rawList, fallbackList) => {
+      if (rawList === undefined) return fallbackList;
+      if (!Array.isArray(rawList) || rawList.length < 1 || rawList.length > 4) return null;
+      const out = [];
+      for (const s of rawList) {
+        if (typeof s !== 'string' || !s.trim() || s.trim().length > 260) return null;
+        out.push(s.trim());
+      }
+      return out;
+    };
+    const takeReply = cleanReplyList(dp.takeReply, [`你将「${dp.title.trim()}」小心收进了背包。`]);
+    const leaveReply = cleanReplyList(dp.leaveReply, [`你移开视线，装作没看见。`]);
+    if (!takeReply) return fail('BAD_DROP_REPLY', `彩蛋物品(${dp.id}) takeReply 须为 1~4 句有效文本`, `${fp}.takeReply`);
+    if (!leaveReply) return fail('BAD_DROP_REPLY', `彩蛋物品(${dp.id}) leaveReply 须为 1~4 句有效文本`, `${fp}.leaveReply`);
+    if (typeof dp.storyPrompt !== 'string' || !dp.storyPrompt.trim() || dp.storyPrompt.trim().length > 300) {
+      return fail('BAD_DROP_STORY', `彩蛋物品(${dp.id}) storyPrompt 须为 1~300 字`, `${fp}.storyPrompt`);
+    }
+    let bagItem = null;
+    if (dp.bagItem !== undefined) {
+      if (!isPlainObject(dp.bagItem) || hasForbiddenProtoKeys(dp.bagItem)) {
+        return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem 必须为普通对象`, `${fp}.bagItem`);
+      }
+      const bName = dp.bagItem.name === undefined ? dp.title.trim() : String(dp.bagItem.name || '').trim();
+      if (!bName || bName.length > 48) {
+        return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.name 须为 1~48 字`, `${fp}.bagItem.name`);
+      }
+      const bQuality = dp.bagItem.quality === undefined ? '普通' : String(dp.bagItem.quality || '').trim();
+      if (!bQuality || bQuality.length > 20) {
+        return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.quality 须为 1~20 字`, `${fp}.bagItem.quality`);
+      }
+      const bType = dp.bagItem.type === undefined ? (category === 'panty' ? '贴身衣物' : '特殊物品') : String(dp.bagItem.type || '').trim();
+      if (!bType || bType.length > 24) {
+        return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.type 须为 1~24 字`, `${fp}.bagItem.type`);
+      }
+      const bTags = [];
+      if (dp.bagItem.tags !== undefined) {
+        if (!Array.isArray(dp.bagItem.tags) || dp.bagItem.tags.length > 8) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.tags 须为最多 8 项数组`, `${fp}.bagItem.tags`);
+        }
+        for (const t of dp.bagItem.tags) {
+          if (typeof t !== 'string' || !t.trim() || t.trim().length > 24) {
+            return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.tags 元素须为 1~24 字`, `${fp}.bagItem.tags`);
+          }
+          bTags.push(t.trim());
+        }
+      }
+      const bEffects = {};
+      if (dp.bagItem.effects !== undefined) {
+        if (!isPlainObject(dp.bagItem.effects) || hasForbiddenProtoKeys(dp.bagItem.effects)) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 必须为字符串映射对象`, `${fp}.bagItem.effects`);
+        }
+        const entries = Object.entries(dp.bagItem.effects);
+        if (entries.length > 6) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 最多 6 条`, `${fp}.bagItem.effects`);
+        }
+        for (const [ek, ev] of entries) {
+          if (!ek.trim() || ek.trim().length > 24 || typeof ev !== 'string' || !ev.trim() || ev.trim().length > 120) {
+            return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 键值格式无效`, `${fp}.bagItem.effects`);
+          }
+          bEffects[ek.trim()] = ev.trim();
+        }
+      }
+      const bDesc = dp.bagItem.desc === undefined ? '' : String(dp.bagItem.desc || '').trim();
+      if (bDesc.length > 260) {
+        return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.desc 不能超过 260 字`, `${fp}.bagItem.desc`);
+      }
+      bagItem = {
+        name: bName,
+        quality: bQuality,
+        type: bType,
+        tags: bTags,
+        effects: bEffects,
+        desc: bDesc,
+      };
+    }
+    const chatDraft = typeof dp.chatDraft === 'string' && dp.chatDraft.trim() ? dp.chatDraft.trim().slice(0, 160) : '';
+    const bubble = typeof dp.bubble === 'string' && dp.bubble.trim() ? dp.bubble.trim().slice(0, 40) : `✨ ${dp.title.trim()}`;
+    const takeLabel = typeof dp.takeLabel === 'string' && dp.takeLabel.trim() ? dp.takeLabel.trim().slice(0, 48) : '拿走';
+    const leaveLabel = typeof dp.leaveLabel === 'string' && dp.leaveLabel.trim() ? dp.leaveLabel.trim().slice(0, 48) : '无视';
+    seenDrops.add(dp.id);
+    itemDrops.push({
+      id: dp.id,
+      title: dp.title.trim(),
+      category,
+      roomId: dp.roomId,
+      x: dp.x,
+      y: dp.y,
+      scale: dp.scale,
+      ...(anchor ? { anchor } : {}),
+      bubble,
+      ...(spriteAssetId ? { spriteAssetId } : {}),
+      ...(charId ? { charId } : {}),
+      nsfw,
+      unique,
+      probability,
+      weight,
+      narration,
+      takeLabel,
+      leaveLabel,
+      takeReply,
+      leaveReply,
+      storyPrompt: dp.storyPrompt.trim(),
+      ...(bagItem ? { bagItem } : {}),
+      ...(chatDraft ? { chatDraft } : {}),
+      repo: repoKey,
+      revision: rev,
+    });
+  }
+
   return {
     ok: true,
     code: 'OK',
@@ -1248,6 +1431,7 @@ export function validateContentPack(raw, {
       encounters,
       portraits,
       scenes,
+      itemDrops,
     },
   };
 }

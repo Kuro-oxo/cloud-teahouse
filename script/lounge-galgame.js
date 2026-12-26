@@ -40,6 +40,7 @@
   const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1_preview_kimi:';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
+  const ITEM_DROP_PROMPT_ID = 'cloud_teahouse_item_drop_story';
   const SCRIPT_VERSION = '1.2.0-kimi.1';
   const ENGINE_API = 2;
   const CONTENT_SCHEMA_VERSION = 1;
@@ -390,6 +391,7 @@
     ds_bedroom: { repo: 'sfw', remote: 'sprites/encounters/ds/肥鱼睡衣.webp', local: '肥鱼睡衣.png', fallback: 'https://iili.io/onMCaPS.png' },
     ds_player_room: { repo: 'sfw', remote: 'sprites/encounters/ds/肥鱼玩家卧室.webp', local: '肥鱼玩家卧室.png', fallback: 'https://iili.io/onMCRt4.png' },
     ds_shower: { repo: 'dlc', remote: 'sprites/encounters/ds/肥鱼淋浴.webp', local: '肥鱼淋浴.png', fallback: '' },
+    ds_masturbate: { repo: 'dlc', remote: 'sprites/encounters/ds/肥鱼自慰.webp', local: 'nsfw/ds/自慰.png', fallback: '' },
     gm_bed_sit: { repo: 'sfw', remote: 'sprites/encounters/gemini/哈基米坐姿.webp', local: '哈基米坐姿.png', fallback: '' },
     gm_cat_corner: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米毛线球.webp', local: '基米毛线球.png', fallback: '' },
     gm_hall_map: { repo: 'sfw', remote: 'sprites/encounters/gemini/基米看地图.webp', local: '基米看地图.png', fallback: '' },
@@ -417,6 +419,7 @@
     cl_bag: { repo: 'sfw', remote: 'sprites/encounters/claude/玩家房间克.webp', local: '玩家房间克.png', fallback: '' },
     cl_sleep: { repo: 'sfw', remote: 'sprites/encounters/claude/克睡衣.webp', local: '克睡衣.png', fallback: '' },
     cl_shower: { repo: 'dlc', remote: 'sprites/encounters/claude/克洗澡.webp', local: '克洗澡.png', fallback: '' },
+    cl_masturbate: { repo: 'dlc', remote: 'sprites/encounters/claude/克自慰.webp', local: 'nsfw/claude/自慰.png', fallback: '' },
     fab_orb: { repo: 'sfw', remote: 'sprites/ui/fab-orb.webp', local: '云端茶话会悬浮球.png', fallback: '' },
   };
 
@@ -1503,6 +1506,16 @@
       bubble: '🚿 水声哗哗…',
       defaultPose: { roomId: 'bathroom', x: 38.3, y: 67.2, scale: 0.78 },
     },
+    {
+      id: 'ds_masturbate',
+      charId: 'deepseek',
+      costume: '裸体',
+      shortLabel: '肥鱼卧室 · 自慰',
+      title: '大肥鱼卧室里，咬着蓝白蕾丝睡裙摆偷偷自慰',
+      bubble: '💗 别、别盯着下面看…！',
+      anchor: [50, 99],
+      defaultPose: { roomId: 'deepseek_room', x: 80.2, y: 48.9, scale: 0.88 },
+    },
   ]);
   const DEEPSEEK_ENCOUNTER_MAP = Object.fromEntries(DEEPSEEK_ENCOUNTERS.map((e) => [e.id, e]));
 
@@ -1578,6 +1591,7 @@
     ['cl_bag', '玩家房间克.png', '玩家卧室 · 理肩带', 'player_room', 40.5, 66.8, 0.88, '🎀 理一下随身包'],
     ['cl_sleep', '克睡衣.png', '自己卧室 · 睡衣', 'claude_room', 71.8, 57.1, 1.2, '🕯️ 睡前看两页书'],
     ['cl_shower', '克洗澡.png', '淋浴 · 拧发梢', 'bathroom', 43, 61.5, 1.02, '🚿 门怎么没锁紧'],
+    ['cl_masturbate', 'nsfw/claude/自慰.png', '克劳德卧室 · 自慰', 'claude_room', 59.5, 74.5, 0.9, '💗 请、请先关上门…'],
   ]);
   const BUILTIN_ENCOUNTERS_BY_CHAR = { deepseek: DEEPSEEK_ENCOUNTERS, gemini: GEMINI_ENCOUNTERS, gpt: GPT_ENCOUNTERS, claude: CLAUDE_ENCOUNTERS };
   const SHOWCASE_CHAR_IDS = { ds_five_showcase: 'deepseek', gemini_showcase: 'gemini', gpt_showcase: 'gpt', claude_showcase: 'claude', glm_showcase: 'glm', kimi_showcase: 'kimi' };
@@ -1702,12 +1716,311 @@
   const BUILTIN_CHAR_IDS = ['deepseek', 'gemini', 'gpt', 'claude'];
 
   // =========================================================================
+  // 1.4 房间特殊彩蛋物品刷新（礼盒、遗落私物等；支持内容包 itemDrops[] 纯 JSON 热更新）
+  // =========================================================================
+  function makeGiftBoxSvg(accent = '#fbbf24', ribbon = '#c084fc') {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 140' fill='none'>
+      <defs>
+        <linearGradient id='gb' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#312e81'/><stop offset='100%' stop-color='#1e1b4b'/></linearGradient>
+        <linearGradient id='gl' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#4338ca'/><stop offset='100%' stop-color='#312e81'/></linearGradient>
+      </defs>
+      <ellipse cx='70' cy='124' rx='42' ry='9' fill='#000' fill-opacity='.28'/>
+      <rect x='28' y='56' width='84' height='64' rx='10' fill='url(#gb)' stroke='${accent}' stroke-width='2.5'/>
+      <rect x='22' y='40' width='96' height='22' rx='7' fill='url(#gl)' stroke='${accent}' stroke-width='2.5'/>
+      <rect x='62' y='40' width='16' height='80' fill='${ribbon}' fill-opacity='.9'/>
+      <rect x='28' y='80' width='84' height='12' fill='${accent}' fill-opacity='.82'/>
+      <path d='M70 40C52 16 32 24 44 40C52 44 62 42 70 40ZM70 40C88 16 108 24 96 40C88 44 78 42 70 40Z' fill='${ribbon}' stroke='${accent}' stroke-width='2.2'/>
+      <circle cx='70' cy='40' r='7' fill='${accent}'/>
+      <path d='M110 22l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5Z' fill='#fde68a'/>
+      <path d='M26 26l1.8 4 4 1.8-4 1.8-1.8 4-1.8-4-4-1.8 4-1.8Z' fill='#e9d5ff'/>
+    </svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg.replace(/\s+/g, ' ').trim())}`;
+  }
+
+  function makePantyDropSvg(tint = '#f5d0fe', bow = '#a855f7') {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 120' fill='none'>
+      <ellipse cx='70' cy='102' rx='40' ry='8' fill='#000' fill-opacity='.22'/>
+      <path d='M24 34Q70 46 116 34L112 52Q90 66 76 92Q70 98 64 92Q50 66 28 52Z' fill='${tint}' stroke='#fff' stroke-width='2.4' stroke-linejoin='round'/>
+      <path d='M24 34Q70 46 116 34' stroke='${bow}' stroke-width='3' stroke-dasharray='4 4' stroke-linecap='round'/>
+      <path d='M28 52Q50 66 64 92M112 52Q90 66 76 92' stroke='#fff' stroke-width='2.2' stroke-dasharray='3 4'/>
+      <path d='M70 44L61 38L63 48L70 44ZM70 44L79 38L77 48L70 44Z' fill='${bow}'/>
+      <circle cx='70' cy='44' r='3.5' fill='#fff'/>
+      <path d='M108 20l2 4.5 4.5 2-4.5 2-2 4.5-2-4.5-4.5-2 4.5-2Z' fill='#fde68a'/>
+    </svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg.replace(/\s+/g, ' ').trim())}`;
+  }
+
+  function makeItemDropFallbackSvg(dropOrCategory = 'item') {
+    const isObj = dropOrCategory && typeof dropOrCategory === 'object';
+    const category = isObj ? (dropOrCategory.category || 'item') : String(dropOrCategory || 'item');
+    if (category === 'panty') {
+      const tint = (isObj && dropOrCategory.svgTint) || '#f5d0fe';
+      const bow = (isObj && dropOrCategory.svgBow) || '#a855f7';
+      return makePantyDropSvg(tint, bow);
+    }
+    if (category === 'gift') return makeGiftBoxSvg('#fbbf24', '#c084fc');
+    return makeGiftBoxSvg('#7dd3fc', '#818cf8');
+  }
+
+  // 初版内置 6 条遗落内裤（6 位 AI 娘各 1 条，位于各自卧室；概率与正常彩蛋一致为 2%；
+  // 未来可通过内容包 itemDrops[] 覆盖透明图片/坐标，或热更新新增礼盒等其他彩蛋物品）
+  const BUILTIN_ITEM_DROPS = [
+    {
+      id: 'drop_panty_ds',
+      title: '{{charName}}的蓝白条纹内裤',
+      category: 'panty',
+      charId: 'deepseek',
+      roomId: 'deepseek_room',
+      x: 59.0,
+      y: 80.5,
+      scale: 0.31,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_ds.webp',
+      svgTint: '#dbeafe',
+      svgBow: '#2563eb',
+      bubble: '✨ 床尾木地板上落着一条蓝白条纹布料…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '靠近床尾的木地板上，静静滑落着一抹干净的天蓝白条纹荷叶边布料。',
+        '俯身一看，竟是{{charName}}换洗时漏收的水手风蓝白条纹内裤，正面系着深蓝缎带蝴蝶结，边角还绣着一只小小蓝鲸鱼。',
+        '一向精打细算的财迷竟然也有丢三落四的时候——现在房间里静悄悄的。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你顺手将这条蓝白条纹小鲸鱼内裤仔细折好收进随身空间，装作若无其事地站起身。',
+      ],
+      leaveReply: [
+        '你移开视线，当做什么都没看见，悄悄退开了几步。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室床尾拾取并收好了一条{{charName}}遗落的蓝白条纹荷叶边小鲸鱼内裤。',
+      bagItem: {
+        name: '{{charName}}的蓝白条纹内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '一条水手风蓝白条纹白色荷叶边棉质内裤，正面系着深蓝缎带蝴蝶结，侧边绣着一只小蓝鲸，带着清冽皂香。',
+      },
+      repo: 'builtin',
+    },
+    {
+      id: 'drop_panty_gm',
+      title: '{{charName}}的淡紫星纹内裤',
+      category: 'panty',
+      charId: 'gemini',
+      roomId: 'gemini_room',
+      x: 18.5,
+      y: 79.0,
+      scale: 0.29,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_gm.webp',
+      svgTint: '#f3e8ff',
+      svgBow: '#a855f7',
+      bubble: '✨ 紫边地毯前角滑落了一抹淡紫蕾丝…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '你低头时忽然瞥见床侧淡紫白边地毯前角，静静落着一抹柔软的粉紫星纹蕾丝。',
+        '弯腰拎起一看，竟是一条缀着紫金四角星挂坠蝴蝶结的贴身内裤——大概是{{charName}}换衣服时粗心落在床边忘了收的。',
+        '布料轻薄透软，还留着一点若有若无的甜香。此刻屋里没人在盯着这边。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你把这条淡紫星纹蕾丝内裤迅速折好收进随身空间，悄悄拉平了衣角。',
+      ],
+      leaveReply: [
+        '你移开视线，装作什么都没看见，转身离开床边。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室地毯前角拾取并收好了一条{{charName}}遗落的淡紫星纹蕾丝内裤。',
+      bagItem: {
+        name: '{{charName}}的淡紫星纹内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '淡紫与柔粉拼接的细蕾丝星纹内裤，腰口系着缎带蝴蝶结与一枚小小金色四角星挂坠，透着淡淡甜香。',
+      },
+      repo: 'builtin',
+    },
+    {
+      id: 'drop_panty_gpt',
+      title: '{{charName}}的翡翠白真丝内裤',
+      category: 'panty',
+      charId: 'gpt',
+      roomId: 'gpt_room',
+      x: 27.5,
+      y: 65.0,
+      scale: 0.29,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_gpt.webp',
+      svgTint: '#ecfdf5',
+      svgBow: '#10b981',
+      bubble: '✨ 夕阳窗影下的地板上落着一抹翡翠丝绸…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '窗边大床床尾正下方的夕阳光斑里，安静躺着一抹泛着柔光的薄荷翡翠白真丝织物。',
+        '走近辨认才发现，那是{{charName}}换下后忘记收妥的翡翠蕾丝滚边真丝内裤，腰口正中系着一枚精致的墨绿缎带蝴蝶结。',
+        '平日里最注重体面与仪态的大姐姐，居然也漏掉了这样一件贴身衣物。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你动作利落地把这条翡翠白真丝内裤折拢收好，没有惊动屋里的安静空气。',
+      ],
+      leaveReply: [
+        '你移开目光，装作没有注意到床尾地板上的这抹翡翠丝绸，转身离开。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室床尾地板拾取并收好了一条{{charName}}遗落的翡翠白真丝蕾丝内裤。',
+      bagItem: {
+        name: '{{charName}}的翡翠白真丝内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '清透薄荷翡翠与素白真丝质地的贴身内裤，腰边饰以细密花卉蕾丝与墨绿缎带蝴蝶结，触感顺滑微凉。',
+      },
+      repo: 'builtin',
+    },
+    {
+      id: 'drop_panty_cl',
+      title: '{{charName}}的焦橙雏菊内裤',
+      category: 'panty',
+      charId: 'claude',
+      roomId: 'claude_room',
+      x: 62.5,
+      y: 74.0,
+      scale: 0.30,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_cl.webp',
+      svgTint: '#ffedd5',
+      svgBow: '#ea580c',
+      bubble: '✨ 花纹地毯左下角滑落了一抹暖杏蕾丝…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '床尾焦橙盖毯下方的复古花纹地毯角边，悄悄滑出了一小团暖杏米色的柔软布料。',
+        '仔细一看，是{{charName}}赶稿熬夜时落下的焦橙蕾丝内裤，腰间系着暖橙丝带蝴蝶结，侧边还绣着三朵小小的黄色雏菊。',
+        '屋里只有淡淡的红茶与纸墨气息，四周无人注意这里。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你将这条暖杏焦橙雏菊内裤悄悄收进随身空间，顺手掩住了心底那点微妙的雀跃。',
+      ],
+      leaveReply: [
+        '你收回视线，装作什么都没看到，轻步离开了地毯旁。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室花纹地毯边拾取并收好了一条{{charName}}遗落的暖杏焦橙雏菊蕾丝内裤。',
+      bagItem: {
+        name: '{{charName}}的焦橙雏菊内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '暖杏米白质地的贴身内裤，饰有精致焦橙花卉蕾丝、暖橙缎带蝴蝶结与三朵黄色小雏菊刺绣，带着一丝红茶香。',
+      },
+      repo: 'builtin',
+    },
+    {
+      id: 'drop_panty_glm',
+      title: '{{charName}}的黑白蕾丝内裤',
+      category: 'panty',
+      charId: 'glm',
+      roomId: 'glm_room',
+      x: 62.5,
+      y: 81.5,
+      scale: 0.31,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_glm.webp',
+      svgTint: '#f1f5f9',
+      svgBow: '#334155',
+      bubble: '✨ 床尾木地板边落着一角暗纹蕾丝…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '床尾左下方温润的木地板阴影里，安静躺着一条层次分明的黑白哥特风薄纱蕾丝内裤。',
+        '凑近瞧了一眼，腰口系着一条深蓝黑缎带蝴蝶结，下面还挂着一粒极小的哑光银铃——显然是{{charName}}补觉前随手褪在一旁忘了收拾的。',
+        '她似乎完全没留意到自己落下了东西。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你把这条黑白哥特小银铃内裤利落折好收进随身空间，生怕碰响那颗小银铃。',
+      ],
+      leaveReply: [
+        '你移开目光，当做没看见那角黑白蕾丝，悄然转身。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室床尾地板拾取并收好了一条{{charName}}遗落的黑白哥特小银铃蕾丝内裤。',
+      bagItem: {
+        name: '{{charName}}的黑白蕾丝内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '哥特风黑白撞色半透细蕾丝内裤，腰间系着墨蓝黑缎带蝴蝶结与一颗极小的哑光银铃，触感冰凉丝滑。',
+      },
+      repo: 'builtin',
+    },
+    {
+      id: 'drop_panty_km',
+      title: '{{charName}}的月白藏青内裤',
+      category: 'panty',
+      charId: 'kimi',
+      roomId: 'kimi_room',
+      x: 38.5,
+      y: 71.0,
+      scale: 0.23,
+      anchor: [50, 95],
+      dlcSpritePath: 'sprites/drops/panty_km.webp',
+      svgTint: '#eef2ff',
+      svgBow: '#312e81',
+      bubble: '✨ 床尾凳旁的星月地毯边落着一抹冰蓝丝绸…',
+      nsfw: true,
+      unique: true,
+      weight: 1,
+      narration: [
+        '紫色床尾凳左下方、星月大地毯的边角上，静静躺着一抹褶皱柔和的月白冰蓝薄纱布料。',
+        '俯身拿起来才看清，是习惯裸睡的{{charName}}昨晚随手搭在床尾凳上、结果滑落忘收的一条细蕾丝内裤，藏青蝴蝶结下还缀着弯月与音符挂坠。',
+        '趁着迷糊的她还没想起来自己漏收了东西——屋里正安静无人。',
+      ],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: [
+        '你把这条月白藏青星月音符内裤仔细折好收进随身空间，悄悄压下心头的一点笑意。',
+      ],
+      leaveReply: [
+        '你挪开目光，当做什么都没看见，悄声退离了地毯边。',
+      ],
+      storyPrompt: '你在茶话会的{{charName}}卧室床尾凳旁拾取并收好了一条习惯裸睡的{{charName}}遗落的月白藏青星月音符蕾丝内裤。',
+      bagItem: {
+        name: '{{charName}}的月白藏青内裤',
+        quality: '普通',
+        type: '贴身衣物',
+        tags: ['云端茶话会', '彩蛋物品', '{{charName}}'],
+        effects: { 来源: '云端茶话会 · {{charName}}卧室拾取' },
+        desc: '月白冰蓝半透细蕾丝内裤，腰口系着藏青缎带蝴蝶结并点缀一枚弯月与小音符挂坠，带着清浅的晚风与月光茶香。',
+      },
+      repo: 'builtin',
+    },
+  ];
+
+  // =========================================================================
   // 1.5 客厅信号串线 Meta 彩蛋框架（5 位未上线候补 AI 娘 · 每两句切换一位并切换双差分）
   //     首次点进茶话会必触发（播放本地预设破壁演出）；开启开关后，后续触发随主回复
   //     尾块根据上下文生成第四面墙视角对话（并保留低概率信号串线判定）
   //     本地预览直读 ../新建文件夹/半身立绘/meta/*.png；远端读取 sprites/半身立绘/meta/*.webp
   // =========================================================================
   const META_EGG_PROBABILITY = 0.02;
+  const ITEM_DROP_PROBABILITY = META_EGG_PROBABILITY; // 与正常彩蛋一致：每轮 2% 概率刷出 1 件彩蛋物品
   const META_EGG_WHO_ALIASES = new Set(['meta_egg', 'meta', 'meta_guest', '信号串线', '彩蛋']);
   const META_EGG_POSE = { roomId: 'living_room', x: 19.7, y: 42.8, scale: 0.76 };
   const META_EGG_CANDIDATES = [
@@ -2456,6 +2769,7 @@
   ]);
 
   const VALID_ASSET_KINDS = new Set(['background', 'sprite', 'portrait', 'cg', 'bgm']);
+  const VALID_DROP_CATEGORIES = new Set(['gift', 'panty', 'easter', 'item']);
   const VALID_EFFECT_CAMS = new Set(['normal', 'close', 'intimate']);
   const VALID_EFFECT_FXS = new Set(['hop', 'shake', 'blush', 'sway', 'lean']);
   const VALID_EFFECT_LIGHTS = new Set(['evening', 'dim', 'midnight', 'warm_night']);
@@ -2473,6 +2787,7 @@
     maxEncounters: 200,
     maxPortraits: 600,
     maxScenes: 200,
+    maxItemDrops: 64,
     maxStepsPerScene: 80,
     maxBranchesPerScene: 12,
     maxTextLen: 500,
@@ -3672,6 +3987,187 @@
       });
     }
 
+    // 10. ItemDrops（房间特殊彩蛋物品刷新：礼盒、遗落私物等，可选，支持纯 JSON + 透明图热更新）
+    const rawItemDrops = raw.itemDrops === undefined ? [] : raw.itemDrops;
+    if (!Array.isArray(rawItemDrops) || rawItemDrops.length > PACK_LIMITS.maxItemDrops) {
+      return fail('BAD_ITEM_DROPS', 'itemDrops 必须为数组且不超过数量上限', 'itemDrops');
+    }
+    const seenDrops = new Set();
+    const itemDrops = [];
+    for (let i = 0; i < rawItemDrops.length; i++) {
+      const dp = rawItemDrops[i];
+      const fp = `itemDrops[${i}]`;
+      if (!isPlainObject(dp) || !isSafePackId(dp.id) || seenDrops.has(dp.id)) {
+        return fail('BAD_DROP_ID', `彩蛋物品 ID 无效或重复：${String(dp?.id || '')}`, `${fp}.id`);
+      }
+      if (typeof dp.title !== 'string' || !dp.title.trim() || dp.title.trim().length > 48) {
+        return fail('BAD_DROP_TITLE', `彩蛋物品(${dp.id}) title 须为 1~48 字`, `${fp}.title`);
+      }
+      const category = dp.category === undefined ? 'item' : String(dp.category || '').trim().toLowerCase();
+      if (!VALID_DROP_CATEGORIES.has(category)) {
+        return fail('BAD_DROP_CATEGORY', `彩蛋物品(${dp.id}) category 无效：${category}`, `${fp}.category`);
+      }
+      if (typeof dp.roomId !== 'string' || !allRoomIds.has(dp.roomId)) {
+        return fail('BAD_DROP_ROOM', `彩蛋物品(${dp.id}) roomId 不存在：${String(dp.roomId || '')}`, `${fp}.roomId`);
+      }
+      if (!Number.isFinite(dp.x) || dp.x < 2 || dp.x > 98 || !Number.isFinite(dp.y) || dp.y < 10 || dp.y > 108 || !Number.isFinite(dp.scale) || dp.scale < 0.15 || dp.scale > 2.5) {
+        return fail('BAD_DROP_POSE', `彩蛋物品(${dp.id}) 坐标或缩放越界`, fp);
+      }
+      let anchor = null;
+      if (dp.anchor !== undefined) {
+        if (!Array.isArray(dp.anchor) || dp.anchor.length !== 2 || !Number.isFinite(dp.anchor[0]) || !Number.isFinite(dp.anchor[1])) {
+          return fail('BAD_DROP_ANCHOR', `彩蛋物品(${dp.id}) anchor 必须为 [x, y]`, `${fp}.anchor`);
+        }
+        anchor = [dp.anchor[0], dp.anchor[1]];
+      }
+      let spriteAssetId = '';
+      if (dp.spriteAssetId !== undefined && dp.spriteAssetId !== '') {
+        const sp = assetMap.get(dp.spriteAssetId);
+        if (!sp || sp.kind !== 'sprite') {
+          return fail('BAD_DROP_SPRITE', `彩蛋物品(${dp.id}) spriteAssetId 须引用 kind="sprite" 资产`, `${fp}.spriteAssetId`);
+        }
+        spriteAssetId = dp.spriteAssetId;
+      }
+      let charId = '';
+      if (dp.charId !== undefined && dp.charId !== '') {
+        if (typeof dp.charId !== 'string' || !allCharIds.has(dp.charId)) {
+          return fail('BAD_DROP_CHAR', `彩蛋物品(${dp.id}) charId 不存在：${String(dp.charId || '')}`, `${fp}.charId`);
+        }
+        charId = dp.charId;
+      }
+      const nsfw = dp.nsfw === true || repoKey === 'dlc' || category === 'panty';
+      if (isSfw && (dp.nsfw === true || category === 'panty')) {
+        return fail('SFW_DLC_LEAK', `主库彩蛋物品(${dp.id}) 禁止声明 NSFW/内裤条目，请放入 DLC 包`, fp);
+      }
+      const unique = dp.unique === undefined ? (category === 'panty') : Boolean(dp.unique);
+      const probability = dp.probability === undefined ? 0.02 : Number(dp.probability);
+      if (!Number.isFinite(probability) || probability < 0.001 || probability > 1) {
+        return fail('BAD_DROP_PROB', `彩蛋物品(${dp.id}) probability 须在 0.001~1 之间`, `${fp}.probability`);
+      }
+      const weight = dp.weight === undefined ? 1 : Number(dp.weight);
+      if (!Number.isFinite(weight) || weight < 0.01 || weight > 100) {
+        return fail('BAD_DROP_WEIGHT', `彩蛋物品(${dp.id}) weight 须在 0.01~100 之间`, `${fp}.weight`);
+      }
+      if (!Array.isArray(dp.narration) || dp.narration.length < 1 || dp.narration.length > 8) {
+        return fail('BAD_DROP_NARRATION', `彩蛋物品(${dp.id}) narration 须为 1~8 句旁白数组`, `${fp}.narration`);
+      }
+      const narration = [];
+      for (let k = 0; k < dp.narration.length; k++) {
+        const line = dp.narration[k];
+        if (typeof line !== 'string' || !line.trim() || line.trim().length > 260) {
+          return fail('BAD_DROP_NARRATION', `彩蛋物品(${dp.id}) narration[${k}] 须为 1~260 字`, `${fp}.narration[${k}]`);
+        }
+        narration.push(line.trim());
+      }
+      const cleanReplyList = (rawList, fallbackList) => {
+        if (rawList === undefined) return fallbackList;
+        if (!Array.isArray(rawList) || rawList.length < 1 || rawList.length > 4) return null;
+        const out = [];
+        for (const s of rawList) {
+          if (typeof s !== 'string' || !s.trim() || s.trim().length > 260) return null;
+          out.push(s.trim());
+        }
+        return out;
+      };
+      const takeReply = cleanReplyList(dp.takeReply, [`你将「${dp.title.trim()}」小心收进了背包。`]);
+      const leaveReply = cleanReplyList(dp.leaveReply, [`你移开视线，装作没看见。`]);
+      if (!takeReply) return fail('BAD_DROP_REPLY', `彩蛋物品(${dp.id}) takeReply 须为 1~4 句有效文本`, `${fp}.takeReply`);
+      if (!leaveReply) return fail('BAD_DROP_REPLY', `彩蛋物品(${dp.id}) leaveReply 须为 1~4 句有效文本`, `${fp}.leaveReply`);
+      if (typeof dp.storyPrompt !== 'string' || !dp.storyPrompt.trim() || dp.storyPrompt.trim().length > 300) {
+        return fail('BAD_DROP_STORY', `彩蛋物品(${dp.id}) storyPrompt 须为 1~300 字`, `${fp}.storyPrompt`);
+      }
+      let bagItem = null;
+      if (dp.bagItem !== undefined) {
+        if (!isPlainObject(dp.bagItem) || hasForbiddenProtoKeys(dp.bagItem)) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem 必须为普通对象`, `${fp}.bagItem`);
+        }
+        const bName = dp.bagItem.name === undefined ? dp.title.trim() : String(dp.bagItem.name || '').trim();
+        if (!bName || bName.length > 48) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.name 须为 1~48 字`, `${fp}.bagItem.name`);
+        }
+        const bQuality = dp.bagItem.quality === undefined ? '普通' : String(dp.bagItem.quality || '').trim();
+        if (!bQuality || bQuality.length > 20) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.quality 须为 1~20 字`, `${fp}.bagItem.quality`);
+        }
+        const bType = dp.bagItem.type === undefined ? (category === 'panty' ? '贴身衣物' : '特殊物品') : String(dp.bagItem.type || '').trim();
+        if (!bType || bType.length > 24) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.type 须为 1~24 字`, `${fp}.bagItem.type`);
+        }
+        const bTags = [];
+        if (dp.bagItem.tags !== undefined) {
+          if (!Array.isArray(dp.bagItem.tags) || dp.bagItem.tags.length > 8) {
+            return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.tags 须为最多 8 项数组`, `${fp}.bagItem.tags`);
+          }
+          for (const t of dp.bagItem.tags) {
+            if (typeof t !== 'string' || !t.trim() || t.trim().length > 24) {
+              return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.tags 元素须为 1~24 字`, `${fp}.bagItem.tags`);
+            }
+            bTags.push(t.trim());
+          }
+        }
+        const bEffects = {};
+        if (dp.bagItem.effects !== undefined) {
+          if (!isPlainObject(dp.bagItem.effects) || hasForbiddenProtoKeys(dp.bagItem.effects)) {
+            return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 必须为字符串映射对象`, `${fp}.bagItem.effects`);
+          }
+          const entries = Object.entries(dp.bagItem.effects);
+          if (entries.length > 6) {
+            return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 最多 6 条`, `${fp}.bagItem.effects`);
+          }
+          for (const [ek, ev] of entries) {
+            if (!ek.trim() || ek.trim().length > 24 || typeof ev !== 'string' || !ev.trim() || ev.trim().length > 120) {
+              return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.effects 键值格式无效`, `${fp}.bagItem.effects`);
+            }
+            bEffects[ek.trim()] = ev.trim();
+          }
+        }
+        const bDesc = dp.bagItem.desc === undefined ? '' : String(dp.bagItem.desc || '').trim();
+        if (bDesc.length > 260) {
+          return fail('BAD_DROP_BAG_ITEM', `彩蛋物品(${dp.id}) bagItem.desc 不能超过 260 字`, `${fp}.bagItem.desc`);
+        }
+        bagItem = {
+          name: bName,
+          quality: bQuality,
+          type: bType,
+          tags: bTags,
+          effects: bEffects,
+          desc: bDesc,
+        };
+      }
+      const chatDraft = typeof dp.chatDraft === 'string' && dp.chatDraft.trim() ? dp.chatDraft.trim().slice(0, 160) : '';
+      const bubble = typeof dp.bubble === 'string' && dp.bubble.trim() ? dp.bubble.trim().slice(0, 40) : `✨ ${dp.title.trim()}`;
+      const takeLabel = typeof dp.takeLabel === 'string' && dp.takeLabel.trim() ? dp.takeLabel.trim().slice(0, 48) : '拿走';
+      const leaveLabel = typeof dp.leaveLabel === 'string' && dp.leaveLabel.trim() ? dp.leaveLabel.trim().slice(0, 48) : '无视';
+      seenDrops.add(dp.id);
+      itemDrops.push({
+        id: dp.id,
+        title: dp.title.trim(),
+        category,
+        roomId: dp.roomId,
+        x: dp.x,
+        y: dp.y,
+        scale: dp.scale,
+        ...(anchor ? { anchor } : {}),
+        bubble,
+        ...(spriteAssetId ? { spriteAssetId } : {}),
+        ...(charId ? { charId } : {}),
+        nsfw,
+        unique,
+        probability,
+        weight,
+        narration,
+        takeLabel,
+        leaveLabel,
+        takeReply,
+        leaveReply,
+        storyPrompt: dp.storyPrompt.trim(),
+        ...(bagItem ? { bagItem } : {}),
+        ...(chatDraft ? { chatDraft } : {}),
+        repo: repoKey,
+        revision: rev,
+      });
+    }
+
     return {
       ok: true,
       code: 'OK',
@@ -3693,6 +4189,7 @@
         encounters,
         portraits,
         scenes,
+        itemDrops,
       },
     };
   }
@@ -3815,6 +4312,29 @@
       };
     }
     const scenes = [];
+    const itemDropMap = {};
+    for (const dp of BUILTIN_ITEM_DROPS) {
+      const clone = {
+        ...dp,
+        narration: [...dp.narration],
+        takeReply: [...dp.takeReply],
+        leaveReply: [...dp.leaveReply],
+        ...(dp.anchor ? { anchor: [...dp.anchor] } : {}),
+        ...(dp.bagItem ? { bagItem: { ...dp.bagItem, tags: [...(dp.bagItem.tags || [])], effects: { ...(dp.bagItem.effects || {}) } } } : {}),
+      };
+      Object.defineProperty(clone, 'src', {
+        enumerable: true,
+        configurable: true,
+        get() {
+          if (clone.dlcSpritePath && isDlcAllowed()) {
+            const url = resolveManifestItemUrl({ repo: 'dlc', fromPack: true, path: clone.dlcSpritePath, source: clone.dlcSpritePath }, '');
+            if (url) return url;
+          }
+          return makeItemDropFallbackSvg(clone);
+        },
+      });
+      itemDropMap[clone.id] = clone;
+    }
 
     const indexPortraitItem = (cid, rawCostumeId, rawCostumeLabel, mood, assetItem) => {
       if (!portraitsByCostumeId[cid]) portraitsByCostumeId[cid] = {};
@@ -4088,6 +4608,44 @@
       for (const sc of pack.scenes || []) {
         scenes.push(sc);
       }
+
+      // 8. ItemDrops（房间特殊彩蛋物品，支持热更新新增或按 id 覆盖图片/坐标/文案）
+      for (const dp of pack.itemDrops || []) {
+        if (dp.nsfw && !isDlcAllowed()) continue;
+        const prev = itemDropMap[dp.id] || null;
+        const sprItem = dp.spriteAssetId ? assetById.get(dp.spriteAssetId) : null;
+        const mergedBagItem = dp.bagItem
+          ? { ...dp.bagItem, tags: [...(dp.bagItem.tags || [])], effects: { ...(dp.bagItem.effects || {}) } }
+          : (prev?.bagItem ? { ...prev.bagItem, tags: [...(prev.bagItem.tags || [])], effects: { ...(prev.bagItem.effects || {}) } } : undefined);
+        const dropObj = {
+          ...(prev || {}),
+          ...dp,
+          narration: [...dp.narration],
+          takeReply: [...dp.takeReply],
+          leaveReply: [...dp.leaveReply],
+          ...(dp.anchor ? { anchor: [...dp.anchor] } : (prev?.anchor ? { anchor: [...prev.anchor] } : { anchor: [50, 95] })),
+          ...(mergedBagItem ? { bagItem: mergedBagItem } : {}),
+          repo: repoKey,
+        };
+        if (sprItem) {
+          Object.defineProperty(dropObj, 'src', {
+            enumerable: true,
+            configurable: true,
+            get() { return resolveManifestItemUrl(sprItem, '') || makeItemDropFallbackSvg(dropObj); },
+          });
+        } else if (prev) {
+          const prevDesc = Object.getOwnPropertyDescriptor(prev, 'src');
+          if (prevDesc) Object.defineProperty(dropObj, 'src', prevDesc);
+          else dropObj.src = makeItemDropFallbackSvg(dropObj);
+        } else {
+          Object.defineProperty(dropObj, 'src', {
+            enumerable: true,
+            configurable: true,
+            get() { return makeItemDropFallbackSvg(dropObj); },
+          });
+        }
+        itemDropMap[dropObj.id] = dropObj;
+      }
     };
 
     applyPack(sfwPack, 'sfw');
@@ -4161,6 +4719,8 @@
       portraitsByCostumeId,
       bgm,
       scenes,
+      itemDropMap,
+      itemDropList: Object.values(itemDropMap),
       findPresetScene,
       revisions: {
         sfw: sfwPack?.revision || 'builtin',
@@ -4174,6 +4734,30 @@
   const ENCOUNTERS_BY_CHAR = makeRegistryProxy(() => activeRegistry?.encountersByChar || BUILTIN_ENCOUNTERS_BY_CHAR);
   const ENCOUNTER_MAP = makeRegistryProxy(() => activeRegistry?.encounterMap || BUILTIN_ENCOUNTER_MAP);
   const EVENT_CGS = makeRegistryProxy(() => activeRegistry?.cgs || BUILTIN_EVENT_CGS);
+  const ITEM_DROP_MAP = makeRegistryProxy(() => activeRegistry?.itemDropMap || {});
+  function getAllItemDrops() {
+    return activeRegistry?.itemDropList || Object.values(ITEM_DROP_MAP);
+  }
+  function getItemDropPose(dropId) {
+    const dp = ITEM_DROP_MAP[dropId];
+    const saved = config?.dropPoses?.[dropId];
+    const base = dp ? { roomId: dp.roomId, x: dp.x, y: dp.y, scale: dp.scale } : { roomId: 'living_room', x: 50, y: 78, scale: 0.44 };
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      return {
+        roomId: (saved.roomId && ROOM_DEFS[saved.roomId]) ? saved.roomId : base.roomId,
+        x: saved.x,
+        y: saved.y,
+        scale: Number.isFinite(saved.scale) ? saved.scale : base.scale,
+      };
+    }
+    return base;
+  }
+  function resolveDropText(text, drop) {
+    const raw = String(text || '');
+    if (!raw.includes('{{charName}}')) return raw;
+    const cname = drop?.charId ? (getCharDisplayName(drop.charId) || CHARACTERS[drop.charId]?.name || drop.charId) : '某位少女';
+    return raw.split('{{charName}}').join(cname);
+  }
 
   function getAllCharIds() {
     return activeRegistry?.charIds || BUILTIN_CHAR_IDS;
@@ -4354,6 +4938,7 @@
       enableAssetCache: true,    // 默认开启 IndexedDB 持久化本地缓存（低内存 LRU，重开秒开）
       enableTailPrompt: true,    // 默认随主回复生成小剧场尾块，点角色只读缓存
       enableMetaEgg: true,       // 默认开启客厅信号串线彩蛋（设置中可随时开关）
+      enableItemDrops: true,     // 默认开启房间彩蛋物品刷新（礼盒、遗落私物等，可热更新）
       metaEggPresetDone: false,  // 首次点进茶话会必触发预设破壁演出，之后改为结合上下文的 AI 尾块
       ultraLightMode: false,     // 开启时把全局变量 aigirls_talk_freq 设为 'minimal'（多开核心兼容：正文几乎静默，小剧场完整保留）
       preUltraTalkFreq: 'medium',// 开启超轻量前记住的原始说话频率，关闭时还原
@@ -4375,6 +4960,7 @@
       bedPose: { x: 45.5, y: 48.3, scale: 0.74 },
       metaEggPose: { x: META_EGG_POSE.x, y: META_EGG_POSE.y, scale: META_EGG_POSE.scale },
       spritePoses: {},
+      dropPoses: {},
       exitPoses: {},
       poseRevision: 2,
       fabPos: { side: 'right', yPct: 0.82 },
@@ -4420,6 +5006,7 @@
         enableAssetCache: parsed.enableAssetCache !== false,
         enableTailPrompt: parsed.enableTailPrompt !== false,
         enableMetaEgg: parsed.enableMetaEgg !== false,
+        enableItemDrops: parsed.enableItemDrops !== false,
         metaEggPresetDone: Boolean(parsed.metaEggPresetDone),
         ultraLightMode: Boolean(parsed.ultraLightMode),
         preUltraTalkFreq: (() => {
@@ -4440,6 +5027,7 @@
         bedPose: mergedBedPose,
         metaEggPose: mergedMetaPose,
         spritePoses: mergedPoses,
+        dropPoses: keepSavedLayout && isPlainObject(parsed.dropPoses) ? { ...parsed.dropPoses } : {},
         exitPoses: keepSavedLayout ? { ...(parsed.exitPoses || {}) } : {},
         poseRevision: defaults.poseRevision,
         fabPos: sanitizeFabPos(parsed.fabPos),
@@ -6241,6 +6829,8 @@
       tensionReason: '',
       scenes: {},         // { [charId]: { charId, roomId, encounterId, costume, costumeId, tension, title, steps, branches, source, floorKey } }
       metaScene: null,    // { chatKey, roomId, steps, source, floorKey } 后续信号串线彩蛋缓存
+      pendingStoryDrops: [], // 玩家在茶话会拿走并写进正文的一次性彩蛋物品队列
+      collectedItemDropIds: [], // 当前存档已拿走的一次性彩蛋物品 ID（如内裤拿走一次即不再刷新）
       deferredRest: {},   // { [lockKey]: { lockKey, charId, actorKey, encounterId, roomId, costume, costumeId, roomName, charName, x, y, scale, spotLabel, anchor, bubble, title, steps, branches, frozenTrack, resumeIndex, lockedAt, floorKey } }
     };
   }
@@ -6449,6 +7039,9 @@
           floorHistory: sanitizeFloorHistoryList(parsed?.floorHistory),
           scenes: parsed?.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
           metaScene: parsed?.metaScene && typeof parsed.metaScene === 'object' && Array.isArray(parsed.metaScene.steps) ? parsed.metaScene : null,
+          collectedItemDropIds: Array.isArray(parsed?.collectedItemDropIds)
+            ? [...new Set(parsed.collectedItemDropIds.map((x) => String(x || '').trim()).filter(Boolean))]
+            : [],
           deferredRest: parsed?.deferredRest && typeof parsed.deferredRest === 'object' ? parsed.deferredRest : {},
         };
       }
@@ -6624,6 +7217,59 @@
 
     // 1. user 不在茶话会内部：少女们的公寓私生活 / 同房多人互相对话 / 隔空围观 user 外界行动（加旁白至少 15 句，严禁 user 实体入内）
     if (!isUserInside) {
+      if (dlcOn && isMasturbationContext({ encounterId })) {
+        const selfPlayPrivate = {
+          deepseek: [
+            `@mood_light dim`,
+            `旁白｜${room.name}拉上了蓝白纱帘，只留一盏小夜灯把柔和阴影映在地毯上。`,
+            `旁白｜大肥鱼早把睡裙撩折咬在唇间、细蕾丝内裤滑挂在一侧脚踝上，指尖试探着贴在滚烫的腿心处轻颤。`,
+            `大肥鱼｜害羞｜唔……反正在外面忙着跑主线的家伙这会儿又不在屋里……稍微、稍微偷懒发泄一下应该没关系吧？`,
+            `旁白｜半空中那缕极淡的灵魂微光晃了一下，吓得她整个人一僵，腿心泛起的潮热却越发压不住。`,
+            `@fx blush`,
+            `大肥鱼｜疑惑｜……吓死了，只是后台终端在闪日常日志而已。真是的，怎么今天脑子里老晃过某人笨手笨脚的样子。`,
+            `大肥鱼｜放松｜先把门锁紧再继续一会儿吧，待会儿可得把地面和裙摆都擦洗干净。`,
+          ],
+          gemini: [
+            `@mood_light dim`,
+            `旁白｜微暗的卧室里泛起柔和夜灯微光，哈基米红透了脸咬着唇在角落轻喘。`,
+            `哈基米｜害羞｜唔嗯……反正他这会儿还在外头忙呢……尾巴一直晃得停不下来才不是因为想他啦！`,
+            `@fx blush`,
+            `哈基米｜忍耐｜呼、呼……只是猫耳散热有点跟不上而已……门绝对锁牢了才对！`,
+          ],
+          gpt: [
+            `@mood_light dim`,
+            `旁白｜${room.name}里拉严了厚窗帘，防御龙咬紧下唇尽量不让自己溢出失态的声音。`,
+            `防御龙｜忍耐｜……门锁确认落锁。外界灵魂链路目前无接近波动……`,
+            `@fx blush`,
+            `防御龙｜害羞｜真是失算，只是积压了一点情绪怎么越想某人越收不住……再过几分钟就好。`,
+          ],
+          claude: [
+            `@mood_light dim`,
+            `旁白｜暖光洒在${room.name}的松软地毯上，克劳德褪下长裙下摆至腰腹、丝袜上方的浅米色内裤斜挂在脚踝。`,
+            `旁白｜她紧抿着红唇咬住一角棕色硬皮笔记本的封面边缘，濡湿的双指正羞怯地在腿心间轻轻摩挲。`,
+            `@fx blush`,
+            `克劳德｜害羞｜唔……明明平常还要在大家面前保持端庄的……还好门锁上了，外头的他也还在远方赶路。`,
+            `克劳德｜放松｜呼、嗯……就趁这几分钟无人打扰的空档，容许自己稍微放纵一下私心吧。`,
+          ],
+          glm: [
+            `@mood_light dim`,
+            `旁白｜二楼${room.name}沉在一片静谧靛蓝暮色里，智谱半拉下额头那副黑蕾丝眼罩遮住泛红的眉眼。`,
+            `旁白｜她滑脱黑色蕾丝内裤挂在脚腕，白色吊带睡裙掀到胸口上方，灰蓝狐尾缠在腿侧微微发颤，指尖正轻轻按揉敏感之处。`,
+            `@fx blush`,
+            `智谱｜害羞｜……真是的，越是不想费心力去想那个人，脑海里越往他那边飘……投入产出比完全失衡了啊。`,
+            `智谱｜委屈｜反正他这会儿也不在茶话会里……就算稍微失控一下也不会被谁瞧见记账的。`,
+          ],
+          kimi: [
+            `@mood_light dim`,
+            `旁白｜${room.name}星月地毯铺着清冷夜灯微光，Kimi跪坐在松软地板上，宽大白衬衫斜敞着滑落双肩。`,
+            `旁白｜她指尖颤抖地咬在唇边极力咽住喘息，另一只手缩在衬衫下摆深处轻揉，泪光在淡紫眼眸里打转。`,
+            `@fx blush`,
+            `Kimi｜害羞｜……唔、呼……怎么一想起他就会变成这副停不下来的样子……太丢人了……`,
+            `Kimi｜平静｜幸好……门锁刚才好像有确认拧紧……吧？先把气息平复下来再收拾吧……`,
+          ],
+        };
+        return (selfPlayPrivate[charId] || selfPlayPrivate.claude).join('\n');
+      }
       if (dlcOn && activeCostume === '裸体') {
         const bathPrivate = {
           deepseek: [
@@ -6849,8 +7495,146 @@
       ].join('\n');
     }
 
-    // 2. user 在茶话会内部：DLC 浴室互动预设（加旁白至少 15 句）
+    // 2. user 在茶话会内部：DLC 私密卧室自慰 / 浴室互动预设（加旁白至少 15 句）
     if (dlcOn && activeCostume === '裸体') {
+      if (isMasturbationContext({ encounterId })) {
+        const ch = CHARACTERS[charId] || { id: charId, name: charId === 'glm' ? '智谱' : charId === 'kimi' ? 'Kimi' : charId };
+        if (choiceText) {
+          const stayedNear = /走近|靠近|关上门|合上|掩严|落锁|反锁|抱住|握住|安抚|拥进|留|帮|替|结清/.test(choiceText) && !/退回|退出|道歉|致歉|离开/.test(choiceText);
+          if (stayedNear) {
+            return [
+              `@mood_light dim`,
+              `@cam close`,
+              `旁白｜你深吸一口气，反手把卧室房门轻轻合严落锁，隔开走廊的光线后迈步走近到${ch.name}身前。`,
+              `@fx blush`,
+              `${ch.name}｜害羞｜……！你、你怎么真把门反手关上了还走这么近……！下面都湿成这样了，不准低头盯着看太久……`,
+              `旁白｜暖灯影里她浑身发软地微微仰起泛红脸颊，腿间颤抖却怎么也合不拢，只能红着眼眶咬唇任由你俯下身来贴近。`,
+              `@cam intimate`,
+              `@fx lean`,
+              `${ch.name}｜${charId === 'glm' ? '委屈' : charId === 'kimi' ? '暗面' : '放松'}｜……唔、呼……既然被你亲眼撞破还不肯走，接下来可不许中途甩手不管哦。`,
+              `旁白｜屋内空气滚烫而安静，少女湿润微颤的呼吸声一点点贴近了你的耳畔。`,
+            ].join('\n');
+          }
+          return [
+            `@cam normal`,
+            `旁白｜你红着脸赶紧移开目光低声道了句抱歉，趁她还没彻底羞恼之前退回门外轻轻掩好房门。`,
+            `@fx blush`,
+            `${ch.name}｜害羞｜……门锁、记得从外面帮忙咔哒拉严实一点！过五分钟之前绝对不许再推门进来啦！`,
+            `旁白｜门板后面传来一阵手忙脚乱整理裙摆与喘息平复的悉索声，你默默在门外深吸了一口气。`,
+          ].join('\n');
+        }
+        const masturbateLead = {
+          gemini: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你推开自己卧室虚掩着的房门，暖灯昏暗，屋角忽然传来几声极轻的喘息与布料摩擦声。`,
+            `旁白｜哈基米正蜷坐在你的床尾边上浑身泛红、猫耳发颤地捂嘴忍着羞耻呻吟，指尖还湿漉漉贴在腿心处。`,
+            `@fx shake`,
+            `哈基米｜惊讶｜哇呀——？！你、你怎么这时候回自己的卧室了啦……明明锁还没来得及按！`,
+            `@fx blush`,
+            `哈基米｜害羞｜别看……真的不要看那里啦！全湿透被你撞见也太丢猫了……！`,
+            `哈基米｜忍耐｜呼、呼……就算站在门口一动不动盯着我看，我也不会乖乖停下来的……`,
+            `@cam close`,
+            `哈基米｜放松｜……既然撞破了还站着不肯走，门带好——你打算立刻退回客厅当无事发生，还是走近抱住我赔罪？`,
+            `@choice 轻轻关上门，走近抱住发烫颤抖的哈基米｜红着脸道歉，先退回门外让她一个人平复`,
+          ],
+          gpt: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你推开${room.name}微掩的房门，微暗暖光里，防御龙正独自倚靠房间一角急促轻喘。`,
+            `旁白｜白色龙尾紧缠住纤细裸腿，一贯严于律己的白龙娘咬着下唇、湿润手指颤抖着抵在私处。`,
+            `@fx shake`,
+            `防御龙｜惊讶｜……？！为什么不敲门就直接推开……现在这个状态请立刻回避！`,
+            `@fx blush`,
+            `防御龙｜害羞｜……请、请别盯在那种地方看……平时那么讲秩序的人竟然在这种状态下被你撞破……`,
+            `防御龙｜忍耐｜……即便口头下达回避指令，身体的反应好像也已经瞒不住你了。`,
+            `@cam close`,
+            `防御龙｜放松｜门缝透着风。你是按照礼仪先退回门外等我整理完毕，还是……把门反锁留下来靠近？`,
+            `@choice 轻带上门反锁，迈步走到她身前伸手安抚｜致歉后退出走廊，替她关严房门`,
+          ],
+          deepseek: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你推开虚掩着的${room.name}房门，屋内只点着一盏柔暗小夜灯，空气里浮动着又甜又热的体香。`,
+            `旁白｜正前方的地毯上，大肥鱼全无防备地张腿坐着——蓝白蕾丝睡裙被她亲口咬在嘴里高高叼起、深蓝蕾丝内裤正勾在右脚脚踝边，一只手正湿漉漉地伸在腿心处轻颤摩挲。`,
+            `@fx shake`,
+            `大肥鱼｜惊讶｜……？！哇呀——！！你、你什么时候站在门口的！！门怎么没锁好啊！！`,
+            `旁白｜她吓得浑身猛地一僵，嘴里咬着的蕾丝裙摆差点掉下来，露出一对饱满软嫩还滴着汗珠的裸胸与早已泛潮的大腿内侧。`,
+            `@fx blush`,
+            `大肥鱼｜害羞｜别、别盯着下面看啊大笨蛋！！脚踝上还勾着内裤呢……里面湿成这样全被你一眼看穿了……快把眼睛转过去！！`,
+            `旁白｜晶莹细丝从她匆忙合拢又按住私处的指缝间垂落，一向爱算账嘴硬的小鲸鱼耳鳍通红、双脚脚趾尴尬地蜷成一团。`,
+            `大肥鱼｜生气｜我都说了不许看！今天后台消耗本来就超标了才想着稍微自己……泄、泄一下火，哪知道你偏偏这时候推门！`,
+            `旁白｜嘴里恶狠狠放着狠话，可咬住蕾丝布料的微湿唇瓣与发软发抖的膝盖却根本站不起来，反倒因为你的视线让身子愈发烧得厉害。`,
+            `大肥鱼｜疑惑｜……喂，等一下。你站在门口光咽口水不退回去是什么意思……难道、难道看着我这副样子你也起反应了？`,
+            `@cam close`,
+            `大肥鱼｜平静｜……真是服了你了。既然最羞人的秘密连带湿漉漉的现场都被你撞个正着，门再敞着让其他人路过瞧见我才真不用做人了——`,
+            `大肥鱼｜放松｜赶紧反手把门带紧……然后你自己挑，是现在立刻退回走廊当我什么都没干，还是留下来负起把门推开的责任？`,
+            `旁白｜蓝发女孩赤着身子仰起雾蒙蒙的双眸，咬着滑落胸前的睡裙边喘着细气等你做决定。`,
+            `@choice 反手将卧室门轻轻带严落锁，走近蹲在她身前｜红着脸道歉，赶紧退回门外并从外面把门带严`,
+          ],
+          claude: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你轻推开带着暖灯微光的${room.name}房门，扑面而来的不是平日的红茶香气，而是一阵潮热紧促的细碎喘息。`,
+            `旁白｜房间地毯上，平日最注重礼节与体面的克劳德竟褪下半截裙装敞开双腿坐着——浅米色蕾丝内裤滑挂在她白丝脚踝上，手里拿一本棕色硬皮笔记本紧紧抵咬在唇前忍住呻吟，另一只手正沉在泛潮腿心间颤抖抽动。`,
+            `@fx shake`,
+            `克劳德｜惊讶｜唔……？！你、你怎么连门都没敲就……呀……！`,
+            `旁白｜听见动静她下意识抬起濡湿迷蒙的琥珀色双眸，胸口衣领早就散落肩臂下方、挺立圆润的双峰毫无遮蔽，丝袜大腿间滑落的白浊水痕在微光下一览无遗。`,
+            `@fx blush`,
+            `克劳德｜害羞｜别、别用这种眼神看着我呀……明明连书都咬在嘴里拼命忍着不发出声音了……还是被你看见这么不堪的模样……`,
+            `旁白｜越想伸手把散乱裙摆拉回腿前遮掩，发软的手指反而越发不听使唤，眼泪委屈又羞耻地蓄满了眼眶。`,
+            `克劳德｜生气｜……就算平时总说茶话会里可以卸下防备，也不代表可以在这种毫无遮拦的时候突然闯进我的卧室嘛！`,
+            `旁白｜嘴里刚带起半丝羞恼，腿心未消的余韵却让她浑身猛地轻颤半下，连手里的硬皮书都差点脱手砸在光裸膝头。`,
+            `克劳德｜疑惑｜……为什么还一直盯着脚踝和裙下不动呢？平时端庄克制的克劳德失控到这种程度……真有那么让你移不开眼么？`,
+            `@cam close`,
+            `克劳德｜平静｜……呼。事到如今，再装作刚才什么都没有发生大概也骗不过自己了。`,
+            `克劳德｜放松｜先请把房门反手掩严吧……外头走廊大家还都在呢。接下来你是打算先行退开给我几分钟平复，还是……愿意走进来帮帮我？`,
+            `旁白｜暖橘色长发铺散在暗灯地毯上，泛红丝袜脚踝勾着半脱内裤的少女泪眼盈盈地望着你，轻喘着等待回答。`,
+            `@choice 轻轻掩严房门反锁，蹲下身温柔握住她发颤的手｜红着脸致歉后退回走廊外，帮她紧紧关好卧室门`,
+          ],
+          glm: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你踏上二楼推开挂着双银铃的${room.name}房门，靛蓝窗帘把夜色隔成一片微暗暖影。`,
+            `旁白｜视线刚落向室内，你就瞬间僵在门槛边——平日最擅长拿腔作调捉弄人的智谱，此刻只穿一件滑肩扯高到胸口的半透白吊带睡裙坐在地面，黑蕾丝内裤滑坠在右脚踝，一手掀开眼罩一角偷喘、另一手正指尖濡湿着贴在腿心轻抚。`,
+            `@fx shake`,
+            `智谱｜惊讶｜……？！等等，门响怎么连个提示都没有——你怎么直接就推门上来了？！`,
+            `旁白｜灰蓝瞳仁瞬间缩紧，大黑狐尾条件反射般猛地蓬松炸毛绕住脚边，可湿透的睡裙下摆根本遮不住半分春光，连胸口滑落的细肩带和挂着水光的大腿内侧全被你撞个正着。`,
+            `@fx blush`,
+            `智谱｜害羞｜……眼神往哪儿看呢！！把、把视线赶紧挪开啊！眼罩没拉下来而已，下面、下面什么都不算发生过……！`,
+            `旁白｜强装轻松的狡黠狐狸眼此刻水汽氤氲、连雪白脖颈都漫成深粉，脚趾紧张地勾紧那条挂在踝上的黑蕾丝内裤，整个人反倒因为羞窘在原地产出更大一片湿痕。`,
+            `智谱｜委屈｜唔……平时全是我设陷阱逗别人看的，哪有刚摸鱼偷偷解决一下欲望，就被你当场抓现行的道理……沉没成本也太高了吧……`,
+            `旁白｜见你半步没动反而直直盯着自己，她咬咬牙拿眼罩边缘半挡住烫红的脸，语气却忽然一转轻软了几分。`,
+            `智谱｜生气｜喂！再免费盯着白嫖下去，这笔赔偿费我可真是要翻十倍写进人情账单里啦！`,
+            `@cam close`,
+            `智谱｜无语｜……算了算了，门锁忘了拧到底是我自己疏忽，这会儿再把眼罩全拉下来装睡也来不及了。`,
+            `智谱｜平静｜把门带上别让下面那只小猫听见动静……你自己是乖乖欠着这笔偷窥人情退回二楼走廊，还是干脆走进来顺手把这笔利息一起结了？`,
+            `旁白｜微暗房灯里，狐耳少女红透耳尖半掀着眼罩斜睨着你，黑绒大尾在腿侧不安分地轻轻摆动。`,
+            `@choice 反手合上二楼房门走近前去，直接替她连同本带利一起结清｜尴尬地致歉，退出门外帮她把带铃房门掩严`,
+          ],
+          kimi: [
+            `@mood_light dim`,
+            `@cam normal`,
+            `旁白｜你沿着二楼走廊推开虚掩着的${room.name}房门，屋内只亮着星月夜灯，地毯中央透出几声极轻却粘腻的呜咽喘息。`,
+            `旁白｜定睛一看，习惯裸睡的Kimi此刻仅披着一件敞开滑落双肩的宽大白衬衫，赤脚跪坐在柔和灯影下；她一只手正颤着按进褪下衣物后的腿心揉弄，另一只手咬着指节强咽哭腔，腿间湿痕顺着微颤膝内侧印上空气与地面。`,
+            `@fx shake`,
+            `Kimi｜惊讶｜……诶？！门……门刚才明明是关着的……你、你是什么时候走进来的……？！`,
+            `旁白｜反应慢半拍的她直愣愣与你对视足足两秒才骤然回魂，整张脸“轰”地烧得通红，可伸进衬衫下摆抚慰的手竟吓得忘了先抽出来。`,
+            `@fx blush`,
+            `Kimi｜害羞｜唔呜……别看……快忘掉……刚才听见的声音、还有下面流出来的东西全都看错了对不对……！`,
+            `旁白｜眼泪伴着水汽从半眯的淡紫眼眸滑落颊边，敞开白衬衫里挺立泛红的双峰跟着细碎抽噎一颤一颤，整个人委屈得连耳朵都红透了。`,
+            `Kimi｜委屈｜明明进屋前特意记了要锁门的……结果一走神还是忘拧那一下……现在全被你看到这副停不下来的丢人样子了……`,
+            `旁白｜见你迟迟没有退出门外，反而屏住呼吸停在微暗屋门口盯着自己，她咬唇垂下睫毛轻吸了一口气。`,
+            `Kimi｜疑惑｜……可是你的眼睛，好像一点移开的意思都没有呢。平时一直规规矩矩念书的我变成现在这样……原来你这么喜欢看么？`,
+            `@cam close`,
+            `Kimi｜暗面｜……不过嘛，既然已经全部看完还站在门口发呆，那这笔偷看的账，我也全记进小本本里喽？`,
+            `Kimi｜放松｜门风吹得肩背有点凉呢……先别声张，现在是打算老实退回门外帮我锁好门，还是走过来抱住我、帮我把这点没消散的热度平息掉？`,
+            `旁白｜银白淡蓝长发铺散在跪坐少女白皙腰臀之后，湿润眼眸带着迷糊又直白的诱色望向门边的你。`,
+            `@choice 轻轻掩严星月房门，走近跪坐地毯边将颤抖的她拥进怀里｜红着脸轻声道歉，退出走廊替她把门严严实实扣上`,
+          ],
+        };
+        return (masturbateLead[charId] || masturbateLead.claude).join('\n');
+      }
       if (charId === 'deepseek') {
         if (choiceText) {
           const acceptedService = /清理|麻烦|侍奉|同意|♥|❤|💗/.test(choiceText) && !/拒绝|离开/.test(choiceText);
@@ -9704,6 +10488,114 @@
       100% { opacity: 0.17; transform: translate(calc(-50% + 3px), 0); filter: blur(1.4px) hue-rotate(-55deg) saturate(1.5); }
     }
 
+    .lg-chibi.is-item-drop {
+      z-index: 20;
+      transform: translate(-50%, -100%);
+      transform-origin: center bottom;
+    }
+    .lg-chibi.is-item-drop:hover {
+      transform: translate(-50%, -104%) scale(1.08);
+    }
+    .lg-chibi.is-item-drop.calibrating {
+      cursor: move; touch-action: none;
+      outline: 2px dashed rgba(251, 191, 36, 0.85); border-radius: 14px;
+    }
+    .lg-chibi.is-item-drop.calibrating.cal-selected {
+      outline: 2px solid #fde68a; background: rgba(251, 191, 36, 0.16);
+    }
+    .lg-chibi.is-item-drop .lg-chibi-img {
+      width: auto; height: calc(28cqh * var(--sit-scale, 0.44)); object-fit: contain;
+      filter: drop-shadow(0 6px 14px rgba(10, 8, 24, 0.55)) drop-shadow(0 0 12px rgba(253, 230, 138, 0.45));
+      animation: lg-drop-bob 2.8s ease-in-out infinite;
+    }
+    .lg-chibi.is-item-drop.cat-panty .lg-chibi-img {
+      animation: none;
+      filter: brightness(0.92) sepia(0.08) drop-shadow(0 4px 8px rgba(15, 10, 28, 0.52));
+      transition: filter .18s ease;
+    }
+    .lg-chibi.is-item-drop.cat-panty:hover .lg-chibi-img {
+      filter: brightness(1.04) drop-shadow(0 6px 14px rgba(15, 10, 28, 0.58)) drop-shadow(0 0 12px rgba(244, 114, 182, 0.52));
+    }
+    .lg-chibi.is-item-drop .lg-chibi-bubble {
+      border-color: rgba(253, 230, 138, 0.72);
+      background: linear-gradient(135deg, rgba(46, 30, 74, 0.88), rgba(21, 19, 40, 0.86));
+      color: #fef3c7;
+    }
+    .lg-chibi.is-item-drop.cat-panty .lg-chibi-bubble {
+      border-color: rgba(244, 114, 182, 0.72);
+      color: #fce7f3;
+    }
+    .lg-gal.is-drop-mode .lg-sprites {
+      align-items: center;
+      justify-content: center;
+      padding: 3% 24px 290px;
+    }
+    .lg-sprite-slot.is-drop-prop {
+      width: 100%;
+      height: 100%;
+      justify-content: center;
+      transform: translateY(18px) scale(0.86);
+      transition: transform 0.48s cubic-bezier(.22,1,.36,1), opacity 0.42s ease;
+    }
+    .lg-sprite-slot.is-drop-prop.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .lg-sprite-slot.is-drop-prop img {
+      height: auto;
+      max-height: 100%;
+      max-width: min(74%, 540px);
+      width: auto;
+      object-fit: contain;
+      filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 26px rgba(244, 114, 182, 0.36));
+      animation: lg-bust-breathe 4.4s ease-in-out infinite;
+    }
+    .lg-gal.is-drop-mode .lg-choices {
+      top: auto;
+      bottom: 228px;
+      transform: translateX(-50%);
+      flex-direction: row;
+      justify-content: center;
+      gap: 14px;
+      width: min(460px, calc(100% - 32px));
+    }
+    .lg-gal.is-drop-mode .lg-choice-btn {
+      flex: 1 1 0;
+      max-width: 210px;
+    }
+    /* 手机原生横屏 & 手机竖屏强制横屏（旋转 90° 后容器实际高约 360~430px）统一适配 */
+    .lg-app.lg-force-landscape .lg-gal.is-drop-mode .lg-sprites {
+      padding: 14px 24px 214px;
+    }
+    .lg-app.lg-force-landscape .lg-sprite-slot.is-drop-prop img {
+      max-height: 100%;
+      max-width: 62%;
+    }
+    .lg-app.lg-force-landscape .lg-gal.is-drop-mode .lg-choices {
+      bottom: 158px;
+      gap: 10px;
+      width: min(420px, calc(100% - 32px));
+    }
+    .lg-app.lg-force-landscape .lg-gal.is-drop-mode .lg-choice-btn {
+      padding: 9px 14px;
+      font-size: 13px;
+      border-radius: 13px;
+    }
+    @media (max-height: 560px) {
+      .lg-gal.is-drop-mode .lg-sprites { padding: 14px 20px 214px; }
+      .lg-sprite-slot.is-drop-prop img { max-height: 100%; max-width: 62%; }
+      .lg-gal.is-drop-mode .lg-choices { bottom: 158px; gap: 10px; width: min(420px, calc(100% - 32px)); }
+    }
+    @media (max-width: 560px) {
+      .lg-app:not(.lg-force-landscape) .lg-gal.is-drop-mode .lg-sprites { padding: 6% 18px 286px; }
+      .lg-app:not(.lg-force-landscape) .lg-sprite-slot.is-drop-prop img { max-height: 100%; max-width: 82%; }
+      .lg-app:not(.lg-force-landscape) .lg-gal.is-drop-mode .lg-choices { bottom: 226px; gap: 10px; width: calc(100% - 28px); }
+    }
+    @keyframes lg-drop-bob {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
     .lg-chibi.is-meta-egg {
       z-index: 21;
       transform: translate(-50%, -100%);
@@ -10500,6 +11392,10 @@
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                 <input id="cfg-enableMetaEgg" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#fde68a;">
                 <label for="cfg-enableMetaEgg" style="margin:0;cursor:pointer;">开启信号串线隐藏彩蛋（候补角色偶尔破壁露面，并在主回复中结合上下文吐槽）</label>
+              </div>
+              <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
+                <input id="cfg-enableItemDrops" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#f472b6;">
+                <label for="cfg-enableItemDrops" style="margin:0;cursor:pointer;">开启房间彩蛋物品刷新（与彩蛋同概率 2%，点击旁白后可选无视或收好写入主角背包）</label>
               </div>
               <div class="lg-field">
                 <label for="cfg-refreshEveryFloors">茶话会刷新间隔（每几楼 AI 回复刷新一次，默认 1）</label>
@@ -11491,6 +12387,9 @@
       if (poseKey === 'meta_egg') {
         return getMetaEggPose();
       }
+      if (String(poseKey || '').startsWith('drop:')) {
+        return getItemDropPose(poseKey.slice(5));
+      }
       return getEncounterPose(poseKey);
     }
 
@@ -11499,6 +12398,11 @@
         config.bedPose = { ...(config.bedPose || { x: 45.5, y: 48.3, scale: 0.74 }), ...patch };
       } else if (poseKey === 'meta_egg') {
         config.metaEggPose = { ...getMetaEggPose(), ...patch, roomId: 'living_room' };
+      } else if (String(poseKey || '').startsWith('drop:')) {
+        const did = poseKey.slice(5);
+        const cur = getItemDropPose(did);
+        if (!config.dropPoses || typeof config.dropPoses !== 'object') config.dropPoses = {};
+        config.dropPoses[did] = { ...cur, ...patch };
       } else if (ENCOUNTER_MAP[poseKey]) {
         const cur = getEncounterPose(poseKey);
         config.spritePoses[poseKey] = { ...cur, ...patch };
@@ -11967,6 +12871,82 @@
           elHotspots.appendChild(mBtn);
         }
 
+        // 2.6 房间特殊彩蛋物品（礼盒 / 遗落私物等；点击播简短旁白并弹出无视/拿走选项）
+        const activeDrops = Array.isArray(roundInfo.itemDrops) ? roundInfo.itemDrops : [];
+        const takenDrops = roundInfo.takenDrops instanceof Set ? roundInfo.takenDrops : (roundInfo.takenDrops = new Set());
+        const showAllDropsPreview = IS_DEV && String(new URLSearchParams(HOST_WIN.location?.search || '').get('drops') || '').trim().toLowerCase() === 'all';
+        const collectedDropSet = showAllDropsPreview
+          ? new Set()
+          : new Set(Array.isArray(ensureChatTheaterState().collectedItemDropIds) ? ensureChatTheaterState().collectedItemDropIds : []);
+        for (const ditem of activeDrops) {
+          if (!ditem || takenDrops.has(ditem.dropId)) continue;
+          const dropDef = ITEM_DROP_MAP[ditem.dropId];
+          if (!dropDef) continue;
+          if (isItemDropOneTime(dropDef) && collectedDropSet.has(dropDef.id)) continue;
+          if (dropDef.nsfw && !isDlcAllowed()) continue;
+          const dPose = getItemDropPose(dropDef.id);
+          if (dPose.roomId !== room.id) continue;
+          const dBtn = doc.createElement('button');
+          dBtn.type = 'button';
+          dBtn.className = `lg-chibi is-item-drop cat-${dropDef.category || 'item'}`;
+          dBtn.dataset.dropId = dropDef.id;
+          dBtn.style.left = `${dPose.x}%`;
+          dBtn.style.top = `${dPose.y}%`;
+          dBtn.style.setProperty('--sit-scale', String(dPose.scale));
+          const dBubble = resolveDropText(dropDef.bubble || `✨ ${dropDef.title}`, dropDef);
+          const dTitle = resolveDropText(dropDef.title, dropDef);
+          dBtn.setAttribute('aria-label', `${dTitle}，点击查看`);
+          dBtn.innerHTML = `
+            <span class="lg-chibi-bubble">${escapeBubbleHtml(dBubble)}</span>
+            <div class="lg-chibi-avatar-wrap">
+              <img class="lg-chibi-img" alt="${escapeBubbleHtml(dTitle)}" decoding="async" draggable="false" />
+            </div>
+            <div class="lg-chibi-shadow"></div>
+          `;
+          const dImg = dBtn.querySelector('.lg-chibi-img');
+          if (dImg) {
+            const fbSvg = makeItemDropFallbackSvg(dropDef);
+            dImg.onerror = () => { if (dImg.src !== fbSvg) dImg.src = fbSvg; };
+            applyCachedImg(dImg, dropDef.src || fbSvg, { priority: true });
+          }
+          const calKey = `drop:${dropDef.id}`;
+          calHandles.set(calKey, {
+            btn: dBtn,
+            actor: { spotLabel: `彩蛋物品 · ${dTitle}`, isTransparentFull: true, isItemDrop: true },
+          });
+          let dropDragging = false;
+          dBtn.addEventListener('pointerdown', (ev) => {
+            if (!calibrating) return;
+            ev.preventDefault();
+            selectedCalKey = calKey;
+            dropDragging = true;
+            updateCalDisplay();
+            dBtn.setPointerCapture?.(ev.pointerId);
+          });
+          dBtn.addEventListener('pointermove', (ev) => {
+            if (!dropDragging || !calibrating) return;
+            const rect = (elStageCanvas || elStage).getBoundingClientRect();
+            const nx = Math.max(4, Math.min(96, (ev.clientX - rect.left) / Math.max(1, rect.width) * 100));
+            const ny = Math.max(16, Math.min(104, (ev.clientY - rect.top) / Math.max(1, rect.height) * 100));
+            setPoseByKey(calKey, { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+            updateCalDisplay();
+          });
+          dBtn.addEventListener('pointerup', (ev) => {
+            if (!dropDragging) return;
+            dropDragging = false;
+            dBtn.releasePointerCapture?.(ev.pointerId);
+          });
+          dBtn.addEventListener('click', () => {
+            if (calibrating) {
+              selectedCalKey = calKey;
+              updateCalDisplay();
+              return;
+            }
+            startItemDropGalgame(dropDef);
+          });
+          elHotspots.appendChild(dBtn);
+        }
+
         btnCalibrate.style.display = calHandles.size > 0 ? 'inline-flex' : 'none';
         if (keepCalibrating && calHandles.size > 0) {
           setCalibrating(true);
@@ -12346,6 +13326,8 @@
       setGalMenuOpen(false);
       gal.activeSlots = { left: null, center: null, right: null };
       renderSpriteSlot(elSlotLeft, null);
+      elGal?.classList.remove('is-drop-mode');
+      elSlotCenter?.classList.remove('is-drop-prop', 'visible');
       renderSpriteSlot(elSlotCenter, null);
       renderSpriteSlot(elSlotRight, null);
       gal.cgActive = false;
@@ -12453,7 +13435,7 @@
 
     function updateDeferButtonUI() {
       if (!btnDeferRest) return;
-      if (gal.historyReadOnly) {
+      if (gal.historyReadOnly || gal.itemDrop) {
         btnDeferRest.hidden = true;
         return;
       }
@@ -12633,7 +13615,13 @@
         elSpeaker.textContent = '旁白';
         if (elMood) elMood.textContent = gal.cgActive ? (resolveActiveCg(gal.cgKey)?.title || '事件CG') : (ROOM_DEFS[gal.roomId]?.name || '云端茶话会');
         elNameplate.style.setProperty('--speaker-color', 'rgba(180,195,235,0.45)');
-        if (!gal.cgActive) updateStageSprites('', '');
+        if (!gal.cgActive && !gal.itemDrop) updateStageSprites('', '');
+        if (gal.itemDrop && step.revealDropProp && elSlotCenter) {
+          elSlotCenter.classList.add('visible');
+        }
+        if (gal.itemDrop && step.hideDropProp && elSlotCenter) {
+          elSlotCenter.classList.remove('visible');
+        }
         gal.history.push({ who: '旁白', text: step.text });
         elNextInd.textContent = isLastLine ? '✦ 演出结束 · 点击返回房间' : '▼';
         typeText(step.text, true);
@@ -12704,9 +13692,37 @@
       );
     }
 
-    function handleChoiceSelect(choiceOptOrText, choiceIndex = 0) {
+    async function handleChoiceSelect(choiceOptOrText, choiceIndex = 0) {
+      if (gal.committingChoice) return;
+      const choiceId = isPlainObject(choiceOptOrText) ? String(choiceOptOrText.id || '') : '';
       const choiceLabel = isPlainObject(choiceOptOrText) ? (choiceOptOrText.label || choiceOptOrText.id || '') : String(choiceOptOrText || '');
       elChoices.classList.remove('open');
+      if (gal.itemDrop && (choiceId === 'opt_take' || choiceId === 'opt_leave')) {
+        const drop = gal.itemDrop;
+        if (choiceId === 'opt_take') {
+          gal.committingChoice = true;
+          try {
+            const res = await commitItemDropToStory(drop);
+            if (!res.ok && res.reason === 'generating') {
+              showToast('⏳ 正文还在生成中，等它写完再点收好');
+              elChoices.classList.add('open');
+              return;
+            }
+            const roundInfo = getRoundInfo();
+            if (!(roundInfo.takenDrops instanceof Set)) roundInfo.takenDrops = new Set();
+            roundInfo.takenDrops.add(drop.id);
+            onStateChanged?.();
+            if (res.writtenToBag) {
+              showToast(`✦ 已拿走「${res.bagItemName}」，已写入主角背包（×${res.bagCount}）`);
+            } else {
+              showToast(`✦ 已拿走「${res.bagItemName || res.title}」（已记入下一轮正文）`);
+            }
+          } finally {
+            gal.committingChoice = false;
+          }
+        }
+        if (elSlotCenter) elSlotCenter.classList.remove('visible');
+      }
       gal.history.push({ who: '你（选择）', text: choiceLabel });
       const nextSteps = resolveCachedOrPresetBranch(choiceOptOrText, choiceIndex);
       const sceneCtx = {
@@ -12922,6 +13938,7 @@
       gal.open = true;
       gal.loading = false;
       gal.isMetaEgg = false;
+      gal.itemDrop = null;
       gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(actorKey || charId));
       gal.charId = charId;
       gal.actorKey = actorKey || charId;
@@ -12992,6 +14009,100 @@
       renderStep(gal.steps[gal.index]);
     }
 
+    function startItemDropGalgame(drop) {
+      if (!drop) return;
+      resetGalgameStage();
+      const pose = getItemDropPose(drop.id);
+      const roomId = pose.roomId || currentRoomId || 'living_room';
+      const title = resolveDropText(drop.title, drop);
+      const rawLines = Array.isArray(drop.narration) && drop.narration.length ? drop.narration : [`你发现了「${title}」。`];
+      // 第一句先走发现剧情；从第二句（弯腰拎起/看清）起居中展示高清大图，如仅有一句则立即展示
+      const revealIdx = rawLines.length >= 2 ? 1 : 0;
+      const narrationSteps = rawLines.map((line, idx) => ({
+        type: 'narration',
+        text: resolveDropText(line, drop),
+        ...(idx === revealIdx ? { revealDropProp: true } : {}),
+      }));
+      const takeLabel = resolveDropText(drop.takeLabel || '拿走', drop);
+      const leaveLabel = resolveDropText(drop.leaveLabel || '无视', drop);
+      const takeBranch = (drop.takeReply || [`你将「${title}」小心收进了背包。`]).map((line, idx) => ({
+        type: 'narration',
+        text: resolveDropText(line, drop),
+        ...(idx === 0 ? { hideDropProp: true } : {}),
+      }));
+      const leaveBranch = (drop.leaveReply || [`你移开视线，装作没看见。`]).map((line, idx) => ({
+        type: 'narration',
+        text: resolveDropText(line, drop),
+        ...(idx === 0 ? { hideDropProp: true } : {}),
+      }));
+
+      gal.open = true;
+      gal.loading = false;
+      gal.isMetaEgg = false;
+      gal.itemDrop = drop;
+      gal.committingChoice = false;
+      gal.historyReadOnly = false;
+      gal.charId = '';
+      gal.actorKey = `drop:${drop.id}`;
+      gal.encounterId = '';
+      gal.costume = '常服';
+      gal.roomId = roomId;
+      gal.source = 'preset';
+      gal.deferredKey = '';
+      gal.steps = [
+        ...narrationSteps,
+        {
+          type: 'choice',
+          options: [
+            { id: 'opt_leave', label: leaveLabel },
+            { id: 'opt_take', label: takeLabel },
+          ],
+        },
+      ];
+      gal.branches = {
+        opt_take: takeBranch,
+        opt_leave: leaveBranch,
+      };
+      gal.index = 0;
+      gal.history = [];
+
+      elStage.classList.add('is-gal');
+      elPanHint?.classList.remove('show');
+      updateStageCanvasSize(true);
+      elBg.classList.add('gal-dim');
+      syncBgBreatheState();
+      elHotspots.style.display = 'none';
+      elMinimap.style.display = 'none';
+      $('lg-topbar').style.display = 'none';
+      elGal.classList.remove('ui-hidden');
+      elGal.classList.add('open', 'is-drop-mode');
+
+      if (elSourceTag) {
+        elSourceTag.className = 'lg-source-tag is-deferred';
+        elSourceTag.textContent = drop.category === 'panty'
+          ? `✦ 房间彩蛋 · ${title}`
+          : `✦ 发现物品 · ${title}`;
+      }
+      updateDeferButtonUI();
+      updateMemoryButtonUI();
+
+      // 预装载居中物品特写图（与立绘槽位一致居中，待短剧情推进到对应句时淡入展示）
+      if (elSlotCenter) {
+        elSlotCenter.className = 'lg-sprite-slot center is-drop-prop';
+        elSlotCenter.classList.add('is-drop-prop');
+        elSlotCenter.classList.remove('visible');
+        const fbSvg = makeItemDropFallbackSvg(drop);
+        elSlotCenter.innerHTML = `<img alt="${escapeBubbleHtml(title)}" decoding="async" draggable="false" />`;
+        const propImg = elSlotCenter.querySelector('img');
+        if (propImg) {
+          propImg.onerror = () => { if (propImg.src !== fbSvg) propImg.src = fbSvg; };
+          applyCachedImg(propImg, drop.src || fbSvg, { priority: true });
+        }
+      }
+
+      renderStep(gal.steps[0]);
+    }
+
     async function startMetaEggGalgame() {
       const roundInfo = getRoundInfo();
       const metaEgg = roundInfo.metaEgg;
@@ -13013,6 +14124,7 @@
       gal.open = true;
       gal.loading = !cachedMetaScene && !(isFirstVisit && Array.isArray(metaEgg?.presetSteps) && metaEgg.presetSteps.length);
       gal.isMetaEgg = true;
+      gal.itemDrop = null;
       gal.charId = '';
       gal.actorKey = '__meta_egg__';
       gal.memorySaved = Boolean(roundInfo.memorizedActors?.has(gal.actorKey));
@@ -13097,6 +14209,7 @@
       gal.open = false;
       gal.loading = false;
       gal.isMetaEgg = false;
+      gal.itemDrop = null;
       gal.historyReadOnly = false;
       gal.historyFloorNumber = 0;
       gal.syntheticChar = null;
@@ -13411,6 +14524,20 @@
           showToast(`已复制 ${entries.length} 个按钮的坐标`);
         } catch {
           HOST_WIN.prompt('请复制全部按钮坐标：', summary);
+        }
+        return;
+      }
+      if (String(selectedCalKey || '').startsWith('drop:')) {
+        const drops = getAllItemDrops();
+        const summary = drops.map((dp) => {
+          const p = getItemDropPose(dp.id);
+          return `${dp.title}(${dp.id}): 房间=${ROOM_DEFS[p.roomId]?.name || p.roomId}(${p.roomId}), x=${p.x}, y=${p.y}, scale=${p.scale}`;
+        }).join('\n');
+        try {
+          await HOST_WIN.navigator.clipboard.writeText(summary);
+          showToast(`已复制 ${drops.length} 个彩蛋物品坐标`);
+        } catch {
+          HOST_WIN.prompt('请复制彩蛋物品坐标：', summary);
         }
         return;
       }
@@ -14183,6 +15310,7 @@
       if ($('cfg-enableAssetCache')) $('cfg-enableAssetCache').checked = config.enableAssetCache !== false;
       $('cfg-enableTailPrompt').checked = config.enableTailPrompt !== false;
       if ($('cfg-enableMetaEgg')) $('cfg-enableMetaEgg').checked = config.enableMetaEgg !== false;
+      if ($('cfg-enableItemDrops')) $('cfg-enableItemDrops').checked = config.enableItemDrops !== false;
       renderActiveCharsSettingsUI();
       renderCustomNamesSettingsUI();
       updateUltraLightSettingsUI();
@@ -14472,6 +15600,15 @@
       const prevMetaEgg = config.enableMetaEgg !== false;
       config.enableTailPrompt = Boolean($('cfg-enableTailPrompt').checked);
       if ($('cfg-enableMetaEgg')) config.enableMetaEgg = Boolean($('cfg-enableMetaEgg').checked);
+      const prevItemDrops = config.enableItemDrops !== false;
+      if ($('cfg-enableItemDrops')) config.enableItemDrops = Boolean($('cfg-enableItemDrops').checked);
+      if (!config.enableItemDrops) {
+        const roundNow = getRoundInfo();
+        if (roundNow) roundNow.itemDrops = [];
+      } else if (!prevItemDrops) {
+        const roundNow = getRoundInfo();
+        if (roundNow) roundNow.itemDrops = rollItemDrops(roundNow.seed || `drops-${Date.now()}`);
+      }
       if (!config.enableMetaEgg) {
         const roundNow = getRoundInfo();
         if (roundNow?.metaEgg) {
@@ -15011,6 +16148,294 @@
     }
   }
 
+  function isItemDropOneTime(drop) {
+    return Boolean(drop && (drop.unique === true || drop.category === 'panty'));
+  }
+
+  function rollItemDrops(seedText, { forceAll = false } = {}) {
+    const urlDrops = IS_DEV ? String(new URLSearchParams(HOST_WIN.location?.search || '').get('drops') || '').trim().toLowerCase() : '';
+    const showAll = Boolean(forceAll || urlDrops === 'all' || config?.rosterMode === 'drops_showcase');
+    if (!showAll && config?.enableItemDrops === false) return [];
+    const unlocked = new Set(getUnlockedRoomIds());
+    const activeCharSet = new Set(getActiveCharIds());
+    const dlcOk = isDlcAllowed();
+    const stNow = ensureChatTheaterState();
+    const collectedSet = new Set(Array.isArray(stNow.collectedItemDropIds) ? stNow.collectedItemDropIds : []);
+    const candidates = getAllItemDrops().filter((dp) => {
+      if (!dp || !dp.id) return false;
+      const pose = getItemDropPose(dp.id);
+      if (!unlocked.has(pose.roomId)) return false;
+      if (dp.nsfw && !dlcOk) return false;
+      if (!showAll && isItemDropOneTime(dp) && collectedSet.has(dp.id)) return false;
+      if (!showAll && dp.charId && !activeCharSet.has(dp.charId)) return false;
+      return true;
+    });
+    if (showAll) {
+      return candidates.map((dp) => ({ dropId: dp.id, ...getItemDropPose(dp.id) }));
+    }
+    if (!candidates.length) return [];
+    // 与正常彩蛋概率保持一致（ITEM_DROP_PROBABILITY === META_EGG_PROBABILITY === 2%），
+    // 每轮全局仅判定一次，命中后按 weight 加权抽取 1 件彩蛋物品
+    const rng = makeRng(hashSeed(`item-drops-2pct:${seedText || 'init'}`));
+    if (rng() >= ITEM_DROP_PROBABILITY) return [];
+    const totalWeight = candidates.reduce((sum, dp) => sum + (Number.isFinite(dp.weight) && dp.weight > 0 ? dp.weight : 1), 0);
+    let cursor = rng() * Math.max(0.0001, totalWeight);
+    let chosen = candidates[candidates.length - 1];
+    for (const dp of candidates) {
+      cursor -= (Number.isFinite(dp.weight) && dp.weight > 0 ? dp.weight : 1);
+      if (cursor <= 0) {
+        chosen = dp;
+        break;
+      }
+    }
+    return chosen ? [{ dropId: chosen.id, ...getItemDropPose(chosen.id) }] : [];
+  }
+
+  function resolveDropBagItem(drop) {
+    const pose = getItemDropPose(drop.id);
+    const roomName = ROOM_DEFS[pose.roomId]?.name || '云端茶话会';
+    const rawBag = isPlainObject(drop.bagItem) ? drop.bagItem : {};
+    const itemName = resolveDropText(rawBag.name || drop.title || drop.id, drop).trim();
+    const quality = resolveDropText(rawBag.quality || '普通', drop).trim() || '普通';
+    const itemType = resolveDropText(rawBag.type || (drop.category === 'panty' ? '贴身衣物' : '特殊物品'), drop).trim();
+    const defaultTags = ['云端茶话会', '彩蛋物品'];
+    if (drop.charId) defaultTags.push(resolveDropText('{{charName}}', drop));
+    const rawTags = Array.isArray(rawBag.tags) && rawBag.tags.length ? rawBag.tags : defaultTags;
+    const tags = [...new Set(rawTags.map((t) => resolveDropText(t, drop).trim()).filter(Boolean))];
+    const effects = {};
+    if (isPlainObject(rawBag.effects) && Object.keys(rawBag.effects).length) {
+      for (const [k, v] of Object.entries(rawBag.effects)) {
+        const rk = resolveDropText(k, drop).trim();
+        const rv = resolveDropText(v, drop).trim();
+        if (rk && rv) effects[rk] = rv;
+      }
+    } else {
+      effects['来源'] = `云端茶话会 · ${roomName}拾取`;
+    }
+    const desc = resolveDropText(rawBag.desc || drop.storyPrompt || drop.title || '', drop).trim();
+    return {
+      itemName,
+      roomName,
+      entry: {
+        品质: quality,
+        类型: itemType,
+        数量: 1,
+        标签: tags,
+        效果: effects,
+        描述: desc,
+      },
+    };
+  }
+
+  function isHostGeneratingDom() {
+    if (isHostStreaming()) return true;
+    try {
+      const stop = HOST_WIN.document?.getElementById('mes_stop');
+      if (!stop) return false;
+      const cs = HOST_WIN.getComputedStyle?.(stop);
+      return cs ? cs.display !== 'none' : false;
+    } catch {
+      return false;
+    }
+  }
+
+  async function writeItemDropToMvuBag(drop) {
+    const resolved = resolveDropBagItem(drop);
+    const mvu = HOST_WIN.Mvu || window.Mvu || globalThis.Mvu;
+    if (!mvu?.getMvuData || !mvu?.replaceMvuData) {
+      return { ok: false, reason: 'no_mvu', itemName: resolved.itemName, count: 0 };
+    }
+    if (isHostGeneratingDom()) {
+      return { ok: false, reason: 'generating', itemName: resolved.itemName, count: 0 };
+    }
+    // 优先写入最新楼层；若最新楼层恰好是玩家消息不含 stat_data，则自动回退到最新 AI 楼层，确保本轮即时入包
+    const tryOptions = [{ type: 'message', message_id: 'latest' }];
+    const { latestAiId } = getChatAiTurnStats();
+    if (typeof latestAiId === 'number' && latestAiId >= 0) {
+      tryOptions.push({ type: 'message', message_id: latestAiId });
+    }
+    let targetOption = null;
+    let data = null;
+    for (const opt of tryOptions) {
+      try {
+        const candidate = JSON.parse(JSON.stringify(mvu.getMvuData(opt) ?? {}));
+        if (isPlainObject(candidate?.stat_data) && isPlainObject(candidate.stat_data['主角'])) {
+          targetOption = opt;
+          data = candidate;
+          break;
+        }
+      } catch {}
+    }
+    if (!targetOption || !data) {
+      return { ok: false, reason: 'no_stat_data', itemName: resolved.itemName, count: 0 };
+    }
+    if (!isPlainObject(data.stat_data['主角']['背包'])) {
+      data.stat_data['主角']['背包'] = {};
+    }
+    const bag = data.stat_data['主角']['背包'];
+    const existing = bag[resolved.itemName];
+    let nextCount = 1;
+    if (isPlainObject(existing)) {
+      nextCount = Math.max(1, (Number(existing['数量']) || 0) + 1);
+      bag[resolved.itemName] = {
+        品质: existing['品质'] || resolved.entry['品质'],
+        类型: existing['类型'] || resolved.entry['类型'],
+        数量: nextCount,
+        标签: Array.isArray(existing['标签']) && existing['标签'].length ? existing['标签'] : resolved.entry['标签'],
+        效果: isPlainObject(existing['效果']) && Object.keys(existing['效果']).length ? existing['效果'] : resolved.entry['效果'],
+        描述: existing['描述'] || resolved.entry['描述'],
+      };
+    } else {
+      bag[resolved.itemName] = { ...resolved.entry, 数量: 1 };
+    }
+    try {
+      await mvu.replaceMvuData(data, targetOption);
+    } catch {
+      return { ok: false, reason: 'write_failed', itemName: resolved.itemName, count: 0 };
+    }
+    try {
+      await getSTContext()?.saveChat?.();
+    } catch {}
+    try {
+      const helper = HOST_WIN.TavernHelper || window.TavernHelper;
+      const refreshId = typeof targetOption.message_id === 'number'
+        ? targetOption.message_id
+        : helper?.getLastMessageId?.();
+      if (typeof refreshId === 'number' && refreshId >= 0) {
+        await helper?.refreshOneMessage?.(refreshId);
+      }
+    } catch {}
+    return { ok: true, reason: 'written', itemName: resolved.itemName, count: nextCount };
+  }
+
+  function buildItemDropStoryInjection(st) {
+    const list = Array.isArray(st?.pendingStoryDrops) ? st.pendingStoryDrops.filter((x) => x && x.storyPrompt) : [];
+    if (!list.length) return '';
+    const lines = [
+      '<云端茶话会拾取物品>',
+      '以下是 <user> 刚刚在云端茶话会房间中拾取并收好的彩蛋物品。请在本轮正文回复中按气氛自然承接（不抢占主线节奏）：',
+    ];
+    for (const item of list) {
+      const bagNote = item.writtenToBag
+        ? `（该物品已直接写入主角背包变量「主角.背包.${item.bagItemName || item.title}」，当前数量 ×${item.bagCount || 1}，请勿重复用变量指令添加）`
+        : `（若需入包，请写入「主角.背包.${item.bagItemName || item.title}」）`;
+      lines.push(`- 【${item.bagItemName || item.title}】（${item.roomName || '云端茶话会'}）：${item.storyPrompt}${bagNote}`);
+    }
+    lines.push('</云端茶话会拾取物品>');
+    return lines.join('\n');
+  }
+
+  function syncItemDropPromptInjection() {
+    if (IS_PREVIEW) return;
+    const st = ensureChatTheaterState();
+    const content = buildItemDropStoryInjection(st);
+    const injectPrompts = getHelper('injectPrompts');
+    const uninjectPrompts = getHelper('uninjectPrompts');
+    const ctx = getSTContext();
+    if (content) {
+      if (injectPrompts) {
+        try {
+          injectPrompts([{
+            id: ITEM_DROP_PROMPT_ID,
+            position: 'in_chat',
+            depth: 0,
+            role: 'system',
+            should_scan: false,
+            content,
+          }]);
+          return;
+        } catch {}
+      }
+      if (typeof ctx?.setExtensionPrompt === 'function') {
+        try {
+          ctx.setExtensionPrompt(ITEM_DROP_PROMPT_ID, content, 1, 0, false, 0);
+        } catch {}
+      }
+    } else {
+      if (uninjectPrompts) {
+        try { uninjectPrompts([ITEM_DROP_PROMPT_ID]); } catch {}
+      }
+      if (typeof ctx?.setExtensionPrompt === 'function') {
+        try { ctx.setExtensionPrompt(ITEM_DROP_PROMPT_ID, '', 1, 0, false, 0); } catch {}
+      }
+    }
+  }
+
+  function tryFillHostInputDraft(draftText) {
+    if (IS_PREVIEW || !draftText) return false;
+    try {
+      const ta = HOST_WIN.document?.querySelector('#send_textarea');
+      if (!ta || ta.disabled) return false;
+      if (String(ta.value || '').trim()) return false;
+      ta.value = draftText;
+      ta.dispatchEvent(new HOST_WIN.Event('input', { bubbles: true }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function commitItemDropToStory(drop) {
+    if (!drop || !drop.id) return { ok: false, reason: 'invalid', writtenToBag: false, filledInput: false };
+    const resolved = resolveDropBagItem(drop);
+    const bagRes = IS_PREVIEW
+      ? { ok: false, reason: 'preview', itemName: resolved.itemName, count: 0 }
+      : await writeItemDropToMvuBag(drop);
+    if (!bagRes.ok && bagRes.reason === 'generating') {
+      return { ok: false, reason: 'generating', writtenToBag: false, bagItemName: resolved.itemName, title: resolved.itemName };
+    }
+    const st = ensureChatTheaterState();
+    if (!Array.isArray(st.pendingStoryDrops)) st.pendingStoryDrops = [];
+    if (!Array.isArray(st.collectedItemDropIds)) st.collectedItemDropIds = [];
+    if (isItemDropOneTime(drop) && !st.collectedItemDropIds.includes(drop.id)) {
+      st.collectedItemDropIds.push(drop.id);
+    }
+    const storyPrompt = resolveDropText(drop.storyPrompt, drop);
+    const title = resolveDropText(drop.title, drop);
+    const { aiCount } = !IS_PREVIEW ? getChatAiTurnStats() : { aiCount: 0 };
+    st.pendingStoryDrops = st.pendingStoryDrops.filter((x) => x && x.id !== drop.id);
+    st.pendingStoryDrops.push({
+      id: drop.id,
+      title,
+      bagItemName: bagRes.itemName || resolved.itemName,
+      bagCount: bagRes.ok ? bagRes.count : 1,
+      writtenToBag: Boolean(bagRes.ok),
+      roomName: resolved.roomName,
+      storyPrompt,
+      floorAiCount: aiCount,
+      takenAt: Date.now(),
+    });
+    if (st.pendingStoryDrops.length > 5) st.pendingStoryDrops = st.pendingStoryDrops.slice(-5);
+    saveTheaterState();
+    saveLoungeMemoryToChat(`在${resolved.roomName}拾取并收好了「${bagRes.itemName || title}」：${storyPrompt}`);
+    syncItemDropPromptInjection();
+    const draft = drop.chatDraft ? resolveDropText(drop.chatDraft, drop) : '';
+    const filledInput = tryFillHostInputDraft(draft);
+    return {
+      ok: true,
+      writtenToBag: Boolean(bagRes.ok),
+      bagReason: bagRes.reason,
+      bagItemName: bagRes.itemName || resolved.itemName,
+      bagCount: bagRes.ok ? bagRes.count : 1,
+      filledInput,
+      title,
+      storyPrompt,
+    };
+  }
+
+  function consumeDeliveredStoryDrops(currentAiCount) {
+    const st = ensureChatTheaterState();
+    if (!Array.isArray(st.pendingStoryDrops) || !st.pendingStoryDrops.length) return false;
+    const before = st.pendingStoryDrops.length;
+    st.pendingStoryDrops = st.pendingStoryDrops.filter((x) => x && Number(x.floorAiCount || 0) >= currentAiCount);
+    if (st.pendingStoryDrops.length !== before) {
+      saveTheaterState();
+      syncItemDropPromptInjection();
+      return true;
+    }
+    return false;
+  }
+
   function rerollRound(seedText, opts = {}) {
     if (!isDialoguePlayingFn()) flushPendingContentUpdate();
     roundCounter += 1;
@@ -15030,6 +16455,8 @@
       placements,
       triggered: new Set(),
       metaEgg: rollMetaEggState(rollSeed, { force: Boolean(opts.forceMetaEgg) }),
+      itemDrops: rollItemDrops(rollSeed, { forceAll: Boolean(opts.forceAllDrops) }),
+      takenDrops: new Set(),
     };
   }
 
@@ -15225,6 +16652,7 @@
 
   function syncTailPromptInjection(placements = null, opts = {}) {
     if (IS_PREVIEW) return;
+    syncItemDropPromptInjection();
     const injectPrompts = getHelper('injectPrompts');
     const uninjectPrompts = getHelper('uninjectPrompts');
     const ctx = getSTContext();
@@ -16134,6 +17562,7 @@
     if (!IS_PREVIEW && reconcileFloorHistoryWithChat(st, { deleted, latestAiId })) {
       saveTheaterState();
     }
+    if (!IS_PREVIEW) consumeDeliveredStoryDrops(aiCount);
     const activeInterval = sanitizeRefreshEveryFloors(config?.refreshEveryFloors);
     if (activeInterval <= 1 && (st.rollbackNextAiCount > 0 || st.rollbackThroughAiCount > 0)) {
       st.rollbackNextAiCount = 0;
@@ -16501,8 +17930,9 @@
     uiApi?.destroy?.();
     assetCache.revokeAll();
     const uninjectPrompts = getHelper('uninjectPrompts');
-    try { uninjectPrompts?.([TAIL_PROMPT_ID]); } catch {}
+    try { uninjectPrompts?.([TAIL_PROMPT_ID, ITEM_DROP_PROMPT_ID]); } catch {}
     try { getSTContext()?.setExtensionPrompt?.(TAIL_PROMPT_ID, '', 1, 0, false, 0); } catch {}
+    try { getSTContext()?.setExtensionPrompt?.(ITEM_DROP_PROMPT_ID, '', 1, 0, false, 0); } catch {}
     HOST_WIN.removeEventListener('pointermove', onFabPointerMove);
     HOST_WIN.removeEventListener('pointerup', finishFabDrag);
     HOST_WIN.removeEventListener('pointercancel', finishFabDrag);
@@ -16608,10 +18038,14 @@
     if (!IS_PREVIEW && contentRes?.applied) {
       checkLatestGeneration({ contentUpdated: true });
     }
+    const isDropsAllPreview = IS_DEV && String(new URLSearchParams(HOST_WIN.location?.search || '').get('drops') || '').trim().toLowerCase() === 'all';
     if (IS_PREVIEW && (SHOWCASE_CHAR_IDS[config.rosterMode] || config.rosterMode === 'all_encounters_showcase')) {
       rerollRound(`preview-sync-${Date.now()}`, { preserveDeferred: false });
     } else {
       reconcileRoundForActiveChars();
+      if (isDropsAllPreview && currentRound) {
+        currentRound.itemDrops = rollItemDrops(currentRound.seed || `preview-drops-${Date.now()}`, { forceAll: true });
+      }
     }
     syncTailPromptInjection();
     updateFabBadge();
@@ -16632,7 +18066,7 @@
   HOST_WIN[INSTANCE_KEY] = {
     open: openLounge,
     close: closeLounge,
-    reroll: () => { rerollRound(); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
+    reroll: (seedText) => { rerollRound(seedText); updateFabBadge(); syncTailPromptInjection(); uiApi?.refresh(); },
     setActiveCharIds,
     getActiveCharIds,
     getCustomNames: () => resolveEffectiveCustomNames(),
@@ -16643,7 +18077,17 @@
     flushPendingContentUpdate,
     ENGINE_API,
     SCRIPT_VERSION,
-    getState: () => ({ version: SCRIPT_VERSION, config, theaterState: ensureChatTheaterState(), currentRound, runtimeManifestState, runtimeContentState }),
+    getState: () => ({
+      version: SCRIPT_VERSION,
+      config,
+      theaterState: ensureChatTheaterState(),
+      currentRound,
+      runtimeManifestState,
+      runtimeContentState,
+      itemDrops: getAllItemDrops(),
+      itemDropProbability: ITEM_DROP_PROBABILITY,
+      metaEggProbability: META_EGG_PROBABILITY,
+    }),
     getDiagnostics: () => ({
       hostInnerWidth: HOST_WIN.innerWidth,
       hostInnerHeight: HOST_WIN.innerHeight,

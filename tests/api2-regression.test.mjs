@@ -2716,3 +2716,232 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
     }
   }
 });
+
+test('21. 房间彩蛋物品（初版6条内裤/2%概率）：点击无视不动变量、点击收好直写主角MVU背包并支持热更新', async () => {
+  const DROP_PROMPT_KEY = 'cloud_teahouse_item_drop_story';
+  const packHot = structuredClone(await loadJson(path.join(FIXTURE_ROOT, 'content/packs/r1001-demo-a/pack.json')));
+  packHot.revision = 'r1004-item-drops';
+  packHot.itemDrops = [
+    {
+      id: 'drop_gift_living',
+      title: '热更星月礼盒',
+      category: 'gift',
+      roomId: 'living_room',
+      x: 31.5,
+      y: 72.0,
+      scale: 0.5,
+      bubble: '🎁 热更覆盖的新礼盒',
+      weight: 1,
+      narration: ['客厅地毯边多了一只热更推送的星月礼盒。', '系带打得工工整整，看起来刚放不久。'],
+      takeLabel: '拿走',
+      leaveLabel: '无视',
+      takeReply: ['你收好了这只热更星月礼盒。'],
+      leaveReply: ['你决定暂不触碰它。'],
+      storyPrompt: '你在客厅拾取并收好了热更星月礼盒。',
+      bagItem: {
+        name: '热更星月礼盒',
+        quality: '稀有',
+        type: '礼盒',
+        tags: ['云端茶话会', '彩蛋物品', '节日'],
+        effects: { 来源: '云端茶话会 · 客厅拾取' },
+        desc: '一只系着星月丝带的小巧方盒。',
+      },
+    },
+  ];
+  assert.equal(validateContentPack(packHot, { repoKey: 'sfw' }).ok, true);
+
+  const chatMessages = [{ role: 'user', text: '回房间看看' }, { role: 'ai', text: '正文一' }];
+  const storage = createMemoryStorage();
+  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    dlcBaseUrl: 'http://empty-dlc.local/',
+    enableDlc: true,
+    enableItemDrops: true,
+    rosterMode: 'all_five',
+  }));
+
+  const h = await mountRuntimeHarness({
+    preview: false,
+    chatMessages,
+    storage,
+    fetchImpl: async (url) => {
+      if (url.includes('content/channel-v2.json')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ schemaVersion: 1, packId: 'cloud-teahouse', revision: 'r1004-item-drops', minEngineApi: 2, packPath: 'content/packs/r1004-item-drops/pack.json' }) };
+      }
+      if (url.includes('r1004-item-drops/pack.json')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify(packHot) };
+      }
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+  try {
+    // 1. 校验内置初版 6 条内裤全部注册就位，且与正常彩蛋概率完全一致（2%）
+    const initSt = h.api.getState();
+    assert.equal(initSt.itemDropProbability, initSt.metaEggProbability, '彩蛋物品刷新概率应与正常彩蛋一致');
+    assert.equal(initSt.itemDropProbability, 0.02);
+    const builtinIds = Array.from(initSt.itemDrops, (d) => String(d.id)).sort();
+    assert.deepEqual(builtinIds, [
+      'drop_panty_cl',
+      'drop_panty_ds',
+      'drop_panty_glm',
+      'drop_panty_gm',
+      'drop_panty_gpt',
+      'drop_panty_km',
+    ], '初版应内置 6 位 AI 娘各自的遗落内裤');
+
+    // 2. 挂载模拟 MVU 变量存储与保存/刷新回调
+    let mvuState = {
+      stat_data: {
+        主角: {
+          背包: {},
+        },
+      },
+    };
+    let saveChatCalls = 0;
+    let refreshMsgCalls = 0;
+    const origGetCtx = h.win.SillyTavern.getContext;
+    h.win.SillyTavern.getContext = () => ({
+      ...origGetCtx(),
+      saveChat: async () => { saveChatCalls += 1; },
+    });
+    h.win.TavernHelper.getLastMessageId = () => 1;
+    h.win.TavernHelper.refreshOneMessage = async () => { refreshMsgCalls += 1; };
+    h.win.Mvu = {
+      getMvuData: () => structuredClone(mvuState),
+      replaceMvuData: async (nextData) => { mvuState = structuredClone(nextData); },
+    };
+
+    // 3. 验证 2% 概率闸门：连抽 500 轮不应超过正常低概率范围（且每轮最多 1 件）
+    let hits = 0;
+    for (let i = 0; i < 500; i++) {
+      h.api.reroll(`rate-check-${i}`);
+      const d = h.api.getState().currentRound.itemDrops;
+      assert(d.length <= 1, '每轮至多刷出 1 件彩蛋物品');
+      if (d.length === 1) hits += 1;
+    }
+    assert(hits >= 1 && hits <= 30, `500 轮 2% 彩蛋率命中次数应落在合理区间，实际 ${hits}`);
+
+    // 4. 在哈基米卧室测「无视」与「收好」完整交互
+    await h.api.refreshContentPacks({ force: true });
+    const stBefore = h.api.getState();
+    stBefore.currentRound.itemDrops = [{ dropId: 'drop_panty_gm', roomId: 'gemini_room', x: 27.5, y: 84.5, scale: 0.42 }];
+    stBefore.currentRound.takenDrops = new Set();
+
+    h.api.open();
+    const frameDoc = h.doc.getElementById('aigirls-lounge-frame').contentDocument;
+    // 切到哈基米卧室（等待切房过渡完成）
+    const roomBtn = frameDoc.getElementById('lg-minimap').children.find((node) => node.classList?.contains('lg-mm-node') && node.innerHTML.includes('哈基米卧室'));
+    assert(roomBtn, '应能切换到哈基米卧室');
+    roomBtn.click();
+    await new Promise((r) => setTimeout(r, 210));
+
+    const dropBtn = frameDoc.getElementById('lg-hotspots').children.find((b) => b.dataset?.dropId === 'drop_panty_gm');
+    assert(dropBtn, '哈基米卧室应渲染淡紫星纹内裤热点');
+
+    // 先测「无视」：点开后先走发现短剧情（未亮大图）→ 第 2 句时居中亮出内裤大图 → 弹出「无视 / 拿走」
+    dropBtn.click();
+    assert.equal(h.api.getDiagnostics().iframe.galOpen, true);
+    assert.equal(frameDoc.getElementById('btn-defer-rest').hidden, true);
+    assert.equal(frameDoc.getElementById('lg-gal').classList.contains('is-drop-mode'), true);
+    const slotCenter = frameDoc.getElementById('slot-center');
+    assert.equal(slotCenter.classList.contains('is-drop-prop'), true);
+    assert.equal(slotCenter.classList.contains('visible'), false, '第 1 句发现旁白时先不弹出大图');
+    frameDoc.getElementById('lg-gal').click(); // finish step 0
+    frameDoc.getElementById('lg-gal').click(); // advance to step 1 (reveal drop prop)
+    assert.equal(slotCenter.classList.contains('visible'), true, '第 2 句时居中展示内裤大图');
+    for (let k = 0; k < 4; k++) frameDoc.getElementById('lg-gal').click();
+    const choiceBtns1 = frameDoc.getElementById('lg-choices').children;
+    assert.deepEqual(Array.from(choiceBtns1, (b) => b.textContent), ['无视', '拿走']);
+    assert.equal(slotCenter.classList.contains('visible'), true, '弹出选择框时内裤大图保持居中显示');
+    choiceBtns1[0].click(); // 点「无视」
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(slotCenter.classList.contains('visible'), false, '做出选择后内裤大图应收起');
+    assert.deepEqual(mvuState.stat_data['主角']['背包'], {}, '点「无视」不应写入主角背包');
+    assert.equal(h.promptInjections.get(DROP_PROMPT_KEY) || '', '', '点「无视」不应注入拾取提示词');
+    frameDoc.getElementById('btn-exit-gal').click();
+
+    // 再点开并选「拿走」：直接写入 MVU stat_data['主角']['背包']
+    const dropBtn2 = frameDoc.getElementById('lg-hotspots').children.find((b) => b.dataset?.dropId === 'drop_panty_gm');
+    assert(dropBtn2, '点「无视」后该内裤应仍留在房间内');
+    dropBtn2.click();
+    for (let k = 0; k < 6; k++) frameDoc.getElementById('lg-gal').click();
+    const choiceBtns2 = frameDoc.getElementById('lg-choices').children;
+    choiceBtns2[1].click(); // 点「拿走」
+    await new Promise((r) => setTimeout(r, 15));
+
+    const bag = mvuState.stat_data['主角']['背包'];
+    const pantyKey = Object.keys(bag).find((k) => k.includes('淡紫星纹内裤'));
+    assert(pantyKey, '点「收好」后应直接写入主角 MVU 背包');
+    assert.equal(bag[pantyKey]['数量'], 1);
+    assert.equal(bag[pantyKey]['类型'], '贴身衣物');
+    assert.equal(bag[pantyKey]['品质'], '普通');
+    assert(Array.isArray(bag[pantyKey]['标签']) && bag[pantyKey]['标签'].includes('彩蛋物品'));
+    assert(typeof bag[pantyKey]['效果']?.['来源'] === 'string');
+    assert.equal(saveChatCalls, 1);
+    assert.equal(refreshMsgCalls, 1);
+
+    const injected = h.promptInjections.get(DROP_PROMPT_KEY) || '';
+    assert(injected.includes('<云端茶话会拾取物品>'));
+    assert(injected.includes('已直接写入主角背包变量'), '写入 MVU 成功后应告知正文 AI 勿重复入包');
+    assert.equal(h.api.getState().currentRound.takenDrops.has('drop_panty_gm'), true);
+
+    frameDoc.getElementById('btn-exit-gal').click();
+    assert.equal(frameDoc.getElementById('lg-hotspots').children.find((b) => b.dataset?.dropId === 'drop_panty_gm'), undefined);
+
+    // 5. 内裤拿走一回后，当前存档后续刷新绝不再刷出同一条（但未拿走的其他 5 条仍可刷出）
+    assert.equal(h.api.getState().theaterState.collectedItemDropIds.includes('drop_panty_gm'), true);
+    let otherPantyHits = 0;
+    for (let i = 0; i < 600; i++) {
+      h.api.reroll(`after-gm-taken-${i}`);
+      const list = h.api.getState().currentRound.itemDrops;
+      for (const item of list) {
+        assert.notEqual(item.dropId, 'drop_panty_gm', '已拿走的内裤在同一存档不应再刷新');
+        if (item.dropId.startsWith('drop_panty_')) otherPantyHits += 1;
+      }
+    }
+    assert(otherPantyHits >= 1, '其余未拿走的内裤仍应按概率正常刷新');
+
+    // 5b. 若将全部 6 条内裤标为已拿走，则后续刷新绝不再刷出任何内裤
+    h.api.getState().theaterState.collectedItemDropIds = [
+      'drop_panty_ds', 'drop_panty_gm', 'drop_panty_gpt', 'drop_panty_cl', 'drop_panty_glm', 'drop_panty_km',
+    ];
+    for (let i = 0; i < 300; i++) {
+      h.api.reroll(`all-panties-collected-${i}`);
+      const list = h.api.getState().currentRound.itemDrops;
+      for (const item of list) {
+        assert.equal(item.dropId.startsWith('drop_panty_'), false, '6 条内裤全收集后不应再刷出内裤');
+      }
+    }
+
+    // 5c. 非一次性热更礼盒（category=gift, unique=false）仍支持重复拿走并累加背包数量
+    const livingBtn = frameDoc.getElementById('lg-minimap').children.find((node) => node.classList?.contains('lg-mm-node') && node.innerHTML.includes('茶话客厅'));
+    for (let times = 1; times <= 2; times++) {
+      h.api.getState().currentRound.takenDrops = new Set();
+      h.api.getState().currentRound.itemDrops = [{ dropId: 'drop_gift_living', roomId: 'living_room', x: 31.5, y: 72.0, scale: 0.5 }];
+      roomBtn.click();
+      await new Promise((r) => setTimeout(r, 210));
+      livingBtn.click();
+      await new Promise((r) => setTimeout(r, 210));
+      const giftBtn = frameDoc.getElementById('lg-hotspots').children.find((b) => b.dataset?.dropId === 'drop_gift_living');
+      assert(giftBtn, `第 ${times} 次应渲染热更礼盒`);
+      giftBtn.click();
+      for (let k = 0; k < 4; k++) frameDoc.getElementById('lg-gal').click();
+      frameDoc.getElementById('lg-choices').children[1].click();
+      await new Promise((r) => setTimeout(r, 20));
+      frameDoc.getElementById('btn-exit-gal').click();
+    }
+    assert.equal(mvuState.stat_data['主角']['背包']['热更星月礼盒']['数量'], 2, '非一次性礼盒重复拿走应累加数量为 2');
+
+    // 6. 下一条 AI 回复生成完成后，自动消费并清空一次性拾取注入
+    chatMessages.push({ role: 'user', text: '继续' }, { role: 'ai', text: '正文二' });
+    h.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h.api.getState().theaterState.pendingStoryDrops.length, 0);
+    assert.equal(h.promptInjections.get(DROP_PROMPT_KEY) || '', '');
+
+    // 7. 校验热更自定义 bagItem 的礼盒同样已注册到运行表
+    const hotGift = h.api.getState().itemDrops.find((d) => d.id === 'drop_gift_living');
+    assert.equal(hotGift?.bagItem?.quality, '稀有');
+  } finally {
+    h.api.destroy();
+  }
+});
