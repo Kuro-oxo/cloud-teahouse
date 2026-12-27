@@ -478,15 +478,16 @@ test('01. 共享校验器与内嵌代码一致且支持 API 2 好包与严格拒
   delete missBr.scenes[0].branches.opt_tour;
   assert.equal(validateContentPack(missBr).code, 'MISSING_BRANCH');
 
-  // Future channel minEngineApi > 2 selects compatible revision automatically
+  // Future channel minEngineApi > VALIDATOR_ENGINE_API selects compatible revision automatically
+  const futApi = VALIDATOR_ENGINE_API + 1;
   const futCh = {
     schemaVersion: 1,
     packId: 'cloud-teahouse',
-    revision: 'r2000-api3',
-    minEngineApi: 3,
-    packPath: 'content/packs/r2000-api3/pack.json',
+    revision: `r2000-api${futApi}`,
+    minEngineApi: futApi,
+    packPath: `content/packs/r2000-api${futApi}/pack.json`,
     revisions: [
-      { revision: 'r2000-api3', minEngineApi: 3, packPath: 'content/packs/r2000-api3/pack.json' },
+      { revision: `r2000-api${futApi}`, minEngineApi: futApi, packPath: `content/packs/r2000-api${futApi}/pack.json` },
       { revision: 'r1002-demo-b', minEngineApi: 2, packPath: 'content/packs/r1002-demo-b/pack.json' },
       { revision: 'r0002', minEngineApi: 1, packPath: 'content/packs/r0002/pack.json' },
     ],
@@ -497,6 +498,25 @@ test('01. 共享校验器与内嵌代码一致且支持 API 2 好包与严格拒
   assert.equal(sel.ok, true);
   assert.equal(sel.revision, 'r1002-demo-b');
   assert.equal(sel.fallbackFromFuture, true);
+
+  // Legacy API 2 client reading an API 3 channel automatically falls back to latest API <= 2 revision
+  const api3Ch = {
+    schemaVersion: 1,
+    packId: 'cloud-teahouse',
+    revision: 'v1.2.0',
+    minEngineApi: 3,
+    packPath: 'content/packs/v1.2.0/pack.json',
+    revisions: [
+      { revision: 'v1.2.0', minEngineApi: 3, packPath: 'content/packs/v1.2.0/pack.json' },
+      { revision: 'v1.1.1', minEngineApi: 2, packPath: 'content/packs/v1.1.1/pack.json' },
+    ],
+  };
+  const oldChVal = validateChannelIndex(api3Ch, 'sfw', { engineApi: 2 });
+  assert.equal(oldChVal.code, 'ENGINE_TOO_OLD');
+  const oldSel = selectCompatibleRevision(oldChVal.channel, 2, '');
+  assert.equal(oldSel.ok, true);
+  assert.equal(oldSel.revision, 'v1.1.1');
+  assert.equal(oldSel.fallbackFromFuture, true);
 });
 
 test('02. 频道协商（404 回退 v1 / 损坏不回退 v1）与源切换竞态/缓存隔离', async () => {
@@ -530,7 +550,7 @@ test('02. 频道协商（404 回退 v1 / 损坏不回退 v1）与源切换竞态
   assert.equal(sawV1FallbackFetch, true);
   assert.equal(h1.api.getDiagnostics().content.sfwRevision, 'r1001-demo-a');
   assert.equal(h1.api.getDiagnostics().content.sfwChannelUsed, 'v1');
-  assert.equal(h1.api.ENGINE_API, 2);
+  assert.equal(h1.api.ENGINE_API, 3);
 
   // Scenario 2: v2 returns 200 corrupt JSON -> MUST NOT fall back to v1 and keeps active r1001-demo-a
   let hitV1OnCorrupt = false;
@@ -648,7 +668,7 @@ test('03. BGM 修复、IDB 冷启动直查、多楼层、exitId+layoutRevision �
   const stCfg = h.api.getState().config;
   stCfg.exitPoses['living_room@v1:corridor_front'] = { x: 88.5, y: 49.5 };
   stCfg.exitPoses['winter_garden@v1:ex_wg_to_glm'] = { x: 55.5, y: 55.5 };
-  h.win.localStorage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(stCfg));
+  h.win.localStorage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(stCfg));
 
   // Lock glm's scene as deferredRest in Fixture A
   h.api.ui.goToRoom('winter_garden');
@@ -872,7 +892,7 @@ test('06. 每轮出场上限提升至 6 位（7 位入住轮换抽选且尾块�
   assert.equal(validateContentPack(pack7).ok, true);
 
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -919,7 +939,7 @@ test('07. 往期回放同步切换对应房间背景与 BGM 并在退出时恢�
   const packA = await loadJson(path.join(FIXTURE_ROOT, 'content/packs/r1001-demo-a/pack.json'));
   const storage = createMemoryStorage();
   storage.setItem('aigirls_lounge_mobile_preview_v1', JSON.stringify({ enableAssetCache: false }));
-  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({ enableAssetCache: false }));
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({ enableAssetCache: false }));
   const h = await mountRuntimeHarness({
     preview: true,
     rosterMode: 'all_encounters_showcase',
@@ -1227,7 +1247,7 @@ test('11. 跳过楼继续点播上次剧场；到期没写新剧场也不被默�
   try {
     const { config } = h.api.getState();
     config.refreshEveryFloors = 2;
-    h.storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(config));
+    h.storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(config));
     const tail = (line) => `<details class="teahouse-tail">\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜开心｜${line}\n@end\n</details>`;
     const receive = (text) => {
       chatMessages.push({ role: 'user', text: '继续' });
@@ -1300,7 +1320,7 @@ test('12. 删除刷新楼回退到上次真实刷新，跳过楼的往期不会�
   try {
     const { config } = h.api.getState();
     config.refreshEveryFloors = 2;
-    h.storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(config));
+    h.storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(config));
     receive(tail('第一楼。'), true);
     receive(tail('第二楼只进往期。'), false);
     receive(tail('第三楼。'), true);
@@ -1565,7 +1585,7 @@ test('17. 当前活跃 AI 娘：仅选定角色刷新站位与小剧场，未选
   const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
   const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1679,7 +1699,7 @@ test('18. 自定义称呼：面板改名与正文口头 <ainame> 双支持，同
   const realChannel = await loadJson(path.join(REPO_ROOT, 'content/channel-v2.json'));
   const realPack = await loadJson(path.join(REPO_ROOT, realChannel.packPath));
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1797,7 +1817,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
   // 1) 隔层=3 -> 第4楼(第2轮AI)曾刷新 -> 删楼回退到第3楼(4n不守规矩写了尾块进入往期，前台暂留第1轮)
   //    再把间隔改回 1：清空 rollbackNextAiCount 与 rollbackThroughAiCount，并立刻将前台刷新到第3楼
   const storage1 = createMemoryStorage();
-  storage1.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage1.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1867,7 +1887,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
   // 2) 模拟已被 v1.1.1 写死在 localStorage 的卡死存档（interval=1 但 rollbackThroughAiCount=9, lastRefreshMsgId 落后，往期还留有已删 msgId=99）
   //    升级重载（APP_READY）应自动自愈，swipe 与 regenerate 也都能解锁刷新
   const storage2 = createMemoryStorage();
-  storage2.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage2.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1933,7 +1953,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
 
   // 3) 隔楼模式 (interval=2)：第3条到期漏写尾块时不重置计数，第4条继续请求且一有有效尾块立即接管前台
   const storage3 = createMemoryStorage();
-  storage3.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage3.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -1974,7 +1994,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
   // 4) 模拟旧版 v1.1.1 隔楼沿用缓存升级：第6楼(msgId=5)曾沿用第2楼(msgId=1)台词但没记录 sourceFloor
   //    升级后绝不得误标成「✦ 第6楼小剧场已缓存」，且反查出第2楼后第4条即可继续请求并刷新
   const storage4 = createMemoryStorage();
-  storage4.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage4.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -2028,7 +2048,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
 
   // 5) 即使源楼层已被历史截断找不到，只要当前记录楼层没有尾块，仍不得误报成该楼已缓存
   const storage5 = createMemoryStorage();
-  storage5.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage5.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -2068,7 +2088,7 @@ test('19. 隔层删楼回退后改回 1、v1.1.1 残留卡死状态、swipe/重�
   // 6) 全新聊天空缓存：interval=2 下第 1 条就漏尾块时，不消耗刷新机会也不显示「沿用旧缓存」；
   //    第 2 条只要写出有效尾块立刻上舞台并从第 2 条开始计间隔（第 3 条进往期，第 4 条正常刷新）
   const storage6 = createMemoryStorage();
-  storage6.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage6.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableTailPrompt: true,
@@ -2169,7 +2189,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
   //    第5条必须继续请求并立刻接管前台，不得只进往期
   {
     const storage = createMemoryStorage();
-    storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2251,7 +2271,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
 
     // 子情况 A：升级于第6条 -> 删第5、6条回退到第4条 -> 必须跳过第4条假快照并选中第1条
     const storageA = createMemoryStorage();
-    storageA.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageA.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2317,7 +2337,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
 
     // 子情况 B：在 v1.1.1 里就已经删除第5、6条回退并残留 rollbackNextAiCount=7, rollbackThroughAiCount=4，之后才升级
     const storageB = createMemoryStorage();
-    storageB.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageB.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2415,7 +2435,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
       return { ok: false, status: 404, text: async () => '' };
     };
     const storageC = createMemoryStorage();
-    storageC.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageC.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2457,7 +2477,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
   {
     const runStrictMigration = async ({ includeFloor2 }) => {
       const storage = createMemoryStorage();
-      storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+      storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
         sfwBaseUrl: 'http://127.0.0.1:4199/',
         dlcBaseUrl: 'http://empty-dlc.local/',
         enableTailPrompt: true,
@@ -2533,7 +2553,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
   // 5) 次要审计项：无尾块 Swipe 清理往期、删中间楼校准往期楼号、续写按本楼算、关闭尾块不提前重置互动、2->5 顶栏同步
   {
     const storageM = createMemoryStorage();
-    storageM.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageM.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2586,7 +2606,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
       docM.getElementById('cfg-refreshEveryFloors').value = '3';
       docM.getElementById('btn-save-settings').click();
       const chatOff = [];
-      storageM.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(hM.api.getState().config));
+      storageM.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(hM.api.getState().config));
       hM.api.destroy();
       const hOff = await mountRuntimeHarness({ preview: false, storage: storageM, chatMessages: chatOff, fetchImpl: fastFetchPack });
       try {
@@ -2607,7 +2627,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
   // 6) 到期楼漏写走沿用后，同一 Swipe 只追加普通变量块/改正文时，不得清空正在沿用的旧剧场；下次仍可补发接管
   {
     const storageCarryEdit = createMemoryStorage();
-    storageCarryEdit.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageCarryEdit.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2662,7 +2682,7 @@ test('20. 审计数个边界：删楼保补发、冷启动迟到内容包、严�
   //    不得把第3条当成真实刷新基线来跳过第5条，第5条必须继续请求且写对后立刻上舞台。
   {
     const storageLong = createMemoryStorage();
-    storageLong.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    storageLong.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
       sfwBaseUrl: 'http://127.0.0.1:4199/',
       dlcBaseUrl: 'http://empty-dlc.local/',
       enableTailPrompt: true,
@@ -2752,7 +2772,7 @@ test('21. 房间彩蛋物品（初版6条内裤/2%概率）：点击无视不动
 
   const chatMessages = [{ role: 'user', text: '回房间看看' }, { role: 'ai', text: '正文一' }];
   const storage = createMemoryStorage();
-  storage.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     sfwBaseUrl: 'http://127.0.0.1:4199/',
     dlcBaseUrl: 'http://empty-dlc.local/',
     enableDlc: true,
@@ -2956,7 +2976,7 @@ test('22. 退出酒馆重进冷启动（空 chat 抢跑与无缓存跳过楼）�
   const h1 = await mountRuntimeHarness({ preview: false, chatMessages: chatA, storage: storageA });
   try {
     h1.api.getState().config.refreshEveryFloors = 3;
-    storageA.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(h1.api.getState().config));
+    storageA.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify(h1.api.getState().config));
     chatA.push({ role: 'user', text: 'u1' }, { role: 'ai', text: `正文 1\n${tail('第一楼真实小剧场内容。')}` });
     h1.emitTavernEvent('MESSAGE_RECEIVED');
     chatA.push({ role: 'user', text: 'u2' }, { role: 'ai', text: '正文 2（隔层跳过，无尾块）' });
@@ -3003,7 +3023,7 @@ test('22. 退出酒馆重进冷启动（空 chat 抢跑与无缓存跳过楼）�
 
   // ===== 场景 B：完全无 theaterState 缓存（换设备/清缓存）且当前刚好停在隔层跳过楼层 =====
   const storageB = createMemoryStorage();
-  storageB.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+  storageB.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
     enableTailPrompt: true,
     refreshEveryFloors: 3,
   }));
@@ -3034,5 +3054,95 @@ test('22. 退出酒馆重进冷启动（空 chat 抢跑与无缓存跳过楼）�
     assert((hB.promptInjections.get(TAIL_KEY) || '').includes('<云端茶话会剧场尾块规范>'));
   } finally {
     hB.api.destroy();
+  }
+});
+
+test('23. 自动更新间隔 24 小时节流：24h 内（含重载）跳过远端拉取、超 24h 自动恢复、手动刷新立即生效', async () => {
+  const packA = await loadJson(path.join(FIXTURE_ROOT, 'content/packs/r1001-demo-a/pack.json'));
+  const chV2 = {
+    schemaVersion: 1,
+    packId: 'cloud-teahouse',
+    revision: 'r1001-demo-a',
+    minEngineApi: 2,
+    packPath: 'content/packs/r1001-demo-a/pack.json',
+    revisions: [{ revision: 'r1001-demo-a', minEngineApi: 2, packPath: 'content/packs/r1001-demo-a/pack.json' }],
+  };
+  const manifestObj = { repo: 'sfw', assets: [{ path: 'rooms/客厅.png', size: 100 }] };
+
+  const storage = createMemoryStorage();
+  storage.setItem('aigirls_lounge_galgame_cfg_v2', JSON.stringify({
+    assetMode: 'remote',
+    sfwBaseUrl: 'http://127.0.0.1:4199/',
+    enableDlc: false,
+  }));
+
+  let channelHits = 0;
+  let manifestHits = 0;
+  const fetchImpl = async (url) => {
+    if (url.includes('content/channel-v2.json')) {
+      channelHits += 1;
+      return { ok: true, status: 200, text: async () => JSON.stringify(chV2) };
+    }
+    if (url.includes('content/packs/r1001-demo-a/pack.json')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(packA) };
+    }
+    if (url.includes('manifest.json')) {
+      manifestHits += 1;
+      return { ok: true, status: 200, text: async () => JSON.stringify(manifestObj) };
+    }
+    return { ok: false, status: 404, text: async () => '' };
+  };
+
+  // 1) 首次冷启动：本地无快照 -> 正常拉取一次频道与清单
+  const h1 = await mountRuntimeHarness({ preview: false, storage, fetchImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(channelHits, 1);
+    assert.equal(manifestHits, 1);
+    assert.equal(h1.api.getState().runtimeContentState.sfwRevision, 'r1001-demo-a');
+
+    // 2) 24 小时内再次自动检查 -> 跳过网络请求
+    const skipRes = await h1.api.refreshContentPacks({ force: false });
+    await h1.api.refreshRuntimeManifests(false);
+    assert.equal(skipRes.skippedByTtl, true);
+    assert.equal(channelHits, 1);
+    assert.equal(manifestHits, 1);
+
+    // 3) 手动强制刷新 -> 立即绕过 24 小时 TTL
+    await h1.api.refreshContentPacks({ force: true });
+    await h1.api.refreshRuntimeManifests(true);
+    assert.equal(channelHits, 2);
+    assert.equal(manifestHits, 2);
+  } finally {
+    h1.api.destroy();
+  }
+
+  // 4) 模拟退出重进/刷新网页（复用同一 storage，24 小时内）：直接用快照，零网络请求
+  const h2 = await mountRuntimeHarness({ preview: false, storage, fetchImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(h2.api.getState().runtimeContentState.sfwRevision, 'r1001-demo-a');
+    assert.equal(channelHits, 2, '24 小时内重新挂载不应重复拉取热更频道');
+    assert.equal(manifestHits, 2, '24 小时内重新挂载不应重复拉取 manifest');
+  } finally {
+    h2.api.destroy();
+  }
+
+  // 5) 把上次检查时间拨回 25 小时前 -> 再次重启自动恢复拉取
+  const oldTs = Date.now() - 25 * 60 * 60 * 1000;
+  const checkMap = JSON.parse(storage.getItem('aigirls_lounge_content_check_v1') || '{}');
+  for (const k of Object.keys(checkMap)) checkMap[k] = oldTs;
+  storage.setItem('aigirls_lounge_content_check_v1', JSON.stringify(checkMap));
+  const manMap = JSON.parse(storage.getItem('aigirls_lounge_manifest_cache_v2') || '{}');
+  for (const k of Object.keys(manMap)) manMap[k].savedAt = oldTs;
+  storage.setItem('aigirls_lounge_manifest_cache_v2', JSON.stringify(manMap));
+
+  const h3 = await mountRuntimeHarness({ preview: false, storage, fetchImpl });
+  try {
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(channelHits, 3, '超过 24 小时后应自动再次检查热更频道');
+    assert.equal(manifestHits, 3, '超过 24 小时后应自动再次检查 manifest');
+  } finally {
+    h3.api.destroy();
   }
 });

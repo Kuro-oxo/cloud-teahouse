@@ -35,14 +35,17 @@
     try { HOST_WIN[INSTANCE_KEY].destroy?.(); } catch {}
   }
 
-  const STORAGE_KEY = PREVIEW_OPTIONS.storageKey || (PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2_preview_kimi');
-  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2_preview_kimi';
-  const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1_preview_kimi:';
+  const STORAGE_KEY = PREVIEW_OPTIONS.storageKey || (PREVIEW_OPTIONS.frame ? 'aigirls_lounge_mobile_preview_v1' : 'aigirls_lounge_galgame_cfg_v2');
+  const MANIFEST_CACHE_KEY = 'aigirls_lounge_manifest_cache_v2';
+  const CONTENT_SNAPSHOT_PREFIX = 'aigirls_lounge_content_pack_v1:';
+  const CONTENT_CHECK_META_KEY = 'aigirls_lounge_content_check_v1';
   const THEATER_STATE_PREFIX = 'aigirls_lounge_theater_v1:';
   const TAIL_PROMPT_ID = 'cloud_teahouse_theater_tail';
   const ITEM_DROP_PROMPT_ID = 'cloud_teahouse_item_drop_story';
-  const SCRIPT_VERSION = '1.2.0-kimi.1';
-  const ENGINE_API = 2;
+  const SCRIPT_VERSION = '1.2.0';
+  const ENGINE_API = 3;
+  const AUTO_UPDATE_TTL_MS = 24 * 60 * 60 * 1000;
+  const CONTENT_RETRY_TTL_MS = 15 * 1000;
   const CONTENT_SCHEMA_VERSION = 1;
   const MAX_ROUND_ACTORS = 6;
   const MAX_REFRESH_CHECKPOINTS = 6;
@@ -74,8 +77,8 @@
     if (/^(medium|mid|中|2|3)$/.test(raw)) return 'medium';
     return fallback;
   }
-  const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/preview-kimi/';
-  const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/preview-kimi/';
+  const DEFAULT_SFW_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/';
+  const DEFAULT_DLC_BASE = 'https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/';
   const DEFAULT_ASSET_PREFIX = IS_PREVIEW ? '../新建文件夹/' : DEFAULT_SFW_BASE;
   const INLINED_ROOM_BGS = /*__INLINED_ROOM_BGS__*/{};
   const INLINED_MOBILE_ROOM_BGS = /*__INLINED_MOBILE_ROOM_BGS__*/{};
@@ -2751,16 +2754,16 @@
   const BUILTIN_CORE_ROOM_ORDER = Object.keys(BUILTIN_ROOM_DEFS);
 
   // =========================================================================
-  // 2.5 内容热更新协议（ENGINE_API = 2）：与 CLI 共用校验器、原子注册表、版本号切换与安全边界生效
+  // 2.5 内容热更新协议（ENGINE_API = 3）：与 CLI 共用校验器、原子注册表、版本号切换与安全边界生效
   //     - 仅拉取纯 JSON 数据包，绝不拉取或执行远端 JS / HTML / CSS
   //     - 内嵌校验区块由 pack-tavern-json.mjs 自动从 content-pack-validator.mjs 同步，禁止手改脱节
   // =========================================================================
   // @shared-validator-begin
-  // 共享内容热更新协议校验与来源归一实现（API 2）
+  // 共享内容热更新协议校验与来源归一实现（API 3）
   // - 纯标准 JS，无 Node 内置依赖，既可由 CLI (verify-content-packs.mjs) 直接导入，
   //   也由打包器同步内嵌进单一脚本 script/lounge-galgame.js，保证两端零漂移。
 
-  const VALIDATOR_ENGINE_API = 2;
+  const VALIDATOR_ENGINE_API = 3;
   const VALIDATOR_SCHEMA_VERSION = 1;
   const DEFAULT_FLOOR_ID = '1f';
 
@@ -5192,6 +5195,39 @@
     };
   }
 
+  function contentCheckScopeKey() {
+    const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
+    const sfwBase = normalizeSourceUrl(getEffectiveRepoBaseUrl('sfw', mode), DEFAULT_SFW_BASE);
+    const sfwPin = sanitizeRevisionInput(config?.contentRevision) || 'auto';
+    if (!isDlcAllowed()) return `${mode}|${sfwBase}|${sfwPin}|dlc:off`;
+    const dlcBase = normalizeSourceUrl(getEffectiveRepoBaseUrl('dlc', mode), DEFAULT_DLC_BASE);
+    const dlcPin = sanitizeRevisionInput(config?.dlcContentRevision) || 'auto';
+    return `${mode}|${sfwBase}|${sfwPin}|${dlcBase}|${dlcPin}`;
+  }
+
+  function loadPersistedContentCheckAt() {
+    try {
+      const raw = HOST_WIN.localStorage.getItem(CONTENT_CHECK_META_KEY);
+      if (!raw) return 0;
+      const map = JSON.parse(raw);
+      const ts = Number(map?.[contentCheckScopeKey()] || 0);
+      return Number.isFinite(ts) && ts > 0 ? ts : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function savePersistedContentCheckAt(ts) {
+    try {
+      const raw = HOST_WIN.localStorage.getItem(CONTENT_CHECK_META_KEY);
+      const map = raw ? JSON.parse(raw) : {};
+      const key = contentCheckScopeKey();
+      if (ts > 0) map[key] = ts;
+      else delete map[key];
+      HOST_WIN.localStorage.setItem(CONTENT_CHECK_META_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
   function hydrateContentFromSnapshots() {
     const mode = config?.assetMode || (IS_PREVIEW ? 'local' : 'remote');
     const sfwBase = getEffectiveRepoBaseUrl('sfw', mode);
@@ -5211,6 +5247,15 @@
       sfwRevisions: sfwSnap?.revisions || [],
       dlcRevisions: dlcSnap?.revisions || [],
     });
+    const hasExpectedSnaps = Boolean(sfwSnap && (!isDlcAllowed() || dlcSnap));
+    const savedCheckedAt = hasExpectedSnaps ? loadPersistedContentCheckAt() : 0;
+    if (savedCheckedAt > 0 && (Date.now() - savedCheckedAt) < AUTO_UPDATE_TTL_MS) {
+      runtimeContentState.lastCheckedAt = savedCheckedAt;
+      runtimeContentState.lastCheckOk = true;
+    } else {
+      runtimeContentState.lastCheckedAt = 0;
+      runtimeContentState.lastCheckOk = false;
+    }
   }
 
   hydrateContentFromSnapshots();
@@ -5227,6 +5272,7 @@
     runtimeContentState.dlcChannelUsed = 'none';
     runtimeContentState.lastCheckedAt = 0;
     runtimeContentState.lastCheckOk = false;
+    savePersistedContentCheckAt(0);
     inflightContentRefresh = null;
     inflightContentEpoch = -1;
     runtimeManifestState.sfwRaw = null;
@@ -5321,17 +5367,30 @@
     if (isFileProto) {
       return runtimeManifestState;
     }
+    const now = Date.now();
     const sfwBase = getEffectiveRepoBaseUrl('sfw', mode);
-    tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
-      if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestSfwRaw = res;
-    }));
+    const sfwCached = !force ? loadManifestCache('sfw', sfwBase) : null;
+    const sfwFresh = Boolean(sfwCached && Number(sfwCached.savedAt || 0) > 0 && (now - Number(sfwCached.savedAt)) < AUTO_UPDATE_TTL_MS);
+    if (!sfwFresh) {
+      tasks.push(fetchOne('sfw', joinAssetUrl(sfwBase, 'manifest.json'), sfwBase).then((res) => {
+        if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestSfwRaw = res;
+      }));
+    }
     if (isDlcAllowed()) {
       const dlcBase = getEffectiveRepoBaseUrl('dlc', mode);
-      tasks.push(fetchOne('dlc', joinAssetUrl(dlcBase, 'manifest.json'), dlcBase).then((res) => {
-        if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestDlcRaw = res;
-      }));
+      const dlcCached = !force ? loadManifestCache('dlc', dlcBase) : null;
+      const dlcFresh = Boolean(dlcCached && Number(dlcCached.savedAt || 0) > 0 && (now - Number(dlcCached.savedAt)) < AUTO_UPDATE_TTL_MS);
+      if (!dlcFresh) {
+        tasks.push(fetchOne('dlc', joinAssetUrl(dlcBase, 'manifest.json'), dlcBase).then((res) => {
+          if (res && myManifestEpoch === manifestRefreshEpoch && myContentEpoch === contentRefreshEpoch) patch.manifestDlcRaw = res;
+        }));
+      }
     } else {
       patch.manifestDlcRaw = null;
+    }
+
+    if (tasks.length === 0 && Object.keys(patch).length === 0) {
+      return runtimeManifestState;
     }
 
     await Promise.allSettled(tasks);
@@ -5357,8 +5416,7 @@
   }
 
   async function refreshContentPacks({ force = false, targetSfwRevision = undefined, targetDlcRevision = undefined } = {}) {
-    const CONTENT_TTL_MS = 5 * 60 * 1000;
-    const CONTENT_RETRY_TTL_MS = 15 * 1000;
+    const CONTENT_TTL_MS = AUTO_UPDATE_TTL_MS;
     const now = Date.now();
     if (!force && targetSfwRevision === undefined && targetDlcRevision === undefined) {
       if (inflightContentRefresh && inflightContentEpoch === contentRefreshEpoch) {
@@ -5617,9 +5675,14 @@
         commitInfo = applyOrStageRuntimeUpdate(patch);
       }
       const overallOk = Boolean(sfwResult.ok || (!targetSfwRevision && sfwResult.notFound));
+      const dlcReadyForTtl = !isDlcAllowed() || Boolean(dlcResult.ok || (!targetDlcRevision && dlcResult.notFound));
+      const checkedAt = Date.now();
       runtimeContentState.checking = false;
-      runtimeContentState.lastCheckedAt = Date.now();
-      runtimeContentState.lastCheckOk = overallOk;
+      runtimeContentState.lastCheckedAt = checkedAt;
+      runtimeContentState.lastCheckOk = overallOk && dlcReadyForTtl;
+      if (overallOk && dlcReadyForTtl && targetSfwRevision === undefined && targetDlcRevision === undefined) {
+        savePersistedContentCheckAt(checkedAt);
+      }
       return {
         ok: overallOk,
         sfwOk: Boolean(sfwResult.ok),
@@ -11266,7 +11329,7 @@
               </div>
               <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>全年龄主素材库基址（cloud-teahouse）</label>
-                <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/preview-kimi/">
+                <input id="cfg-sfwBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse/main/">
               </div>
               <div class="lg-field" style="display:flex;flex-direction:row;align-items:center;gap:8px;">
                 <input id="cfg-enableDlc" type="checkbox" style="width:16px;height:16px;flex-shrink:0;accent-color:#ec4899;">
@@ -11274,14 +11337,14 @@
               </div>
               <div class="lg-field" ${IS_DEV ? '' : 'hidden'}>
                 <label>NSFW 扩展素材库基址（cloud-teahouse-dlc）</label>
-                <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/preview-kimi/">
+                <input id="cfg-dlcBaseUrl" type="text" placeholder="https://raw.githubusercontent.com/Kuro-oxo/cloud-teahouse-dlc/main/">
               </div>
               <div class="lg-manifest-box">
                 <span id="cfg-manifest-info">清单状态：主库 114 项｜DLC 未开启</span>
                 <button class="lg-mini-btn" id="btn-refresh-manifest" type="button">🔄 刷新清单</button>
               </div>
               <div class="lg-cache-box">
-                <span id="cfg-content-info">内容热更：内置四人（引擎协议 API v2）</span>
+                <span id="cfg-content-info">内容热更：内置六人（引擎协议 API v${ENGINE_API}｜每 24 小时自动检查）</span>
                 <span id="cfg-dlc-content-info" style="font-size:11.5px;color:rgba(249,168,212,0.86);">DLC 热更：未开启</span>
                 <div class="lg-grid-2">
                   <div class="lg-field">

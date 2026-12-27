@@ -145,9 +145,9 @@ if (inlineAll) {
 const payload = {
   type: 'script',
   enabled: true,
-  name: '【内测】云端茶话会-Kimi抢先版',
+  name: '【命定核心】云端茶话会Galgame',
   id: 'c7d41b9e-2f8a-4e11-9a63-88201f4c90b2',
-  info: '云端茶话会 v1.2.0-kimi.1（preview-kimi 独立抢先测试版，含 Kimi 与自定义取名）',
+  info: '云端茶话会 v1.2.0 (API 3)',
   button: {
     enabled: true,
     buttons: [],

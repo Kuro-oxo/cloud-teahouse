@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "packId": "cloud-teahouse",
-  "revision": "v1.2.0-kimi.1",
-  "minEngineApi": 2,
-  "packPath": "content/packs/v1.2.0-kimi.1/pack.json",
+  "revision": "v1.2.0",
+  "minEngineApi": 3,
+  "packPath": "content/packs/v1.2.0/pack.json",
   "revisions": [
     {
-      "revision": "v1.2.0-kimi.1",
-      "label": "v1.2.0-kimi.1 · Kimi 抢先测试版（Kimi入驻 + 自定义取名双支持）",
-      "minEngineApi": 2,
-      "packPath": "content/packs/v1.2.0-kimi.1/pack.json"
+      "revision": "v1.2.0",
+      "label": "v1.2.0 · 第六位 AI 娘 Kimi 正式入住、自定义赐名、彩蛋物品与冷启动修复",
+      "minEngineApi": 3,
+      "packPath": "content/packs/v1.2.0/pack.json"
     },
     {
       "revision": "v1.1.1",

@@ -1,8 +1,8 @@
-// 共享内容热更新协议校验与来源归一实现（API 2）
+// 共享内容热更新协议校验与来源归一实现（API 3）
 // - 纯标准 JS，无 Node 内置依赖，既可由 CLI (verify-content-packs.mjs) 直接导入，
 //   也由打包器同步内嵌进单一脚本 script/lounge-galgame.js，保证两端零漂移。
 
-export const VALIDATOR_ENGINE_API = 2;
+export const VALIDATOR_ENGINE_API = 3;
 export const VALIDATOR_SCHEMA_VERSION = 1;
 export const DEFAULT_FLOOR_ID = '1f';
 
