@@ -6943,7 +6943,7 @@
     if (!st || !Array.isArray(st.floorHistory) || !st.floorHistory.length) return false;
     const chat = getSTContext()?.chat;
     const hasChatArray = Array.isArray(chat);
-    if (!hasChatArray && !deleted && latestAiId < 0) return false;
+    if ((!hasChatArray || chat.length === 0) && !deleted && latestAiId < 0) return false;
     let changed = false;
     const next = [];
     const usedMsgIds = new Set();
@@ -17441,7 +17441,67 @@
     return added;
   }
 
-  function rollbackTheaterRefresh(st, { aiCount, latestAiId }, verifyCurrent = false) {
+  function recoverLastValidTheaterFromChat(st, latestAiId) {
+    if (!st || !Number.isFinite(latestAiId) || latestAiId < 0) return false;
+    const ctx = getSTContext();
+    let list = null;
+    if (Array.isArray(ctx?.chat) && ctx.chat.length > 0) {
+      list = ctx.chat.slice(0, latestAiId + 1).map((m, idx) => (
+        m && !m.is_system && typeof m.mes === 'string'
+          ? { id: idx, role: m.is_user ? 'user' : 'assistant', text: m.mes, swipeId: Number.isFinite(Number(m.swipe_id)) ? Number(m.swipe_id) : 0 }
+          : null
+      ));
+    } else {
+      const getChatMessages = getHelper('getChatMessages');
+      if (getChatMessages) {
+        try {
+          const raw = getChatMessages(`0-${latestAiId}`) || [];
+          list = raw.map((m) => (
+            m && m.role !== 'system' && typeof m.message === 'string'
+              ? { id: Number(m.message_id), role: m.role, text: m.message, swipeId: Number.isFinite(Number(m.swipe_id)) ? Number(m.swipe_id) : 0 }
+              : null
+          ));
+        } catch {}
+      }
+    }
+    if (!Array.isArray(list) || !list.length) return false;
+
+    let runningAiCount = 0;
+    let lastValid = null;
+    for (const item of list) {
+      if (!item || item.role !== 'assistant') continue;
+      runningAiCount += 1;
+      if (item.id >= latestAiId) break;
+      const parsed = parseTailTheaterBlock(item.text);
+      if (parsed.scenes.length > 0 || parsed.metaScene) {
+        lastValid = { ...item, aiTurn: runningAiCount, parsed };
+      }
+    }
+    if (!lastValid) return false;
+
+    const prevFloorKey = `floor-${lastValid.id}-${lastValid.swipeId}-${hashSeed(lastValid.text)}`;
+    const nextScenes = {};
+    for (const sc of lastValid.parsed.scenes) {
+      nextScenes[sc.charId] = { ...sc, chatKey: st.chatKey, floorKey: prevFloorKey };
+    }
+    st.scenes = nextScenes;
+    st.metaScene = lastValid.parsed.metaScene
+      ? { ...lastValid.parsed.metaScene, chatKey: st.chatKey, floorKey: prevFloorKey }
+      : null;
+    st.lastFloorKey = prevFloorKey;
+    st.lastPlacementSeed = prevFloorKey;
+    st.usedExpectedTarget = false;
+    st.lastRefreshAiCount = lastValid.aiTurn;
+    st.lastRefreshMsgId = lastValid.id;
+    st.lastRefreshSwipeId = lastValid.swipeId;
+    st.sceneSourceFloorNumber = lastValid.id + 1;
+    clearCarryState(st);
+    saveTheaterState();
+    return true;
+  }
+
+  function rollbackTheaterRefresh(st, { aiCount, latestAiId }, verifyCurrent = false, { received = false } = {}) {
+    if (!verifyCurrent && aiCount === 0 && latestAiId < 0) return false;
     const oldCount = st.lastRefreshAiCount;
     const oldMsgId = st.lastRefreshMsgId;
     const behindBaseline = oldCount > 0 && (aiCount < oldCount || latestAiId < oldMsgId);
@@ -17516,6 +17576,18 @@
     const anchorTurn = previous ? previous.lastRefreshAiCount : 0;
     const dueAlreadyReached = Boolean(previous && interval > 1 && aiCount > 0 && anchorTurn > 0 && anchorTurn + interval <= aiCount);
     if (!previous) {
+      // 若本次是收到全新回复（received && !verifyCurrent）且找不到任何存活旧快照，
+      // 说明旧缓存来自已被替换的过期会话：彻底清零旧基线后交由主流程直接处理刚收到的这条新回复。
+      if (received && !verifyCurrent && aiCount > 0) {
+        st.rollbackThroughAiCount = 0;
+        st.rollbackNextAiCount = 0;
+        st.refreshCheckpoints = [];
+        st.pendingTailTarget = null;
+        st.tense = false;
+        st.tensionReason = '';
+        saveTheaterState();
+        return false;
+      }
       // 找不到仍在聊天中的成功刷新快照（如长聊天删到最近 6 条检查点之外，或无快照旧存档）：
       // 宁可重置基线并在下一条直接请求补发，也绝不把正文里能解析出的尾块（含跳过楼误写）当成曾成功刷新。
       st.rollbackThroughAiCount = (interval > 1 && aiCount > 0 && !hasEmptyFallback) ? aiCount : 0;
@@ -17550,7 +17622,7 @@
 
   let lastCheckedContentVersion = -1;
 
-  function checkLatestGeneration({ deleted = false, swiped = false, contentUpdated = false } = {}) {
+  function checkLatestGeneration({ deleted = false, swiped = false, contentUpdated = false, received = false } = {}) {
     if (isHostStreaming()) return;
     hideTailBlocksInChatDom();
     syncCustomNamesState({ persistChatTags: true });
@@ -17559,6 +17631,28 @@
     lastCheckedContentVersion = contentRegistryVersion;
     const backfilled = !IS_PREVIEW ? syncFloorHistoryFromChat(st, { force: effectiveContentUpdated }) : false;
     const { aiCount, latestAiId } = getChatAiTurnStats();
+    // 冷启动/切换聊天瞬间：若非删楼事件且宿主尚未载入任何 AI 消息（ctx.chat 暂为空），
+    // 绝不清空本地已持久化的剧场缓存与隔层刷新基线，先保持已有画面等待 APP_READY / 聊天加载完成。
+    const hasSavedState = Boolean(
+      st.lastFloorKey || st.lastCarryFloorKey || st.lastRefreshAiCount > 0
+      || Object.keys(st.scenes || {}).length > 0 || st.metaScene
+      || (Array.isArray(st.floorHistory) && st.floorHistory.length > 0),
+    );
+    if (!IS_PREVIEW && !deleted && aiCount === 0 && latestAiId < 0 && hasSavedState) {
+      if (st.lastFloorKey && currentRound.seed !== st.lastFloorKey && !String(currentRound.seed || '').startsWith('manual-')) {
+        rerollRound(st.lastFloorKey, {
+          rollSeed: st.lastPlacementSeed || st.lastFloorKey,
+          skipScenePlacementOverride: Boolean(st.usedExpectedTarget),
+          preserveDeferred: true,
+          scenes: Object.values(st.scenes || {}),
+          tense: Boolean(st.tense),
+          tensionReason: String(st.tensionReason || ''),
+        });
+      }
+      updateFabBadge();
+      uiApi?.refresh();
+      return;
+    }
     if (!IS_PREVIEW && reconcileFloorHistoryWithChat(st, { deleted, latestAiId })) {
       saveTheaterState();
     }
@@ -17570,7 +17664,7 @@
       saveTheaterState();
     }
     if (!IS_PREVIEW) reconcileLegacyCarriedBaseline(st);
-    if (rollbackTheaterRefresh(st, { aiCount, latestAiId }, deleted)) {
+    if (rollbackTheaterRefresh(st, { aiCount, latestAiId }, deleted, { received })) {
       uiApi?.closeStaleTheater();
       syncTailPromptInjection();
       updateFabBadge();
@@ -17617,6 +17711,17 @@
     const floorKey = `floor-${latestAi.id}-${swipeId}-${hashSeed(latestAi.text)}`;
     const parsed = parseTailTheaterBlock(latestAi.text);
     const hasParsedScenesOrMeta = parsed.scenes.length > 0 || Boolean(parsed.metaScene);
+    // 换设备 / 清缓存 / 旧版误清零后恰好停在隔层跳过楼层（无尾块）：
+    // 在非删楼等待补发状态下，从聊天原文自动找回最近一条带有效尾块的 AI 楼层，同时恢复剧场缓存与刷新节拍。
+    if (
+      !IS_PREVIEW && !deleted && !swiped && !hasParsedScenesOrMeta
+      && config?.enableTailPrompt !== false
+      && !st.rollbackThroughAiCount && !st.rollbackNextAiCount
+      && st.lastRefreshAiCount <= 0 && !st.lastFloorKey
+      && Object.keys(st.scenes || {}).length === 0 && !st.metaScene
+    ) {
+      recoverLastValidTheaterFromChat(st, latestAi.id);
+    }
     const recordedThisFloor = hasParsedScenesOrMeta
       ? recordFloorHistoryEntry(st, {
         msgId: latestAi.id,
@@ -18007,7 +18112,7 @@
     });
     reg(tavernEvents.GENERATION_ENDED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
     reg(tavernEvents.GENERATION_STOPPED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
-    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration(); });
+    reg(tavernEvents.MESSAGE_RECEIVED, () => { isGenerating = false; activeGenerationType = ''; generatingStartedAt = 0; checkLatestGeneration({ received: true }); });
     reg(tavernEvents.MESSAGE_UPDATED, () => checkLatestGeneration());
     reg(tavernEvents.MESSAGE_SWIPED, () => { clearStaleGeneratingFlag(); checkLatestGeneration({ swiped: true }); });
     reg(tavernEvents.MESSAGE_DELETED, () => {

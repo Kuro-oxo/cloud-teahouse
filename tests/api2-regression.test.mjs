@@ -2945,3 +2945,94 @@ test('21. 房间彩蛋物品（初版6条内裤/2%概率）：点击无视不动
     h.api.destroy();
   }
 });
+
+test('22. 退出酒馆重进冷启动（空 chat 抢跑与无缓存跳过楼）不重置小剧场为默认，也不在非刷新楼层误写尾块', async () => {
+  const TAIL_KEY = 'cloud_teahouse_theater_tail';
+  const tail = (line) => `<details class="teahouse-tail">\n@scene who=claude room=living_room encounter=cl_tea costume=常服\n克劳德｜平静｜${line}\n@end\n</details>`;
+
+  // ===== 场景 A：隔层刷新=3，第 1 楼刷新 → 第 2 楼跳过 → 模拟退出重进时 ctx.chat=[] 抢跑 =====
+  const storageA = createMemoryStorage();
+  const chatA = [];
+  const h1 = await mountRuntimeHarness({ preview: false, chatMessages: chatA, storage: storageA });
+  try {
+    h1.api.getState().config.refreshEveryFloors = 3;
+    storageA.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify(h1.api.getState().config));
+    chatA.push({ role: 'user', text: 'u1' }, { role: 'ai', text: `正文 1\n${tail('第一楼真实小剧场内容。')}` });
+    h1.emitTavernEvent('MESSAGE_RECEIVED');
+    chatA.push({ role: 'user', text: 'u2' }, { role: 'ai', text: '正文 2（隔层跳过，无尾块）' });
+    h1.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h1.api.getState().theaterState.lastRefreshAiCount, 1);
+    assert.equal(h1.api.getState().theaterState.scenes.claude.steps[0].text, '第一楼真实小剧场内容。');
+  } finally {
+    h1.api.destroy();
+  }
+
+  // 重新启动：先以空数组 chatCold=[] 挂载，模拟酒馆刚打开尚未加载完聊天记录
+  const chatCold = [];
+  const h2 = await mountRuntimeHarness({ preview: false, chatMessages: chatCold, storage: storageA });
+  try {
+    const stWhileEmpty = h2.api.getState().theaterState;
+    assert.equal(stWhileEmpty.lastRefreshAiCount, 1, '冷启动空 chat 时绝不能清空上次刷新基线');
+    assert.equal(stWhileEmpty.scenes.claude?.steps?.[0]?.text, '第一楼真实小剧场内容。', '冷启动空 chat 时绝不能清空缓存小剧场');
+
+    // 几百毫秒后酒馆加载完聊天记录并触发 APP_READY
+    chatCold.push(...chatA);
+    h2.emitTavernEvent('APP_READY');
+    const stLoaded = h2.api.getState().theaterState;
+    assert.equal(stLoaded.lastRefreshAiCount, 1);
+    assert.equal(stLoaded.scenes.claude?.steps?.[0]?.text, '第一楼真实小剧场内容。', '聊天载入后应保留真实小剧场，绝不退回默认预设');
+
+    // 准备生成第 3 楼（1 + 3 = 4，第 3 楼仍属跳过楼层）
+    chatCold.push({ role: 'user', text: 'u3' });
+    h2.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    const p3 = h2.promptInjections.get(TAIL_KEY) || '';
+    assert(p3.includes('禁止在末尾输出'), '非刷新楼层（第 3 楼）必须继续禁止输出小剧场尾块');
+    assert(!p3.includes('<云端茶话会剧场尾块规范>'));
+
+    chatCold.push({ role: 'ai', text: '正文 3（仍属跳过楼层）' });
+    h2.emitTavernEvent('MESSAGE_RECEIVED');
+    assert.equal(h2.api.getState().theaterState.scenes.claude?.steps?.[0]?.text, '第一楼真实小剧场内容。');
+
+    // 第 4 楼才真正到期刷新
+    chatCold.push({ role: 'user', text: 'u4' });
+    h2.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert((h2.promptInjections.get(TAIL_KEY) || '').includes('<云端茶话会剧场尾块规范>'), '到第 4 楼时应准时恢复输出尾块');
+  } finally {
+    h2.api.destroy();
+  }
+
+  // ===== 场景 B：完全无 theaterState 缓存（换设备/清缓存）且当前刚好停在隔层跳过楼层 =====
+  const storageB = createMemoryStorage();
+  storageB.setItem('aigirls_lounge_galgame_cfg_v2_preview_kimi', JSON.stringify({
+    enableTailPrompt: true,
+    refreshEveryFloors: 3,
+  }));
+  const chatB = [
+    { role: 'user', text: 'u1' },
+    { role: 'ai', text: `正文 1\n${tail('清缓存后自愈找回的真实剧场。')}` },
+    { role: 'user', text: 'u2' },
+    { role: 'ai', text: '正文 2（跳过无尾块）' },
+  ];
+  const hB = await mountRuntimeHarness({ preview: false, chatMessages: chatB, storage: storageB });
+  try {
+    hB.emitTavernEvent('APP_READY');
+    const stB = hB.api.getState().theaterState;
+    assert.equal(stB.lastRefreshAiCount, 1, '无缓存时应从聊天记录自愈恢复上次真实刷新计数');
+    assert.equal(stB.scenes.claude?.steps?.[0]?.text, '清缓存后自愈找回的真实剧场。', '无缓存停在跳过楼层时应自愈恢复最近真实小剧场');
+
+    // 第 3 楼仍应跳过不写尾块
+    chatB.push({ role: 'user', text: 'u3' });
+    hB.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    const pB3 = hB.promptInjections.get(TAIL_KEY) || '';
+    assert(pB3.includes('禁止在末尾输出'), '自愈后第 3 楼仍属隔层跳过期，绝不能误写尾块');
+    assert(!pB3.includes('<云端茶话会剧场尾块规范>'));
+
+    // 到第 4 楼准时恢复
+    chatB.push({ role: 'ai', text: '正文 3' }, { role: 'user', text: 'u4' });
+    hB.emitTavernEvent('MESSAGE_RECEIVED');
+    hB.emitTavernEvent('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+    assert((hB.promptInjections.get(TAIL_KEY) || '').includes('<云端茶话会剧场尾块规范>'));
+  } finally {
+    hB.api.destroy();
+  }
+});
